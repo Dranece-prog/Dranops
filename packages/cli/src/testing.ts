@@ -71,6 +71,8 @@ export interface TestSetup {
   readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
   readonly launchError?: string;
+  /** Exit code of the launched agent CLI (0 by default). */
+  readonly launchExit?: number;
 }
 
 /** A context made of fakes, with a fixed clock at 2026-01-01T00:00:00Z. */
@@ -82,6 +84,7 @@ export function testContext({
   watchRefreshes = 1,
   distros = [],
   launchError,
+  launchExit = 0,
   events = {},
   clockStep = 0,
   wslAgents = {},
@@ -112,7 +115,7 @@ export function testContext({
         environment: where.environment,
         ...(where.wsl ? { wsl: where.wsl } : {}),
       });
-      return Promise.resolve(ok(0));
+      return Promise.resolve(ok(launchExit));
     },
     wslAgent: (distro) => Promise.resolve(wslAgents[distro]),
     lines,

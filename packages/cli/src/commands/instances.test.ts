@@ -275,3 +275,14 @@ describe('start on a WSL project', () => {
     );
   });
 });
+
+describe('an agent CLI that stops with an error', () => {
+  it('is reported, and the instance stays to be resumed', async () => {
+    const ctx = await withTicket({ launchExit: 1 });
+    const lines = await ok(ctx, 'start', '--ticket', 'API-1');
+    const [instance] = await instances(ctx);
+    expect(lines.slice(1)).toEqual([
+      `The agent CLI stopped with exit code 1. Resume the session with: dranops resume ${instance?.id ?? ''}`,
+    ]);
+  });
+});
