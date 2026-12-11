@@ -6,6 +6,8 @@ export interface LiveSessionFile {
   readonly pid: number;
   readonly sessionId: string;
   readonly cwd: string;
+  /** Process start time as declared, to tell the process from a later one reusing its pid. */
+  readonly start?: bigint;
 }
 
 /** Folder name the agent CLI uses for a working directory: non-alphanumerics become `-`. */
@@ -25,9 +27,15 @@ async function entries(dir: string): Promise<import('node:fs').Dirent[]> {
 function parseLiveSession(text: string): LiveSessionFile | undefined {
   try {
     const value = JSON.parse(text) as Record<string, unknown>;
-    const { pid, sessionId, cwd } = value;
+    const { pid, sessionId, cwd, procStart } = value;
     if (Number.isInteger(pid) && typeof sessionId === 'string' && typeof cwd === 'string') {
-      return { pid: pid as number, sessionId, cwd };
+      // Written as a string of digits (a Windows creation time does not fit a double).
+      const start =
+        (typeof procStart === 'string' && /^\d+$/.test(procStart)) ||
+        (typeof procStart === 'number' && Number.isSafeInteger(procStart))
+          ? BigInt(procStart)
+          : undefined;
+      return { pid: pid as number, sessionId, cwd, ...(start !== undefined ? { start } : {}) };
     }
   } catch {
     // A file being written or from another format: skipped.

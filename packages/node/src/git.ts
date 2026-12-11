@@ -1,13 +1,24 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 
-/** Runs a program and resolves with its stdout, or undefined when it fails. */
-export type Runner = (program: string, args: readonly string[]) => Promise<string | undefined>;
+export interface RunOptions {
+  /** Resolve with stdout even when the program exits with an error code. */
+  readonly acceptFailure?: boolean;
+}
 
-export const execRunner: Runner = (program, args) =>
+/** Runs a program and resolves with its stdout, or undefined when it fails. */
+export type Runner = (
+  program: string,
+  args: readonly string[],
+  options?: RunOptions,
+) => Promise<string | undefined>;
+
+export const execRunner: Runner = (program, args, options) =>
   new Promise((resolve) => {
     execFile(program, [...args], { windowsHide: true }, (error, stdout) => {
-      resolve(error ? undefined : stdout);
+      // A program that could not start at all has no exit code: always a failure.
+      const started = typeof error?.code === 'number';
+      resolve(!error || (options?.acceptFailure && started) ? stdout : undefined);
     });
   });
 

@@ -36,7 +36,7 @@ process.exitCode = await run(process.argv.slice(2), {
     return stat?.isDirectory() ? full : undefined;
   },
   agent: new ClaudeAdapter([
-    { environment: HOST, dir: path.join(os.homedir(), '.claude'), processes: hostProcesses },
+    { environment: HOST, dir: path.join(os.homedir(), '.claude'), processes: hostProcesses() },
   ]),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   stopRequested: () => stop,

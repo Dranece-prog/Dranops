@@ -42,17 +42,27 @@ function transcript(folder: string, id: string, source: string): string {
   return file;
 }
 
-function liveSession(pid: number, id: string, cwd = CWD): void {
+function liveSession(pid: number, id: string, cwd = CWD, procStart?: string): void {
   mkdirSync(path.join(home, 'sessions'), { recursive: true });
   writeFileSync(
     path.join(home, 'sessions', `${String(pid)}.json`),
-    JSON.stringify({ pid, sessionId: id, cwd, kind: 'interactive', status: 'busy' }),
+    JSON.stringify({ pid, sessionId: id, cwd, procStart, kind: 'interactive', status: 'busy' }),
   );
 }
 
-const processes = (alive: number[]): ProcessTable => ({
-  isAlive: (pid) => Promise.resolve(alive.includes(pid)),
+/** Fake table: `alive` pids exist; `starts` gives the real start time of some of them. */
+const processes = (alive: number[], starts: Record<number, bigint> = {}): ProcessTable => ({
+  check: (refs) =>
+    Promise.resolve(
+      refs.map(
+        (r) =>
+          alive.includes(r.pid) &&
+          (r.start === undefined || starts[r.pid] === undefined || starts[r.pid] === r.start),
+      ),
+    ),
 });
+
+const recently = (): string => new Date(Date.now() - 3600_000).toISOString();
 
 describe('discovery', () => {
   it('derives the folder name like the agent CLI', () => {
@@ -68,6 +78,14 @@ describe('discovery', () => {
     writeFileSync(path.join(home, 'sessions', '12.json'), JSON.stringify({ pid: 'x' }));
     await expect(readLiveSessions(home)).resolves.toEqual([
       { pid: 10, sessionId: ID_LIVE, cwd: CWD },
+    ]);
+  });
+
+  it('reads the declared start time, written as digits', async () => {
+    // A Windows creation time does not fit a double: it must stay exact.
+    liveSession(10, ID_LIVE, CWD, '134414600665704734');
+    await expect(readLiveSessions(home)).resolves.toMatchObject([
+      { pid: 10, start: 134414600665704734n },
     ]);
   });
 
@@ -99,11 +117,35 @@ describe('ClaudeAdapter', () => {
     });
   });
 
-  it('marks a stale session file whose process is gone as not alive', async () => {
+  it('treats a session file left by a dead process as an ended session', async () => {
     liveSession(10, ID_LIVE);
     transcript(projectFolderName(CWD), ID_LIVE, 'finished');
     const adapter = new ClaudeAdapter([{ environment: HOST, dir: home, processes: processes([]) }]);
-    await expect(adapter.snapshot()).resolves.toMatchObject([{ alive: false }]);
+    await expect(adapter.snapshot()).resolves.toEqual([]);
+    await expect(adapter.snapshot({ endedSince: recently() })).resolves.toMatchObject([
+      { sessionId: ID_LIVE, alive: false },
+    ]);
+  });
+
+  it('skips an old leftover session file without reading its transcript', async () => {
+    // Seen in a WSL distribution: files from months ago, left when the distribution stopped.
+    liveSession(10, ID_LIVE);
+    const file = transcript(projectFolderName(CWD), ID_LIVE, 'finished');
+    const old = new Date('2026-01-01T10:00:00Z');
+    utimesSync(file, old, old);
+    const adapter = new ClaudeAdapter([{ environment: HOST, dir: home, processes: processes([]) }]);
+    await expect(adapter.snapshot({ endedSince: recently() })).resolves.toEqual([]);
+  });
+
+  it('does not take a process that reused the pid for the session', async () => {
+    liveSession(10, ID_LIVE, CWD, '36623');
+    transcript(projectFolderName(CWD), ID_LIVE, 'finished');
+    const reused = processes([10], { 10: 99999n });
+    const adapter = new ClaudeAdapter([{ environment: HOST, dir: home, processes: reused }]);
+    await expect(adapter.snapshot()).resolves.toEqual([]);
+    const same = processes([10], { 10: 36623n });
+    const again = new ClaudeAdapter([{ environment: HOST, dir: home, processes: same }]);
+    await expect(again.snapshot()).resolves.toMatchObject([{ alive: true }]);
   });
 
   it('picks up appended records on the next snapshot', async () => {

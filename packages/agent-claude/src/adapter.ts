@@ -1,3 +1,4 @@
+import { promises as fsp } from 'node:fs';
 import type { AgentAdapter, Environment, ProcessTable, SessionFacts } from '@dranops/core';
 
 import {
@@ -5,7 +6,6 @@ import {
   latestSubagentWrite,
   readLiveSessions,
   recentTranscripts,
-  type LiveSessionFile,
 } from './discovery.js';
 import { readAppended } from './line-reader.js';
 import {
@@ -96,20 +96,33 @@ export class ClaudeAdapter implements AgentAdapter {
       const seen = new Set<string>();
       // A conversation resumed in a second terminal while the first is still open
       // has two session files: report it once, alive if any of its processes is.
-      const byId = new Map<string, LiveSessionFile[]>();
-      for (const live of await readLiveSessions(home.dir)) {
-        byId.set(live.sessionId, [...(byId.get(live.sessionId) ?? []), live]);
-      }
-      for (const [sessionId, files] of byId) {
+      const declared = await readLiveSessions(home.dir);
+      // One check for the whole environment: in WSL each call starts wsl.exe.
+      const states = await home.processes.check(declared);
+      const byId = new Map<string, { cwd: string; states: (boolean | 'unknown')[] }>();
+      declared.forEach((live, i) => {
+        const entry = byId.get(live.sessionId) ?? { cwd: live.cwd, states: [] };
+        entry.states.push(states[i] ?? 'unknown');
+        byId.set(live.sessionId, entry);
+      });
+      const since = options.endedSince === undefined ? undefined : Date.parse(options.endedSince);
+      for (const [sessionId, entry] of byId) {
         seen.add(sessionId);
-        const states = await Promise.all(files.map((f) => home.processes.isAlive(f.pid)));
-        const alive = states.includes(true) ? true : states.includes('unknown') ? 'unknown' : false;
-        const cwd = files[0]?.cwd;
-        const file = await findTranscript(home.dir, sessionId, cwd);
-        result.push(await this.facts(home, sessionId, file, alive, cwd));
+        const alive = entry.states.includes(true)
+          ? true
+          : entry.states.includes('unknown')
+            ? 'unknown'
+            : false;
+        const file = await findTranscript(home.dir, sessionId, entry.cwd);
+        // The agent CLI leaves session files behind when it is killed (or its WSL
+        // distribution stops): a dead one is an ended session, shown only if recent.
+        if (alive === false) {
+          const mtimeMs = file ? (await fsp.stat(file).catch(() => undefined))?.mtimeMs : undefined;
+          if (since === undefined || mtimeMs === undefined || mtimeMs < since) continue;
+        }
+        result.push(await this.facts(home, sessionId, file, alive, entry.cwd));
       }
-      if (options.endedSince !== undefined) {
-        const since = Date.parse(options.endedSince);
+      if (since !== undefined) {
         for (const t of await recentTranscripts(home.dir, since)) {
           if (seen.has(t.sessionId)) continue;
           result.push(await this.facts(home, t.sessionId, t.file, false));
