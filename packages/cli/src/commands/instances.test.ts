@@ -157,3 +157,21 @@ describe('instances in the session list', () => {
     expect((await instances(ctx))[0]?.sessionIds).toEqual([first, 'moved-id']);
   });
 });
+
+describe('language of automatic prompts', () => {
+  it('is English until the user chooses French', async () => {
+    const ctx = await withTicket();
+    expect(await ok(ctx, 'config')).toEqual(['language  en']);
+    await ok(ctx, 'config', 'language', 'fr');
+    expect(await ok(ctx, 'config', 'language')).toEqual(['language  fr']);
+    await ok(ctx, 'start', '--ticket', 'API-1');
+    expect(ctx.launches[0]?.request.prompt).toMatch(/^Traite le ticket API-1 : Rate limit/);
+  });
+
+  it('refuses an unknown language', async () => {
+    const ctx = await withTicket();
+    expect(await refused(ctx, 'config', 'language', 'de')).toBe(
+      'Unknown language "de": use en or fr.',
+    );
+  });
+});

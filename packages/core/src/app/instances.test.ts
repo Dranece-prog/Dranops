@@ -5,14 +5,7 @@ import { HOST, wsl } from '../domain/environment.js';
 import type { Instance } from '../domain/instance.js';
 import type { Project } from '../domain/project.js';
 import type { Ticket } from '../domain/ticket.js';
-import {
-  findInstance,
-  followMoves,
-  isRunning,
-  MAX_TICKET_BODY,
-  planStart,
-  ticketPrompt,
-} from './instances.js';
+import { findInstance, followMoves, isRunning, planStart } from './instances.js';
 
 const NOW = '2026-01-02T00:00:00.000Z';
 
@@ -121,31 +114,5 @@ describe('instances and their sessions', () => {
     expect(findInstance(list, 'abcd-2')).toMatchObject({ value: { id: 'abcd-2' } });
     expect(findInstance(list, 'abcd')).toMatchObject({ ok: false });
     expect(findInstance(list, 'abc')).toMatchObject({ ok: false });
-  });
-});
-
-describe('ticketPrompt', () => {
-  const rate: Ticket = { ...ticket('APP-1', ['a']), title: 'Rate limit', body: 'Limit to 10/s.\n' };
-
-  it('asks for the ticket to be handled', () => {
-    expect(ticketPrompt(rate)).toBe(
-      'Work on ticket APP-1: Rate limit\n\nLimit to 10/s.\n\n' +
-        'Analyse the ticket, then carry it out. Ask me whenever something is unclear or a choice is mine to make.',
-    );
-  });
-
-  it("gives the ticket as context of the user's own request", () => {
-    const prompt = ticketPrompt(rate, { request: 'Only review it.', otherFolders: ['/work/b'] });
-    expect(prompt).toBe(
-      'This session is about ticket APP-1: Rate limit\n\nLimit to 10/s.\n\n' +
-        'The ticket also concerns these folders:\n- /work/b\n\nOnly review it.',
-    );
-  });
-
-  it('says when there is no description and cuts a huge one', () => {
-    expect(ticketPrompt({ ...rate, body: '  ' })).toContain('\n\n(no description)\n\n');
-    const huge = ticketPrompt({ ...rate, body: 'x'.repeat(MAX_TICKET_BODY + 5) });
-    expect(huge).toContain('[description cut by Dranops: too long]');
-    expect(huge.length).toBeLessThan(MAX_TICKET_BODY + 500);
   });
 });

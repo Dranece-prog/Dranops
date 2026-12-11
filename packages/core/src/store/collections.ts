@@ -13,6 +13,7 @@ import {
   type Check,
 } from './check.js';
 import type { SeenMark } from '../app/sessions.js';
+import { LANGUAGES, type Settings } from '../domain/settings.js';
 import type { CollectionSpec } from './collection.js';
 
 const isEnvironment: Check = (v) => {
@@ -89,4 +90,11 @@ export const instancesSpec: CollectionSpec<Instance> = {
       ['ticket'],
     ),
   ),
+};
+
+export const settingsSpec: CollectionSpec<Settings> = {
+  name: 'settings',
+  version: 1,
+  migrations: {},
+  validate: validator<Settings>(object({ language: isOneOf([...LANGUAGES]) })),
 };

@@ -20,6 +20,7 @@ import {
 } from '@dranops/core';
 
 import { CommandError, loadOrFail, unwrap, UsageError, type Context } from '../context.js';
+import { loadSettings } from './config.js';
 
 export const INSTANCE_USAGE = [
   'dranops start [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
@@ -97,8 +98,10 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     throw new CommandError(`The folder is gone: ${plan.cwd}`);
   }
   const ticket = tickets.find((t) => t.ref.id === plan.ticket?.id);
+  const { language } = await loadSettings(ctx);
   const prompt = ticket
     ? ticketPrompt(ticket, {
+        language,
         otherFolders: plan.extraDirs,
         ...(values.prompt !== undefined ? { request: values.prompt } : {}),
       })

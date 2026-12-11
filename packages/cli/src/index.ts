@@ -1,5 +1,6 @@
 import { PROJECT_NAME, formatStatus } from '@dranops/core';
 
+import { configCommand, CONFIG_USAGE } from './commands/config.js';
 import {
   forgetCommand,
   INSTANCE_USAGE,
@@ -23,6 +24,7 @@ const HELP = [
   ...TICKET_USAGE.map((l) => `  ${l}`),
   ...SESSIONS_USAGE.map((l) => `  ${l}`),
   ...INSTANCE_USAGE.map((l) => `  ${l}`),
+  ...CONFIG_USAGE.map((l) => `  ${l}`),
   '',
   'Options:',
   '  -v, --version  Print the version',
@@ -66,6 +68,9 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
       case 'sleep':
       case 'archive':
         await putAsideCommand(command, rest, ctx);
+        return 0;
+      case 'config':
+        await configCommand(rest, ctx);
         return 0;
       case 'forget':
         await forgetCommand(rest, ctx);
