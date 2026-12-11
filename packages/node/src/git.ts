@@ -1,5 +1,15 @@
 import { execFile } from 'node:child_process';
+import { promises as fsp } from 'node:fs';
 import path from 'node:path';
+
+import {
+  fail,
+  ok,
+  type BranchInfo,
+  type BranchPlan,
+  type GitState,
+  type Result,
+} from '@dranops/core';
 
 export interface RunOptions {
   /** Resolve with stdout even when the program exits with an error code. */
@@ -8,6 +18,10 @@ export interface RunOptions {
   readonly encoding?: 'utf8' | 'utf16le';
   /** Kill the program and fail after this many milliseconds. */
   readonly timeoutMs?: number;
+  /** The program's whole environment, when it must differ from this process's. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Called with what the program wrote on stderr when it failed. */
+  readonly onError?: (stderr: string) => void;
 }
 
 /** Runs a program and resolves with its stdout, or undefined when it fails. */
@@ -23,8 +37,10 @@ export const execRunner: Runner = (program, args, options) =>
       windowsHide: true,
       encoding: 'buffer' as const,
       timeout: options?.timeoutMs ?? 0,
+      ...(options?.env ? { env: options.env as NodeJS.ProcessEnv } : {}),
     };
-    execFile(program, [...args], settings, (error, stdout) => {
+    execFile(program, [...args], settings, (error, stdout, stderr) => {
+      if (error) options?.onError?.(stderr.toString('utf8'));
       // A program that could not start, or was killed on timeout, has no exit code: a failure.
       const started = typeof error?.code === 'number' && error.killed !== true;
       const text = stdout.toString(options?.encoding ?? 'utf8');
@@ -32,57 +48,225 @@ export const execRunner: Runner = (program, args, options) =>
     });
   });
 
-/** What Dranops needs to know about a repository when registering a project. */
+/** What Dranops needs to know about a repository, and the few things it changes in one. */
 export interface GitProbe {
   /** Top-level folder of the repository containing `dir`, or undefined outside git. */
   root(dir: string): Promise<string | undefined>;
   /** The branch work is based on: origin's default branch, else a local main/master. */
   baseBranch(root: string): Promise<string | undefined>;
+  /** Everything the preflight decides on; undefined when git cannot read the repository. */
+  state(root: string): Promise<GitState | undefined>;
+  /** Creates or joins a branch and switches to it. */
+  switchTo(root: string, plan: Exclude<BranchPlan, { mode: 'stay' }>): Promise<Result<void>>;
+  /** Fetches origin. The only call here that uses the network; never run implicitly. */
+  fetch(root: string): Promise<Result<void>>;
 }
 
-/** Git reached through a command prefix, with a way to normalise the root it prints. */
-function gitProbe(
-  git: (args: readonly string[]) => Promise<string | undefined>,
-  normaliseRoot: (printed: string) => string,
-): GitProbe {
+const lines = (text: string): string[] =>
+  text
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter((l) => l !== '');
+
+/** `git status --porcelain=v1` → files with tracked changes, and untracked ones. */
+export function parseStatus(out: string): { tracked: number; untracked: number } {
+  let tracked = 0;
+  let untracked = 0;
+  for (const line of lines(out)) {
+    if (line.startsWith('!!')) continue;
+    if (line.startsWith('??')) untracked++;
+    else tracked++;
+  }
+  return { tracked, untracked };
+}
+
+/** What `for-each-ref` is asked to print: the ref, a tab, and how far behind its upstream it is. */
+export const REFS_FORMAT = '%(refname)%09%(upstream:track,nobracket)';
+
+interface Entry {
+  local: boolean;
+  remote: boolean;
+  behind?: number;
+}
+
+/** Local branches and origin's, merged by name, in the order git listed them. */
+export function parseRefs(out: string): BranchInfo[] {
+  const branches = new Map<string, Entry>();
+  const entry = (name: string): Entry => {
+    let found = branches.get(name);
+    if (!found) {
+      found = { local: false, remote: false };
+      branches.set(name, found);
+    }
+    return found;
+  };
+  for (const line of lines(out)) {
+    const [ref = '', track = ''] = line.split('\t');
+    if (ref.startsWith('refs/heads/')) {
+      const found = entry(ref.slice('refs/heads/'.length));
+      found.local = true;
+      const behind = /behind (\d+)/.exec(track)?.[1];
+      if (behind !== undefined) found.behind = Number(behind);
+    } else if (ref.startsWith('refs/remotes/origin/')) {
+      const name = ref.slice('refs/remotes/origin/'.length);
+      if (name !== 'HEAD') entry(name).remote = true;
+    }
+  }
+  return [...branches].map(([name, e]) => ({
+    name,
+    local: e.local,
+    remote: e.remote,
+    ...(e.behind !== undefined ? { behind: e.behind } : {}),
+  }));
+}
+
+/** Options of one git call; `noPrompt` keeps git from waiting for a password nobody can type. */
+interface GitCall extends RunOptions {
+  readonly noPrompt?: boolean;
+}
+
+/** How a repository is reached: on this machine or inside a distribution. */
+interface Side {
+  git(args: readonly string[], options?: GitCall): Promise<string | undefined>;
+  /** The repository root as git printed it, in this side's own form. */
+  normaliseRoot(printed: string): string;
+  /** A path git printed relative to the root, made absolute. */
+  resolve(root: string, relative: string): string;
+  /** Modification times, in milliseconds, of those files that exist. */
+  mtimes(paths: readonly string[]): Promise<number[]>;
+}
+
+const firstLine = (text: string): string => lines(text)[0] ?? '';
+
+function gitProbe(side: Side): GitProbe {
+  const git = (args: readonly string[], options?: GitCall) => side.git(args, options);
+  const baseBranch: GitProbe['baseBranch'] = async (root) => {
+    const remoteHead = await git([
+      '-C',
+      root,
+      'symbolic-ref',
+      '--quiet',
+      '--short',
+      'refs/remotes/origin/HEAD',
+    ]);
+    const fromRemote = remoteHead?.trim().replace(/^origin\//, '');
+    if (fromRemote) return fromRemote;
+    for (const candidate of ['main', 'master']) {
+      const found = await git([
+        '-C',
+        root,
+        'rev-parse',
+        '--verify',
+        '--quiet',
+        `refs/heads/${candidate}`,
+      ]);
+      if (found !== undefined) return candidate;
+    }
+    return undefined;
+  };
   return {
     async root(dir) {
       const out = await git(['-C', dir, 'rev-parse', '--show-toplevel']);
-      return out?.trim() ? normaliseRoot(out.trim()) : undefined;
+      return out?.trim() ? side.normaliseRoot(out.trim()) : undefined;
     },
-    async baseBranch(root) {
-      const remoteHead = await git([
-        '-C',
-        root,
-        'symbolic-ref',
-        '--quiet',
-        '--short',
-        'refs/remotes/origin/HEAD',
-      ]);
-      const fromRemote = remoteHead?.trim().replace(/^origin\//, '');
-      if (fromRemote) return fromRemote;
-      for (const candidate of ['main', 'master']) {
-        const found = await git([
+    baseBranch,
+    async state(root) {
+      const [head, status, refs, remotes, gitPaths, base] = await Promise.all([
+        git(['-C', root, 'symbolic-ref', '--quiet', '--short', 'HEAD']),
+        git(['-C', root, 'status', '--porcelain=v1']),
+        git([
+          '-C',
+          root,
+          'for-each-ref',
+          `--format=${REFS_FORMAT}`,
+          'refs/heads',
+          'refs/remotes/origin',
+        ]),
+        git(['-C', root, 'remote']),
+        // A clone writes no FETCH_HEAD, but its remote's reflog dates from the clone.
+        git([
           '-C',
           root,
           'rev-parse',
-          '--verify',
-          '--quiet',
-          `refs/heads/${candidate}`,
-        ]);
-        if (found !== undefined) return candidate;
-      }
-      return undefined;
+          '--git-path',
+          'FETCH_HEAD',
+          '--git-path',
+          'logs/refs/remotes/origin/HEAD',
+        ]),
+        baseBranch(root),
+      ]);
+      if (status === undefined || refs === undefined) return undefined;
+      const times = await side.mtimes(lines(gitPaths ?? '').map((p) => side.resolve(root, p)));
+      const current = head?.trim();
+      return {
+        ...(current ? { current } : {}),
+        ...parseStatus(status),
+        ...(base !== undefined ? { baseBranch: base } : {}),
+        hasRemote: lines(remotes ?? '').includes('origin'),
+        branches: parseRefs(refs),
+        ...(times.length > 0 ? { fetchedAt: new Date(Math.max(...times)).toISOString() } : {}),
+      };
+    },
+    async switchTo(root, plan) {
+      const args =
+        plan.mode === 'create'
+          ? ['switch', '-c', plan.name, plan.from]
+          : plan.remoteOnly
+            ? ['switch', '-c', plan.name, '--track', `origin/${plan.name}`]
+            : ['switch', plan.name];
+      let why = '';
+      const out = await git(['-C', root, ...args], {
+        onError: (stderr) => {
+          why = stderr;
+        },
+      });
+      return out === undefined
+        ? fail(`Could not switch to ${plan.name}: ${firstLine(why) || 'git refused'}`)
+        : ok(undefined);
+    },
+    async fetch(root) {
+      let why = '';
+      const out = await git(['-C', root, 'fetch', 'origin'], {
+        noPrompt: true,
+        timeoutMs: 120_000,
+        onError: (stderr) => {
+          why = stderr;
+        },
+      });
+      return out === undefined
+        ? fail(`Could not fetch: ${firstLine(why) || 'git failed'}`)
+        : ok(undefined);
     },
   };
 }
 
-export function hostGit(run: Runner = execRunner): GitProbe {
-  // git prints forward slashes on Windows; normalise to the platform's form.
-  return gitProbe(
-    (args) => run('git', args),
-    (printed) => path.resolve(printed),
-  );
+const hostMtimes = async (paths: readonly string[]): Promise<number[]> => {
+  const times: number[] = [];
+  for (const file of paths) {
+    const stat = await fsp.stat(file).catch(() => undefined);
+    if (stat) times.push(stat.mtimeMs);
+  }
+  return times;
+};
+
+export function hostGit(
+  run: Runner = execRunner,
+  mtimes: (paths: readonly string[]) => Promise<number[]> = hostMtimes,
+): GitProbe {
+  return gitProbe({
+    git: (args, options) =>
+      run(
+        'git',
+        args,
+        options?.noPrompt
+          ? { ...options, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }
+          : options,
+      ),
+    // git prints forward slashes on Windows; normalise to the platform's form.
+    normaliseRoot: (printed) => path.resolve(printed),
+    resolve: (root, relative) => path.resolve(root, relative),
+    mtimes,
+  });
 }
 
 /**
@@ -90,8 +274,34 @@ export function hostGit(run: Runner = execRunner): GitProbe {
  * (faster, and its ownership checks see the real Linux owner).
  */
 export function wslGit(distro: string, run: Runner = execRunner): GitProbe {
-  return gitProbe(
-    (args) => run('wsl.exe', ['-d', distro, '-e', 'git', ...args]),
-    (printed) => printed,
-  );
+  return gitProbe({
+    git: (args, options) =>
+      run(
+        'wsl.exe',
+        [
+          '-d',
+          distro,
+          '-e',
+          ...(options?.noPrompt ? ['env', 'GIT_TERMINAL_PROMPT=0'] : []),
+          'git',
+          ...args,
+        ],
+        options,
+      ),
+    normaliseRoot: (printed) => printed,
+    resolve: (root, relative) => path.posix.resolve(root, relative),
+    async mtimes(paths) {
+      if (paths.length === 0) return [];
+      // A missing file makes stat exit with an error but the others are still printed.
+      const out = await run('wsl.exe', ['-d', distro, '-e', 'stat', '-c', '%Y %n', ...paths], {
+        acceptFailure: true,
+      });
+      const times: number[] = [];
+      for (const line of lines(out ?? '')) {
+        const seconds = /^(\d+) /.exec(line)?.[1];
+        if (seconds !== undefined) times.push(Number(seconds) * 1000);
+      }
+      return times;
+    },
+  });
 }
