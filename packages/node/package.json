@@ -1,0 +1,27 @@
+{
+  "name": "@dranops/node",
+  "version": "0.0.0",
+  "description": "Node implementations of the Dranops core interfaces (file store, processes, WSL).",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "dranops-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@dranops/core": "0.0.0"
+  }
+}
