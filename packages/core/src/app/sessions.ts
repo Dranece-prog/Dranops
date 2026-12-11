@@ -7,6 +7,7 @@ import {
 } from '../agent/status.js';
 import { sameEnvironment, type Environment } from '../domain/environment.js';
 import type { Project } from '../domain/project.js';
+import { locate } from '../domain/wsl-path.js';
 import { comparablePath, type PathRules } from './projects.js';
 
 export interface SeenMark {
@@ -22,12 +23,15 @@ export function projectForCwd(
   rules: PathRules,
 ): Project | undefined {
   if (cwd === undefined) return undefined;
-  const target = comparablePath(cwd, environment, rules);
+  // A Windows session on a WSL project records a UNC path: compare Linux paths.
+  const where = locate(environment, cwd);
+  const target = comparablePath(where.path, where.environment, rules);
   let best: Project | undefined;
   let bestLength = -1;
   for (const project of projects) {
-    if (!sameEnvironment(project.environment, environment)) continue;
-    const root = comparablePath(project.path, project.environment, rules);
+    const home = locate(project.environment, project.path);
+    if (!sameEnvironment(home.environment, where.environment)) continue;
+    const root = comparablePath(home.path, home.environment, rules);
     const inside =
       target === root || target.startsWith(`${root}\\`) || target.startsWith(`${root}/`);
     if (inside && root.length > bestLength) {

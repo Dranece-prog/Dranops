@@ -24,6 +24,7 @@ export function parseEnvironment(text: string): Environment | undefined {
   return undefined;
 }
 
+/** Distribution names are case-insensitive for Windows (wsl.exe, UNC paths). */
 export function sameEnvironment(a: Environment, b: Environment): boolean {
-  return formatEnvironment(a) === formatEnvironment(b);
+  return formatEnvironment(a).toLowerCase() === formatEnvironment(b).toLowerCase();
 }

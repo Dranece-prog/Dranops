@@ -32,6 +32,19 @@ describe('projectForCwd', () => {
     expect(projectForCwd([outer], HOST, 'C:\\work\\monolith', rules)).toBeUndefined();
   });
 
+  it('matches a Windows session on a WSL project, whatever UNC form it recorded', () => {
+    for (const cwd of [
+      '\\\\wsl.localhost\\Ubuntu\\home\\user\\app\\src',
+      '\\\\wsl$\\ubuntu\\home\\user\\app',
+      '//wsl.localhost/Ubuntu/home/user/app/',
+    ]) {
+      expect(projectForCwd([linux], HOST, cwd, rules)).toBe(linux);
+    }
+    // Linux paths keep their letter case.
+    const otherCase = '\\\\wsl.localhost\\Ubuntu\\home\\user\\App';
+    expect(projectForCwd([linux], HOST, otherCase, rules)).toBeUndefined();
+  });
+
   it('only matches projects of the same environment', () => {
     expect(projectForCwd([linux], HOST, '/home/user/app', rules)).toBeUndefined();
     expect(projectForCwd([linux], wsl('Ubuntu'), '/home/user/app/src', rules)).toBe(linux);
