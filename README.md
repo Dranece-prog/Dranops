@@ -59,6 +59,12 @@ Run from the repository root:
 | `npm run format:check`    | Check formatting without writing                   |
 | `npm run check:forbidden` | Scan files and commit messages for forbidden terms |
 
+## Contributing
+
+This project does not accept external contributions. Pull requests and
+issues from outside the project will be closed without review. You are free to
+fork it under the terms of the license.
+
 ## License
 
 [MIT](LICENSE)
