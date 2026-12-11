@@ -1,4 +1,10 @@
-import { HOST, instancesSpec, type Instance, type SessionFacts } from '@dranops/core';
+import {
+  HOST,
+  instancesSpec,
+  type GitState,
+  type Instance,
+  type SessionFacts,
+} from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
 import { run } from '../index.js';
@@ -284,5 +290,167 @@ describe('an agent CLI that stops with an error', () => {
     expect(lines.slice(1)).toEqual([
       `The agent CLI stopped with exit code 1. Resume the session with: dranops resume ${instance?.id ?? ''}`,
     ]);
+  });
+});
+
+describe('start: the ticket branch', () => {
+  const clean: GitState = {
+    current: 'main',
+    tracked: 0,
+    untracked: 0,
+    baseBranch: 'main',
+    hasRemote: true,
+    branches: [{ name: 'main', local: true, remote: true, behind: 0 }],
+    fetchedAt: '2026-01-01T00:00:00.000Z',
+  };
+  const key = 'host /work/api';
+  // The fake git is asked about the repository root, which is the project path here.
+  const setup = (state: GitState, extra: TestSetup = {}) =>
+    withTicket({
+      gitStates: { 'host /work/api': state },
+      ...extra,
+    });
+
+  it('creates feat/<CODE>_<name> from the base branch before launching', async () => {
+    const ctx = await setup(clean);
+    const lines = await ok(ctx, 'start', '--ticket', 'API-1');
+    expect(ctx.gitCalls).toEqual(['host /work/api: create feat/API-1_rate-limit from main']);
+    expect(lines).toContain('On branch feat/API-1_rate-limit (created from main).');
+    expect(ctx.launches).toHaveLength(1);
+  });
+
+  it('joins the branch the ticket already has, including one only on origin', async () => {
+    const ctx = await setup({
+      ...clean,
+      branches: [...clean.branches, { name: 'fix/API-1_old', local: false, remote: true }],
+    });
+    const lines = await ok(ctx, 'start', '--ticket', 'API-1');
+    expect(ctx.gitCalls).toEqual(['host /work/api: join fix/API-1_old (from origin)']);
+    expect(lines).toContain('On branch fix/API-1_old (from origin).');
+  });
+
+  it('stays quiet and does nothing when already on the ticket branch', async () => {
+    const ctx = await setup({
+      ...clean,
+      current: 'feat/API-1_x',
+      tracked: 3,
+      branches: [...clean.branches, { name: 'feat/API-1_x', local: true, remote: false }],
+    });
+    await ok(ctx, 'start', '--ticket', 'API-1');
+    expect(ctx.gitCalls).toEqual([]);
+    expect(ctx.launches).toHaveLength(1);
+  });
+
+  it('refuses a dirty tree, launches nothing and leaves no instance', async () => {
+    const ctx = await setup({ ...clean, tracked: 2 });
+    expect(await refused(ctx, 'start', '--ticket', 'API-1')).toMatch(
+      /2 uncommitted changes.*--no-branch/s,
+    );
+    expect(ctx.gitCalls).toEqual([]);
+    expect(ctx.launches).toEqual([]);
+    expect(await instances(ctx)).toEqual([]);
+  });
+
+  it('--no-branch starts on the current branch whatever the state', async () => {
+    const ctx = await setup({ ...clean, tracked: 2 });
+    await ok(ctx, 'start', '--ticket', 'API-1', '--no-branch');
+    expect(ctx.gitCalls).toEqual([]);
+    expect(ctx.launches).toHaveLength(1);
+  });
+
+  it('--branch picks the branch, and creates it when it does not exist', async () => {
+    const ctx = await setup(clean);
+    await ok(ctx, 'start', '--ticket', 'API-1', '--branch', 'spike/rate');
+    expect(ctx.gitCalls).toEqual(['host /work/api: create spike/rate from main']);
+  });
+
+  it('refuses --branch together with --no-branch, and an invalid name', async () => {
+    const ctx = await setup(clean);
+    expect(
+      await refused(ctx, 'start', '--ticket', 'API-1', '--branch', 'a', '--no-branch'),
+    ).toMatch(/either/);
+    expect(await refused(ctx, 'start', '--ticket', 'API-1', '--branch', 'a b')).toMatch(
+      /not a valid branch name/,
+    );
+  });
+
+  it('prints the warnings and still starts', async () => {
+    const ctx = await setup({
+      current: 'main',
+      tracked: 0,
+      untracked: 2,
+      baseBranch: 'main',
+      hasRemote: true,
+      branches: clean.branches,
+    });
+    const lines = await ok(ctx, 'start', '--ticket', 'API-1');
+    expect(lines).toContain('Warning: 2 untracked files stay where they are.');
+    expect(lines.some((l) => l.startsWith('Warning: The remote was never fetched'))).toBe(true);
+    expect(ctx.launches).toHaveLength(1);
+  });
+
+  it('does not touch git when there is no ticket and no --branch', async () => {
+    const ctx = await setup(clean);
+    await ok(ctx, 'start', '--project', 'API');
+    expect(ctx.gitCalls).toEqual([]);
+  });
+
+  it('says so, and carries on, when git cannot read the repository', async () => {
+    const ctx = await withTicket();
+    const lines = await ok(ctx, 'start', '--ticket', 'API-1');
+    expect(lines).toContain(
+      'Warning: git could not read /work/api: staying on the current branch.',
+    );
+    expect(ctx.launches).toHaveLength(1);
+  });
+
+  it("reports git's refusal and launches nothing", async () => {
+    const ctx = await setup(clean, {
+      gitFailures: { 'host /work/api': 'Could not switch to x: error: boom' },
+    });
+    expect(await refused(ctx, 'start', '--ticket', 'API-1')).toBe(
+      'Could not switch to x: error: boom',
+    );
+    expect(ctx.launches).toEqual([]);
+    expect(await instances(ctx)).toEqual([]);
+  });
+
+  it('uses the repository of a WSL project, inside its distribution', async () => {
+    const ctx = testContext({
+      folders: ['/home/user/app'],
+      repos: { 'wsl:Ubuntu /home/user/app': '/home/user/app' },
+      distros: ['Ubuntu'],
+      wslAgents: { Ubuntu: { agent: '/usr/bin/claude', node: '/usr/bin/node', nodeMajor: 22 } },
+      gitStates: { 'wsl:Ubuntu /home/user/app': clean },
+    });
+    await ok(ctx, 'project', 'add', 'wsl:Ubuntu', '/home/user/app', '--key', 'APP');
+    await ok(ctx, 'ticket', 'add', '--project', 'APP', '--title', 'Add a cache');
+    await ok(ctx, 'start', '--ticket', 'APP-1');
+    expect(ctx.gitCalls).toEqual([
+      'wsl:Ubuntu /home/user/app: create feat/APP-1_add-a-cache from main',
+    ]);
+  });
+});
+
+describe('fetch', () => {
+  it('fetches origin of the project, on request only', async () => {
+    const ctx = await withTicket();
+    const lines = await ok(ctx, 'fetch', 'API');
+    expect(ctx.gitCalls).toEqual(['host /work/api: fetch']);
+    expect(lines).toEqual(['Fetched origin for API.']);
+  });
+
+  it('reports a failed fetch', async () => {
+    const ctx = await withTicket({
+      gitFailures: { 'host /work/api': 'Could not fetch: fatal: no network' },
+    });
+    expect(await refused(ctx, 'fetch', 'API')).toBe('Could not fetch: fatal: no network');
+  });
+
+  it('needs a known project', async () => {
+    const ctx = await withTicket();
+    expect(await refused(ctx, 'fetch', 'NOPE')).toMatch(/No project "NOPE"/);
+    ctx.errors.length = 0;
+    expect(await run(['fetch'], ctx)).toBe(2);
   });
 });

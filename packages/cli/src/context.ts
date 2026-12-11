@@ -1,7 +1,9 @@
 import type {
   AgentAdapter,
+  BranchPlan,
   CollectionSpec,
   Environment,
+  GitState,
   HookEvent,
   LaunchRequest,
   PathRules,
@@ -29,6 +31,11 @@ export interface Store {
 export interface Git {
   root(dir: string): Promise<string | undefined>;
   baseBranch(root: string): Promise<string | undefined>;
+  /** What the preflight decides on; undefined when git cannot read the repository. */
+  state(root: string): Promise<GitState | undefined>;
+  switchTo(root: string, plan: Exclude<BranchPlan, { mode: 'stay' }>): Promise<Result<void>>;
+  /** The only call that uses the network; run on request only. */
+  fetch(root: string): Promise<Result<void>>;
 }
 
 /** What was found inside a WSL distribution to run sessions there. */

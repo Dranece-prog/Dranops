@@ -4,8 +4,10 @@ import {
   fail,
   ok,
   formatEnvironment,
+  type BranchPlan,
   type CollectionSpec,
   type Environment,
+  type GitState,
   type HookEvent,
   type LaunchRequest,
   type Result,
@@ -35,7 +37,15 @@ export class MemoryStore implements Store {
   }
 }
 
+function describePlan(plan: Exclude<BranchPlan, { mode: 'stay' }>): string {
+  return plan.mode === 'create'
+    ? `create ${plan.name} from ${plan.from}`
+    : `join ${plan.name}${plan.remoteOnly ? ' (from origin)' : ''}`;
+}
+
 export interface TestContext extends Context {
+  /** Branch changes and fetches asked of the fake git, in order. */
+  readonly gitCalls: string[];
   readonly lines: string[];
   readonly errors: string[];
   readonly store: MemoryStore;
@@ -62,6 +72,10 @@ export interface TestSetup {
   readonly repos?: Readonly<Record<string, string>>;
   /** "<environment> <root>" → base branch. */
   readonly branches?: Readonly<Record<string, string>>;
+  /** "<environment> <root>" → what git says about that repository; none: unreadable. */
+  readonly gitStates?: Readonly<Record<string, GitState>>;
+  /** "<environment> <root>" → why a switch or a fetch there fails. */
+  readonly gitFailures?: Readonly<Record<string, string>>;
   /** Running WSL distributions. */
   readonly distros?: readonly string[];
   readonly sessions?: SessionFacts[];
@@ -86,6 +100,8 @@ export function testContext({
   folders = [],
   repos = {},
   branches = {},
+  gitStates = {},
+  gitFailures = {},
   sessions = [],
   watchRefreshes = 1,
   distros = [],
@@ -107,11 +123,26 @@ export function testContext({
     return {
       root: (dir) => Promise.resolve(repos[`${env} ${dir}`]),
       baseBranch: (root) => Promise.resolve(branches[`${env} ${root}`]),
+      state: (root) => Promise.resolve(gitStates[`${env} ${root}`]),
+      switchTo: (root, plan) => {
+        const failure = gitFailures[`${env} ${root}`];
+        if (failure !== undefined) return Promise.resolve(fail(failure));
+        gitCalls.push(`${env} ${root}: ${describePlan(plan)}`);
+        return Promise.resolve(ok(undefined));
+      },
+      fetch: (root) => {
+        const failure = gitFailures[`${env} ${root}`];
+        if (failure !== undefined) return Promise.resolve(fail(failure));
+        gitCalls.push(`${env} ${root}: fetch`);
+        return Promise.resolve(ok(undefined));
+      },
     };
   };
+  const gitCalls: string[] = [];
   const launches: TestContext['launches'] = [];
   const ctx: TestContext = {
     launches,
+    gitCalls,
     launch: (request, where) => {
       if (launchError !== undefined) return Promise.resolve(fail(launchError));
       launches.push({
