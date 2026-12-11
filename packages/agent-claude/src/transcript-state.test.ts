@@ -45,6 +45,27 @@ describe('transcript state', () => {
     expect(state.compactions).toBe(1);
   });
 
+  it('records an interruption by the user instead of a new prompt', () => {
+    // The agent CLI writes the interruption as an ordinary user record.
+    const state = read('interrupted');
+    expect(state.interruptedAt).toBe('2026-01-01T10:00:20.000Z');
+    expect(state.lastPromptAt).toBe('2026-01-01T10:00:00.000Z');
+    expect(isMidTurn(state)).toBe(false);
+    expect(state.openTools).toEqual({});
+  });
+
+  it('forgets the interruption at the next prompt', () => {
+    const state = applyRecords(read('interrupted'), [
+      {
+        type: 'user',
+        timestamp: '2026-01-01T10:05:00.000Z',
+        message: { role: 'user', content: 'Run only the core tests' },
+      },
+    ]);
+    expect(state.interruptedAt).toBeUndefined();
+    expect(isMidTurn(state)).toBe(true);
+  });
+
   it('sees an unanswered question tool while the turn is open', () => {
     const state = read('question');
     expect(isMidTurn(state)).toBe(true);
