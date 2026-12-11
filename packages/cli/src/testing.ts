@@ -2,7 +2,9 @@ import {
   decodeCollection,
   encodeCollection,
   ok,
+  formatEnvironment,
   type CollectionSpec,
+  type Environment,
   type Result,
   type SessionFacts,
 } from '@dranops/core';
@@ -37,10 +39,12 @@ export interface TestContext extends Context {
 export interface TestSetup {
   /** Existing folders (absolute). */
   readonly folders?: readonly string[];
-  /** Folder → repository root. */
+  /** "<environment> <folder>" → repository root, e.g. "host /work/api". */
   readonly repos?: Readonly<Record<string, string>>;
-  /** Repository root → base branch. */
+  /** "<environment> <root>" → base branch. */
   readonly branches?: Readonly<Record<string, string>>;
+  /** Running WSL distributions. */
+  readonly distros?: readonly string[];
   readonly sessions?: SessionFacts[];
   /** Watch loops stop after this many refreshes. */
   readonly watchRefreshes?: number;
@@ -53,14 +57,19 @@ export function testContext({
   branches = {},
   sessions = [],
   watchRefreshes = 1,
+  distros = [],
 }: TestSetup = {}): TestContext {
   const lines: string[] = [];
   const errors: string[] = [];
   let ids = 0;
   let sleeps = 0;
-  const git: Git = {
-    root: (dir) => Promise.resolve(repos[dir]),
-    baseBranch: (root) => Promise.resolve(branches[root]),
+  // Answers are keyed by "<environment> <path>", e.g. "host /work/api" or "wsl:Ubuntu /home/user/app".
+  const git = (environment: Environment): Git => {
+    const env = formatEnvironment(environment);
+    return {
+      root: (dir) => Promise.resolve(repos[`${env} ${dir}`]),
+      baseBranch: (root) => Promise.resolve(branches[`${env} ${root}`]),
+    };
   };
   const ctx: TestContext = {
     lines,
@@ -70,6 +79,7 @@ export function testContext({
     io: { out: (l) => lines.push(l), err: (l) => errors.push(l) },
     store: new MemoryStore(),
     git,
+    runningDistros: () => Promise.resolve(distros),
     now: () => '2026-01-01T00:00:00.000Z',
     newId: () => `id-${String(++ids)}`,
     cwd: '/work',

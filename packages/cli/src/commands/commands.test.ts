@@ -19,8 +19,8 @@ async function refused(ctx: TestContext, ...argv: string[]): Promise<string> {
 function twoProjects(): TestContext {
   return testContext({
     folders: ['/work/web-shop/src', '/work/api'],
-    repos: { '/work/web-shop/src': '/work/web-shop', '/work/api': '/work/api' },
-    branches: { '/work/web-shop': 'main' },
+    repos: { 'host /work/web-shop/src': '/work/web-shop', 'host /work/api': '/work/api' },
+    branches: { 'host /work/web-shop': 'main' },
   });
 }
 
@@ -161,5 +161,56 @@ describe('ticket commands', () => {
       'tickets: not valid JSON',
     );
     expect(ctx.store.files.get('tickets')).toBe('{ broken');
+  });
+});
+
+describe('WSL projects', () => {
+  const UNC_SRC = String.raw`\\wsl.localhost\Ubuntu\home\user\app\src`;
+
+  function withWsl(distros: string[] = ['Ubuntu']): TestContext {
+    return testContext({
+      distros,
+      folders: [UNC_SRC, String.raw`\\wsl.localhost\Ubuntu\home\user\app`],
+      repos: { 'wsl:Ubuntu /home/user/app/src': '/home/user/app' },
+      branches: { 'wsl:Ubuntu /home/user/app': 'main' },
+    });
+  }
+
+  it('registers a folder given as a UNC path, with git run in the distribution', async () => {
+    const ctx = withWsl();
+    expect(await ok(ctx, 'project', 'add', UNC_SRC)).toEqual([
+      'Using the repository root: /home/user/app',
+      'Added project APP (app) in wsl:Ubuntu.',
+    ]);
+    expect(await ok(ctx, 'project', 'show', 'app')).toEqual([
+      'APP  app',
+      '  environment  wsl:Ubuntu',
+      '  path         /home/user/app',
+      '  base branch  main',
+      '  created      2026-01-01T00:00:00.000Z',
+    ]);
+  });
+
+  it('gives the same project with --wsl, whatever the letter case of the distribution', async () => {
+    const ctx = withWsl();
+    await ok(ctx, 'project', 'add', '--wsl', 'ubuntu', '/home/user/app/src');
+    expect(await ok(ctx, 'project', 'list')).toEqual([
+      'KEY  NAME  ENV         PATH',
+      'APP  app   wsl:Ubuntu  /home/user/app',
+    ]);
+    expect(await refused(ctx, 'project', 'add', UNC_SRC, '--name', 'again')).toBe(
+      'This folder is already registered as project "app".',
+    );
+  });
+
+  it('refuses a stopped distribution instead of starting it', async () => {
+    expect(await refused(withWsl([]), 'project', 'add', UNC_SRC)).toBe(
+      'The WSL distribution "Ubuntu" is not running. Start it (wsl -d Ubuntu) and try again.',
+    );
+  });
+
+  it('wants an absolute Linux path with --wsl', async () => {
+    const ctx = withWsl();
+    expect(await run(['project', 'add', '--wsl', 'Ubuntu', 'app'], ctx)).toBe(2);
   });
 });

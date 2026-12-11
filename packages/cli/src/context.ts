@@ -1,4 +1,4 @@
-import type { AgentAdapter, CollectionSpec, PathRules, Result } from '@dranops/core';
+import type { AgentAdapter, CollectionSpec, Environment, PathRules, Result } from '@dranops/core';
 
 export interface Io {
   readonly out: (line: string) => void;
@@ -19,7 +19,10 @@ export interface Git {
 export interface Context {
   readonly io: Io;
   readonly store: Store;
-  readonly git: Git;
+  /** Git where the project lives: on the host, or inside its WSL distribution. */
+  readonly git: (environment: Environment) => Git;
+  /** Names of the running WSL distributions; empty where WSL does not exist. */
+  readonly runningDistros: () => Promise<readonly string[]>;
   readonly now: () => string;
   readonly newId: () => string;
   readonly cwd: string;

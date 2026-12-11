@@ -6,11 +6,24 @@ import path from 'node:path';
 
 import { ClaudeAdapter } from '@dranops/agent-claude';
 import { HOST } from '@dranops/core';
-import { FileStore, hostGit, hostProcesses, resolveDataDir } from '@dranops/node';
+import {
+  FileStore,
+  hostGit,
+  hostProcesses,
+  resolveDataDir,
+  runningDistros,
+  wslGit,
+  wslHome,
+  wslProcesses,
+} from '@dranops/node';
 
+import { agentHomes } from './homes.js';
 import { run } from './index.js';
 
 const cwd = process.cwd();
+// WSL exists only on a Windows host.
+const withWsl = process.platform === 'win32';
+const distros = (): Promise<string[]> => (withWsl ? runningDistros() : Promise.resolve([]));
 let stop = false;
 process.on('SIGINT', () => {
   // A second Ctrl+C exits at once.
@@ -24,7 +37,8 @@ process.exitCode = await run(process.argv.slice(2), {
     err: (line) => process.stderr.write(`${line}\n`),
   },
   store: new FileStore(resolveDataDir()),
-  git: hostGit(),
+  git: (environment) => (environment.kind === 'wsl' ? wslGit(environment.distro) : hostGit()),
+  runningDistros: distros,
   now: () => new Date().toISOString(),
   newId: () => randomUUID(),
   cwd,
@@ -35,9 +49,14 @@ process.exitCode = await run(process.argv.slice(2), {
     const stat = await fsp.stat(full).catch(() => undefined);
     return stat?.isDirectory() ? full : undefined;
   },
-  agent: new ClaudeAdapter([
-    { environment: HOST, dir: path.join(os.homedir(), '.claude'), processes: hostProcesses() },
-  ]),
+  agent: new ClaudeAdapter(
+    agentHomes(
+      { environment: HOST, dir: path.join(os.homedir(), '.claude'), processes: hostProcesses() },
+      withWsl
+        ? { running: distros, home: (d) => wslHome(d), processes: (d) => wslProcesses(d) }
+        : undefined,
+    ),
+  ),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   stopRequested: () => stop,
 });

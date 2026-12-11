@@ -6,9 +6,13 @@ import {
   findProject,
   formatEnvironment,
   HOST,
+  parseWslUnc,
   projectsSpec,
   removeProject,
   ticketsSpec,
+  toWslUnc,
+  wsl,
+  type Location,
   type Project,
 } from '@dranops/core';
 
@@ -17,6 +21,7 @@ import { json, table } from '../format.js';
 
 export const PROJECT_USAGE = [
   'dranops project add <folder> [--name <name>] [--key <KEY>]',
+  'dranops project add --wsl <distro> <linux-path> [--name <name>] [--key <KEY>]',
   'dranops project list [--json]',
   'dranops project show <key|name> [--json]',
   'dranops project remove <key|name> [--force]',
@@ -32,6 +37,41 @@ function describe(p: Project): string[] {
   ];
 }
 
+/**
+ * The folder to register and its environment. A WSL folder is given as a UNC
+ * path or with --wsl; its distribution must be running (Dranops never starts one).
+ */
+async function resolveFolder(
+  given: string,
+  distroOption: string | undefined,
+  ctx: Context,
+): Promise<Location> {
+  const unc = parseWslUnc(given);
+  if (distroOption === undefined && unc === undefined) {
+    const folder = await ctx.existingFolder(given);
+    if (folder === undefined) throw new CommandError(`Not a folder: ${given}`);
+    return { environment: HOST, path: folder };
+  }
+  if (distroOption !== undefined && unc !== undefined) {
+    throw new UsageError('give either a UNC path or --wsl <distro> <linux-path>, not both');
+  }
+  const wanted = distroOption ?? unc?.distro ?? '';
+  const linuxPath = unc?.linuxPath ?? given;
+  if (!linuxPath.startsWith('/')) {
+    throw new UsageError('with --wsl, give an absolute Linux path, e.g. /home/user/app');
+  }
+  const running = await ctx.runningDistros();
+  const distro = running.find((d) => d.toLowerCase() === wanted.toLowerCase());
+  if (distro === undefined) {
+    throw new CommandError(
+      `The WSL distribution "${wanted}" is not running. Start it (wsl -d ${wanted}) and try again.`,
+    );
+  }
+  const folder = await ctx.existingFolder(toWslUnc({ distro, linuxPath }));
+  if (folder === undefined) throw new CommandError(`Not a folder in ${distro}: ${linuxPath}`);
+  return { environment: wsl(distro), path: linuxPath.replace(/(.)\/+$/, '$1') };
+}
+
 export async function projectCommand(args: readonly string[], ctx: Context): Promise<void> {
   const [sub, ...rest] = args;
   const { values, positionals } = parseArgs({
@@ -39,6 +79,7 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
     allowPositionals: true,
     options: {
       name: { type: 'string' },
+      wsl: { type: 'string' },
       key: { type: 'string' },
       json: { type: 'boolean', default: false },
       force: { type: 'boolean', default: false },
@@ -50,17 +91,19 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
     case 'add': {
       const [given] = positionals;
       if (given === undefined) throw new UsageError('project add needs a folder');
-      const folder = await ctx.existingFolder(given);
-      if (folder === undefined) throw new CommandError(`Not a folder: ${given}`);
-      const root = (await ctx.git.root(folder)) ?? folder;
-      const baseBranch = await ctx.git.baseBranch(root);
+      const target = await resolveFolder(given, values.wsl, ctx);
+      const git = ctx.git(target.environment);
+      const root = (await git.root(target.path)) ?? target.path;
+      const baseBranch = await git.baseBranch(root);
+      const base =
+        target.environment.kind === 'wsl' ? path.posix.basename(root) : path.basename(root);
       const project = unwrap(
         addProject(
           projects,
           {
-            name: values.name ?? path.basename(root),
+            name: values.name ?? (base || root),
             path: root,
-            environment: HOST,
+            environment: target.environment,
             ...(values.key !== undefined ? { key: values.key } : {}),
             ...(baseBranch !== undefined ? { baseBranch } : {}),
           },
@@ -68,8 +111,10 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
         ),
       );
       await ctx.store.save(projectsSpec, [...projects, project]);
-      if (root !== folder) ctx.io.out(`Using the repository root: ${root}`);
-      ctx.io.out(`Added project ${project.key} (${project.name}).`);
+      if (root !== target.path) ctx.io.out(`Using the repository root: ${root}`);
+      const where =
+        target.environment.kind === 'wsl' ? ` in ${formatEnvironment(target.environment)}` : '';
+      ctx.io.out(`Added project ${project.key} (${project.name})${where}.`);
       return;
     }
     case 'list': {

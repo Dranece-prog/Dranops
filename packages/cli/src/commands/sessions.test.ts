@@ -1,4 +1,4 @@
-import { HOST, type SessionFacts } from '@dranops/core';
+import { HOST, wsl, type SessionFacts } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
 import { run } from '../index.js';
@@ -22,7 +22,7 @@ async function ok(ctx: TestContext, ...argv: string[]): Promise<string[]> {
 function machine(): TestContext {
   return testContext({
     folders: ['/work/api'],
-    repos: { '/work/api': '/work/api' },
+    repos: { 'host /work/api': '/work/api' },
     sessions: [
       facts('aaaa1111-x', { cwd: '/work/api/src', title: 'Rate limit', lastAnswerAt: ago(300) }),
       facts('bbbb2222-x', {
@@ -101,5 +101,49 @@ describe('seen command', () => {
     expect(ctx.errors.at(-1)).toBe(
       'No live session starts with "aa" (give at least 4 characters).',
     );
+  });
+});
+
+describe('sessions of WSL projects', () => {
+  const ubuntuProject = () =>
+    testContext({
+      distros: ['Ubuntu'],
+      folders: [String.raw`\\wsl.localhost\Ubuntu\home\user\app`],
+      repos: { 'wsl:Ubuntu /home/user/app': '/home/user/app' },
+      sessions: [
+        // The Windows agent CLI working on the WSL project records a UNC path.
+        facts('dddd4444-x', {
+          cwd: String.raw`\\wsl.localhost\Ubuntu\home\user\app\src`,
+          title: 'From Windows',
+          lastAnswerAt: ago(60),
+        }),
+        // The agent CLI running inside the distribution records a Linux path.
+        facts('eeee5555-x', {
+          environment: wsl('Ubuntu'),
+          cwd: '/home/user/app',
+          title: 'Inside WSL',
+          lastAnswerAt: ago(120),
+        }),
+      ],
+    });
+
+  it('attaches both kinds of sessions to the WSL project', async () => {
+    const ctx = ubuntuProject();
+    await ok(ctx, 'project', 'add', '--wsl', 'Ubuntu', '/home/user/app');
+    const lines = await ok(ctx, 'sessions');
+    expect(lines.filter((l) => l.includes(' APP '))).toHaveLength(2);
+  });
+
+  it('says when a distribution with projects is stopped', async () => {
+    const ctx = ubuntuProject();
+    await ok(ctx, 'project', 'add', '--wsl', 'Ubuntu', '/home/user/app');
+    ctx.sessions = [];
+    (ctx as { runningDistros: () => Promise<readonly string[]> }).runningDistros = () =>
+      Promise.resolve([]);
+    expect(await ok(ctx, 'sessions')).toEqual([
+      'No agent sessions.',
+      '',
+      'WSL distribution Ubuntu is stopped: sessions running inside it are not shown.',
+    ]);
   });
 });

@@ -55,6 +55,33 @@ export function renderRows(rows: readonly SessionRow[], now: string): string[] {
   );
 }
 
+/**
+ * One line per distribution holding registered projects that is not running:
+ * sessions of an agent CLI inside it cannot be seen (it is never started).
+ */
+async function stoppedDistros(ctx: Context): Promise<string[]> {
+  const projects = await loadOrFail(ctx.store, projectsSpec);
+  const wanted = new Map<string, string>();
+  for (const p of projects) {
+    if (p.environment.kind === 'wsl')
+      wanted.set(p.environment.distro.toLowerCase(), p.environment.distro);
+  }
+  if (wanted.size === 0) return [];
+  const running = new Set((await ctx.runningDistros()).map((d) => d.toLowerCase()));
+  return [...wanted]
+    .filter(([lower]) => !running.has(lower))
+    .map(
+      ([, name]) =>
+        `WSL distribution ${name} is stopped: sessions running inside it are not shown.`,
+    );
+}
+
+async function screen(ctx: Context, all: boolean): Promise<string[]> {
+  const lines = renderRows(await rowsNow(ctx, all), ctx.now());
+  const notes = await stoppedDistros(ctx);
+  return notes.length > 0 ? [...lines, '', ...notes] : lines;
+}
+
 async function rowsNow(ctx: Context, all: boolean): Promise<SessionRow[]> {
   const now = ctx.now();
   const facts = await ctx.agent.snapshot(
@@ -93,13 +120,13 @@ export async function sessionsCommand(args: readonly string[], ctx: Context): Pr
     return;
   }
   if (!values.watch) {
-    for (const line of renderRows(await rowsNow(ctx, values.all), ctx.now())) ctx.io.out(line);
+    for (const line of await screen(ctx, values.all)) ctx.io.out(line);
     return;
   }
   // Redraw in place: cursor home, each line cleared to its end, rest of screen cleared.
   ctx.io.out('\x1b[2J');
   while (!ctx.stopRequested()) {
-    const lines = renderRows(await rowsNow(ctx, values.all), ctx.now());
+    const lines = await screen(ctx, values.all);
     const footer = `\nRefreshing every 2 s — Ctrl+C to stop.`;
     ctx.io.out(`\x1b[H${[...lines, footer].map((l) => `${l}\x1b[K`).join('\n')}\x1b[J`);
     await ctx.sleep(2000);
