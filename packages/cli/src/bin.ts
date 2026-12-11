@@ -4,12 +4,10 @@ import { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { agentArguments, ClaudeAdapter } from '@dranops/agent-claude';
-import { fail, HOST, ok } from '@dranops/core';
+import { ClaudeAdapter } from '@dranops/agent-claude';
+import { HOST } from '@dranops/core';
 import {
   FileStore,
-  findAgentExecutable,
-  runInTerminal,
   hostGit,
   hostProcesses,
   resolveDataDir,
@@ -21,8 +19,10 @@ import {
 
 import { agentHomes } from './homes.js';
 import { run } from './index.js';
+import { hostLaunch } from './launch.js';
 
 const cwd = process.cwd();
+const dataDir = resolveDataDir();
 // WSL exists only on a Windows host.
 const withWsl = process.platform === 'win32';
 const distros = (): Promise<string[]> => (withWsl ? runningDistros() : Promise.resolve([]));
@@ -38,7 +38,7 @@ process.exitCode = await run(process.argv.slice(2), {
     out: (line) => process.stdout.write(`${line}\n`),
     err: (line) => process.stderr.write(`${line}\n`),
   },
-  store: new FileStore(resolveDataDir()),
+  store: new FileStore(dataDir),
   git: (environment) => (environment.kind === 'wsl' ? wslGit(environment.distro) : hostGit()),
   runningDistros: distros,
   now: () => new Date().toISOString(),
@@ -59,26 +59,7 @@ process.exitCode = await run(process.argv.slice(2), {
         : undefined,
     ),
   ),
-  launch: async (request, where) => {
-    const program =
-      process.env.DRANOPS_AGENT_PATH ??
-      (await findAgentExecutable('claude', [
-        'node_modules',
-        '@anthropic-ai',
-        'claude-code',
-        'bin',
-        'claude.exe',
-      ]));
-    if (program === undefined) {
-      return fail('The agent CLI "claude" is not on the PATH (or set DRANOPS_AGENT_PATH).');
-    }
-    try {
-      const env = { ...process.env, DRANOPS_INSTANCE: where.instanceId };
-      return ok(await runInTerminal(program, agentArguments(request), { cwd: where.cwd, env }));
-    } catch (error) {
-      return fail(`Could not start the agent CLI: ${(error as Error).message}`);
-    }
-  },
+  launch: hostLaunch(dataDir),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   stopRequested: () => stop,
 });
