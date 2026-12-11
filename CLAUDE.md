@@ -14,7 +14,8 @@ model provider.
 - Clean room: never copy code from, name, or refer to any other project or
   repository. Product requirements come from `docs/plan/` only.
 - English everywhere: code, identifiers, comments, tests, fixtures, documents
-  and commit messages.
+  and commit messages. The one exception is the translated prompts Dranops sends
+  to an agent, in `packages/core/src/app/prompts.ts` and its tests.
 - No file, commit message, fixture or example may name a company, a colleague,
   an internal repository, a server or a private registry. Use neutral
   placeholders (`example.com`, `user`, `project-a`). All fixtures are

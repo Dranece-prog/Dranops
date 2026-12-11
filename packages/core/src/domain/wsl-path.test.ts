@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { HOST, sameEnvironment, wsl } from './environment.js';
-import { locate, parseWslUnc, toWslUnc } from './wsl-path.js';
+import { locate, parseWslUnc, toMntPath, toWslUnc } from './wsl-path.js';
 
 describe('WSL path translation', () => {
   it.each([
@@ -62,5 +62,17 @@ describe('locate', () => {
       environment: wsl('Ubuntu'),
       path: '/home/user',
     });
+  });
+});
+
+describe('toMntPath', () => {
+  it.each([
+    ['C:\\Users\\me\\My Data\\.dranops', '/mnt/c/Users/me/My Data/.dranops'],
+    ['d:/work/', '/mnt/d/work'],
+    ['E:\\', '/mnt/e'],
+    ['\\\\server\\share\\x', undefined],
+    ['/home/user', undefined],
+  ])('%s → %s', (input, expected) => {
+    expect(toMntPath(input)).toBe(expected);
   });
 });

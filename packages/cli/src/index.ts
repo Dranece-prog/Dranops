@@ -1,7 +1,15 @@
 import { PROJECT_NAME, formatStatus } from '@dranops/core';
 
+import { configCommand, CONFIG_USAGE } from './commands/config.js';
+import {
+  forgetCommand,
+  INSTANCE_USAGE,
+  putAsideCommand,
+  resumeCommand,
+  startCommand,
+} from './commands/instances.js';
 import { projectCommand, PROJECT_USAGE } from './commands/project.js';
-import { seenCommand, sessionsCommand, SESSIONS_USAGE } from './commands/sessions.js';
+import { seenCommand, sessionsCommand, SESSIONS_USAGE, watchCommand } from './commands/sessions.js';
 import { ticketCommand, TICKET_USAGE } from './commands/ticket.js';
 import { CommandError, UsageError, type Context } from './context.js';
 
@@ -15,6 +23,8 @@ const HELP = [
   ...PROJECT_USAGE.map((l) => `  ${l}`),
   ...TICKET_USAGE.map((l) => `  ${l}`),
   ...SESSIONS_USAGE.map((l) => `  ${l}`),
+  ...INSTANCE_USAGE.map((l) => `  ${l}`),
+  ...CONFIG_USAGE.map((l) => `  ${l}`),
   '',
   'Options:',
   '  -v, --version  Print the version',
@@ -46,8 +56,27 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
       case 'sessions':
         await sessionsCommand(rest, ctx);
         return 0;
+      case 'watch':
+        await watchCommand(rest, ctx);
+        return 0;
       case 'seen':
         await seenCommand(rest, ctx);
+        return 0;
+      case 'start':
+        await startCommand(rest, ctx);
+        return 0;
+      case 'resume':
+        await resumeCommand(rest, ctx);
+        return 0;
+      case 'sleep':
+      case 'archive':
+        await putAsideCommand(command, rest, ctx);
+        return 0;
+      case 'config':
+        await configCommand(rest, ctx);
+        return 0;
+      case 'forget':
+        await forgetCommand(rest, ctx);
         return 0;
       default:
         throw new UsageError(`Unknown argument: ${command}`);

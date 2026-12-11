@@ -187,6 +187,7 @@ describe('WSL projects', () => {
       '  environment  wsl:Ubuntu',
       '  path         /home/user/app',
       '  base branch  main',
+      "  agent side   auto (the distribution's agent CLI if it has one)",
       '  created      2026-01-01T00:00:00.000Z',
     ]);
   });

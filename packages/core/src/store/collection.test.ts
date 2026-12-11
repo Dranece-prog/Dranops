@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { HOST, wsl } from '../domain/environment.js';
 import type { Project } from '../domain/project.js';
 import { decodeCollection, encodeCollection, type CollectionSpec } from './collection.js';
-import { projectsSpec, ticketsSpec } from './collections.js';
+import { instancesSpec, projectsSpec, ticketsSpec } from './collections.js';
 
 const project: Project = {
   id: 'p1',
@@ -101,6 +101,36 @@ describe('collection codec', () => {
     expect(decodeCollection(ticketsSpec, JSON.stringify({ version: 1, items: [t] }))).toEqual({
       ok: false,
       error: 'tickets: item 0: projectIds: expected at least one element',
+    });
+  });
+});
+
+describe('instances collection', () => {
+  const stored = {
+    id: 'i1',
+    projectIds: [],
+    sessionIds: ['00000000-0000-4000-8000-000000000001'],
+    environment: { kind: 'wsl', distro: 'Ubuntu' },
+    cwd: '/home/user/app',
+    state: 'sleeping',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastSeenAt: '2026-01-01T00:00:00.000Z',
+  };
+
+  it('reads an instance outside any project and without a ticket', () => {
+    const text = JSON.stringify({ version: 1, items: [stored] });
+    expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [stored] });
+  });
+
+  it('refuses an unknown state with its place', () => {
+    const text = JSON.stringify({
+      format: 'dranops/instances',
+      version: 1,
+      items: [{ ...stored, state: 'paused' }],
+    });
+    expect(decodeCollection(instancesSpec, text)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('instances: item 0: state:') as string,
     });
   });
 });

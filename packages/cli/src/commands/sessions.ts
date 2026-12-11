@@ -1,6 +1,13 @@
 import { parseArgs } from 'node:util';
 
 import {
+  ALERT_DELAY_MS,
+  followMoves,
+  nextAlerts,
+  type AlertMemory,
+  hookState,
+  type HookState,
+  instancesSpec,
   markSeen,
   matchSessions,
   projectsSpec,
@@ -17,6 +24,7 @@ import { json, table } from '../format.js';
 export const SESSIONS_USAGE = [
   'dranops sessions [--all] [--json] [--watch]',
   'dranops seen <session-id-prefix>|--all',
+  'dranops watch [--bell]',
 ];
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -43,11 +51,23 @@ function truncate(text: string, max: number): string {
 
 export function renderRows(rows: readonly SessionRow[], now: string): string[] {
   if (rows.length === 0) return ['No agent sessions.'];
+  // Instance and ticket columns appear once Dranops has started something.
+  const withInstances = rows.some((r) => r.instance);
+  const mine = (r: SessionRow): string[] =>
+    withInstances ? [r.instance?.id.slice(0, 8) ?? '', r.instance?.ticket?.id ?? ''] : [];
   return table(
-    ['STATUS', 'PROJECT', 'AGE', 'SESSION', 'TITLE'],
+    [
+      'STATUS',
+      'PROJECT',
+      ...(withInstances ? ['INSTANCE', 'TICKET'] : []),
+      'AGE',
+      'SESSION',
+      'TITLE',
+    ],
     rows.map((r) => [
       statusText(r.status),
       r.project?.key ?? '',
+      ...mine(r),
       formatAge(r.status.since, now),
       r.facts.sessionId.slice(0, 8),
       truncate(r.facts.title ?? '', 60),
@@ -84,14 +104,27 @@ async function screen(ctx: Context, all: boolean): Promise<string[]> {
 
 async function rowsNow(ctx: Context, all: boolean): Promise<SessionRow[]> {
   const now = ctx.now();
-  const facts = await ctx.agent.snapshot(
-    all ? { endedSince: new Date(Date.parse(now) - DAY_MS).toISOString() } : {},
-  );
+  const stored = await loadOrFail(ctx.store, instancesSpec);
+  const wanted = stored.filter((i) => all || i.state !== 'archived').flatMap((i) => i.sessionIds);
+  const facts = await ctx.agent.snapshot({
+    include: wanted,
+    ...(all ? { endedSince: new Date(Date.parse(now) - DAY_MS).toISOString() } : {}),
+  });
+  const instances = stored.map((i) => followMoves(i, facts, now));
+  if (instances.some((i, n) => i !== stored[n])) await ctx.store.save(instancesSpec, instances);
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const seen = await loadOrFail(ctx.store, seenSpec);
-  return sessionRows(facts, projects, seen, now, ctx.rules).filter(
-    (r) => all || r.status.status !== 'ended',
-  );
+  const hooks = new Map<string, HookState>();
+  for (const f of facts) {
+    const events = await ctx.hooks.events(f.sessionId);
+    if (events.length > 0) hooks.set(f.sessionId, hookState(events));
+  }
+  return sessionRows(facts, projects, seen, now, ctx.rules, instances, hooks).filter((r) => {
+    if (all) return true;
+    // Instances stay listed once closed; other sessions leave the list.
+    if (r.status.status === 'archived') return false;
+    return r.status.status !== 'ended' || r.instance !== undefined;
+  });
 }
 
 export async function sessionsCommand(args: readonly string[], ctx: Context): Promise<void> {
@@ -104,6 +137,7 @@ export async function sessionsCommand(args: readonly string[], ctx: Context): Pr
     },
   });
   if (values.json && values.watch) throw new UsageError('--json and --watch do not go together');
+  await ctx.hooks.cleanup();
   if (values.json) {
     const rows = await rowsNow(ctx, values.all);
     ctx.io.out(
@@ -114,6 +148,9 @@ export async function sessionsCommand(args: readonly string[], ctx: Context): Pr
           since: r.status.since,
           detail: r.status.detail,
           project: r.project?.key,
+          instance: r.instance?.id,
+          instanceState: r.instance?.state,
+          ticket: r.instance?.ticket?.id,
         })),
       ),
     );
@@ -161,4 +198,45 @@ export async function seenCommand(args: readonly string[], ctx: Context): Promis
   const seen = await loadOrFail(ctx.store, seenSpec);
   await ctx.store.save(seenSpec, markSeen(seen, ids, ctx.now()));
   ctx.io.out(`Marked ${String(ids.length)} session(s) as seen.`);
+}
+
+/** Local wall-clock time, HH:MM:SS. */
+function clock(iso: string): string {
+  return new Date(iso).toTimeString().slice(0, 8);
+}
+
+/** Who an alert is about: the ticket, else the project, else the session. */
+function subject(row: SessionRow): string {
+  const who = [row.instance?.ticket?.id ?? row.project?.key, row.facts.sessionId.slice(0, 8)];
+  const title = row.facts.title ? ` ${truncate(row.facts.title, 60)}` : '';
+  return `${who.filter((w) => w !== undefined).join(' ')}${title}`;
+}
+
+/** Prints a line each time a session needs the user or has an unread answer. */
+export async function watchCommand(args: readonly string[], ctx: Context): Promise<void> {
+  const { values } = parseArgs({
+    args: [...args],
+    options: { bell: { type: 'boolean', default: false } },
+  });
+  await ctx.hooks.cleanup();
+  ctx.io.out(
+    `Watching sessions. A line appears when one needs you or has an unread answer for ${String(ALERT_DELAY_MS / 1000)} s. Ctrl+C to stop.`,
+  );
+  let memory: AlertMemory | undefined;
+  while (!ctx.stopRequested()) {
+    const now = ctx.now();
+    const rows = await rowsNow(ctx, false);
+    const watched = rows.map((r) => ({
+      key: r.instance?.id ?? r.facts.sessionId,
+      status: r.status,
+      item: r,
+    }));
+    const result = nextAlerts(memory, watched, now);
+    memory = result.memory;
+    for (const alert of result.alerts) {
+      const line = `${clock(now)}  ${statusText(alert.status)}  ${subject(alert.item)}`;
+      ctx.io.out(values.bell ? `${line}\x07` : line);
+    }
+    await ctx.sleep(1000);
+  }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { HOST } from '../domain/environment.js';
+import type { HookState } from './events.js';
 import type { SessionFacts } from './session.js';
 import { sessionStatus } from './status.js';
 
@@ -98,5 +99,180 @@ describe('sessionStatus (transcript only)', () => {
 
   it('does not end a session whose process cannot be checked', () => {
     expect(sessionStatus(facts({ alive: 'unknown' }), undefined, NOW).status).toBe('idle');
+  });
+});
+
+describe('sessionStatus (with hook events)', () => {
+  const hook = (extra: Partial<HookState>): HookState => ({
+    ended: false,
+    background: 0,
+    ...extra,
+  });
+
+  it.each<[string, Partial<SessionFacts>, Partial<HookState>, string | undefined, object]>([
+    [
+      '1. session-end event → ended, though the process was seen',
+      { lastActivityAt: ago(20) },
+      { ended: true, lastEventAt: ago(10) },
+      undefined,
+      { status: 'ended', since: ago(10) },
+    ],
+    [
+      '2. API failure → blocked, whatever the events say',
+      { failure: { reason: 'overloaded', at: ago(30) } },
+      { lastWorkAt: ago(31), lastEventAt: ago(31) },
+      undefined,
+      { status: 'blocked', since: ago(30), detail: 'overloaded' },
+    ],
+    [
+      '3. permission asked, transcript silent since → needs-you:permission',
+      { midTurn: true, lastActivityAt: ago(41) },
+      { permission: { tool: 'Write', since: ago(40) }, lastWorkAt: ago(41), lastEventAt: ago(40) },
+      undefined,
+      { status: 'needs-you:permission', since: ago(40), detail: 'Write' },
+    ],
+    [
+      '4. open question tool → needs-you:question',
+      { midTurn: true, pendingQuestion: { tool: 'AskUserQuestion', since: ago(40) } },
+      { lastWorkAt: ago(40), lastEventAt: ago(40) },
+      undefined,
+      { status: 'needs-you:question', since: ago(40), detail: 'AskUserQuestion' },
+    ],
+    [
+      '5. work event newer than the last stop → working, with the running tool',
+      { lastActivityAt: ago(200) },
+      {
+        lastWorkAt: ago(5),
+        lastEventAt: ago(5),
+        lastStopAt: ago(300),
+        runningTool: { tool: 'Bash', since: ago(5) },
+      },
+      undefined,
+      { status: 'working', detail: 'Bash' },
+    ],
+    [
+      '6. mid-turn by the events, silent more than 15 min → needs-you:interrupted',
+      { lastActivityAt: ago(17 * 60) },
+      { lastWorkAt: ago(16 * 60), lastEventAt: ago(16 * 60) },
+      undefined,
+      { status: 'needs-you:interrupted', since: ago(16 * 60) },
+    ],
+    [
+      '7. end of turn newer than the last look → unread',
+      { lastActivityAt: ago(120) },
+      { lastWorkAt: ago(130), lastStopAt: ago(120), lastEventAt: ago(120) },
+      ago(600),
+      { status: 'unread', since: ago(120) },
+    ],
+    [
+      '8. otherwise → idle',
+      { lastActivityAt: ago(600) },
+      { lastWorkAt: ago(610), lastStopAt: ago(600), lastEventAt: ago(600) },
+      ago(120),
+      { status: 'idle', since: ago(600) },
+    ],
+  ])('%s', (_name, input, events, seenAt, expected) => {
+    expect(sessionStatus(facts(input), seenAt, NOW, hook(events))).toEqual(expected);
+  });
+
+  it('drops the permission once the transcript moves on (answered or refused)', () => {
+    const moved = facts({ midTurn: true, lastActivityAt: ago(30) });
+    const asked = hook({
+      permission: { tool: 'Write', since: ago(40) },
+      lastWorkAt: ago(41),
+      lastEventAt: ago(40),
+    });
+    expect(sessionStatus(moved, undefined, NOW, asked).status).toBe('working');
+  });
+
+  it('tolerates a write in the second the permission is asked', () => {
+    const same = facts({ midTurn: true, lastActivityAt: ago(39.5) });
+    const asked = hook({
+      permission: { since: ago(40) },
+      lastWorkAt: ago(41),
+      lastEventAt: ago(40),
+    });
+    expect(sessionStatus(same, undefined, NOW, asked)).toEqual({
+      status: 'needs-you:permission',
+      since: ago(40),
+    });
+  });
+
+  it('puts a permission before a question and after a failure', () => {
+    const both = facts({
+      midTurn: true,
+      lastActivityAt: ago(50),
+      pendingQuestion: { tool: 'AskUserQuestion', since: ago(50) },
+    });
+    const asked = hook({ permission: { tool: 'Bash', since: ago(40) }, lastEventAt: ago(40) });
+    expect(sessionStatus(both, undefined, NOW, asked).status).toBe('needs-you:permission');
+    const failed = { ...both, failure: { reason: 'x', at: ago(1) } };
+    expect(sessionStatus(failed, undefined, NOW, asked).status).toBe('blocked');
+  });
+
+  it('lets "working" expire after 90 s without an event or a write', () => {
+    const quiet = hook({ lastWorkAt: ago(91), lastEventAt: ago(91) });
+    expect(sessionStatus(facts({ lastActivityAt: ago(95) }), ago(10), NOW, quiet).status).toBe(
+      'idle',
+    );
+    const written = facts({ lastActivityAt: ago(30) });
+    expect(sessionStatus(written, ago(10), NOW, quiet).status).toBe('working');
+  });
+
+  it('keeps a silent session working while a tool runs, up to 15 min', () => {
+    const building = hook({
+      lastWorkAt: ago(300),
+      lastEventAt: ago(300),
+      runningTool: { tool: 'Bash', since: ago(300) },
+    });
+    expect(sessionStatus(facts({ lastActivityAt: ago(300) }), undefined, NOW, building)).toEqual({
+      status: 'working',
+      detail: 'Bash',
+    });
+  });
+
+  it('is not working after the end of the turn, even with tasks left in the background', () => {
+    const served = hook({
+      lastWorkAt: ago(20),
+      lastStopAt: ago(10),
+      lastEventAt: ago(10),
+      background: 1,
+    });
+    expect(sessionStatus(facts({ lastActivityAt: ago(10) }), ago(5), NOW, served)).toEqual({
+      status: 'idle',
+      since: ago(10),
+      detail: '1 background task',
+    });
+  });
+
+  it('falls back to the transcript when no event arrived', () => {
+    const v1 = facts({ midTurn: true, lastActivityAt: ago(30) });
+    expect(sessionStatus(v1, undefined, NOW, hook({}))).toEqual({ status: 'working' });
+  });
+
+  it('is not ended when the same session started again after its end', () => {
+    const resumed = hook({ ended: false, lastStopAt: ago(5), lastEventAt: ago(5) });
+    expect(sessionStatus(facts({}), ago(1), NOW, resumed).status).toBe('idle');
+  });
+});
+
+describe('a question asked through the permission circuit', () => {
+  it('is a question, not a permission', () => {
+    const asking = facts({
+      midTurn: true,
+      lastActivityAt: ago(41),
+      pendingQuestion: { tool: 'AskUserQuestion', since: ago(41) },
+    });
+    const events: HookState = {
+      ended: false,
+      background: 0,
+      permission: { tool: 'AskUserQuestion', since: ago(40) },
+      lastEventAt: ago(40),
+    };
+    expect(sessionStatus(asking, undefined, NOW, events)).toEqual({
+      status: 'needs-you:question',
+      since: ago(41),
+      detail: 'AskUserQuestion',
+    });
   });
 });

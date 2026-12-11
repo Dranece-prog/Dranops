@@ -1,4 +1,12 @@
-import type { AgentAdapter, CollectionSpec, Environment, PathRules, Result } from '@dranops/core';
+import type {
+  AgentAdapter,
+  CollectionSpec,
+  Environment,
+  HookEvent,
+  LaunchRequest,
+  PathRules,
+  Result,
+} from '@dranops/core';
 
 export interface Io {
   readonly out: (line: string) => void;
@@ -13,6 +21,22 @@ export interface Store {
 export interface Git {
   root(dir: string): Promise<string | undefined>;
   baseBranch(root: string): Promise<string | undefined>;
+}
+
+/** What was found inside a WSL distribution to run sessions there. */
+export interface WslAgentFound {
+  readonly agent?: string;
+  readonly node?: string;
+  readonly nodeMajor?: number;
+}
+
+/** Where a launch happens. */
+export interface LaunchPlace {
+  readonly cwd: string;
+  readonly environment: Environment;
+  readonly instanceId: string;
+  /** Inside a distribution: its agent CLI and the Node.js running Dranops' hooks. */
+  readonly wsl?: { readonly agent: string; readonly node: string };
 }
 
 /** Everything a command touches outside pure logic; replaced by fakes in tests. */
@@ -30,6 +54,16 @@ export interface Context {
   /** Resolves a user-given path against `cwd`; undefined when it is not an existing folder. */
   readonly existingFolder: (p: string) => Promise<string | undefined>;
   readonly agent: AgentAdapter;
+  /** Runs the agent CLI in this terminal until the user leaves it. */
+  readonly launch: (request: LaunchRequest, where: LaunchPlace) => Promise<Result<number>>;
+  /** Looks for the agent CLI and Node.js in a distribution; undefined when it cannot be reached. */
+  readonly wslAgent: (distro: string) => Promise<WslAgentFound | undefined>;
+  /** Files written by the hooks of the sessions Dranops started. */
+  readonly hooks: {
+    readonly events: (sessionId: string) => Promise<readonly HookEvent[]>;
+    /** Removes the files of sessions silent for a day. */
+    readonly cleanup: () => Promise<void>;
+  };
   readonly sleep: (ms: number) => Promise<void>;
   /** True once the user asked to stop a long-running command (Ctrl+C). */
   readonly stopRequested: () => boolean;

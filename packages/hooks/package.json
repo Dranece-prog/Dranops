@@ -1,0 +1,21 @@
+{
+  "name": "@dranops/hooks",
+  "version": "0.0.0",
+  "description": "Hook and status-line scripts run by the agent CLI (no dependency).",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    "./session-event.mjs": "./session-event.mjs",
+    "./status-line.mjs": "./status-line.mjs"
+  },
+  "files": [
+    "session-event.mjs",
+    "status-line.mjs"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

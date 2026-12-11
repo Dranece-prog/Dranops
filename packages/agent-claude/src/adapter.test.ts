@@ -181,6 +181,17 @@ describe('ClaudeAdapter', () => {
     ]);
   });
 
+  it('reports a session asked for by id even when it ended long ago', async () => {
+    const file = transcript(projectFolderName(CWD), ID_OLD, 'finished');
+    const old = new Date('2026-01-01T10:00:00Z');
+    utimesSync(file, old, old);
+    const adapter = new ClaudeAdapter([{ environment: HOST, dir: home, processes: processes([]) }]);
+    await expect(adapter.snapshot()).resolves.toEqual([]);
+    await expect(adapter.snapshot({ include: [ID_OLD, ID_LIVE] })).resolves.toMatchObject([
+      { sessionId: ID_OLD, alive: false },
+    ]);
+  });
+
   it('reports a conversation held by two live processes once, alive if either is', async () => {
     // Seen on a real machine: a conversation resumed in a second terminal while the
     // first one is still open gives two session files with the same session id.

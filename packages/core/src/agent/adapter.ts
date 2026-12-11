@@ -18,11 +18,15 @@ export interface ProcessTable {
   check(processes: readonly ProcessRef[]): Promise<(boolean | 'unknown')[]>;
 }
 
+export interface SnapshotOptions {
+  /** Also report ended sessions whose transcript changed at or after this ISO time. */
+  readonly endedSince?: string;
+  /** Session ids to report even when ended long ago (those of known instances). */
+  readonly include?: readonly string[];
+}
+
 /** The single boundary between Dranops and one agent CLI. */
 export interface AgentAdapter {
-  /**
-   * Live sessions, plus ended ones whose transcript changed at or after
-   * `endedSince` (ISO time) when it is given.
-   */
-  snapshot(options?: { readonly endedSince?: string }): Promise<SessionFacts[]>;
+  /** Live sessions, plus the ended ones the options ask for. */
+  snapshot(options?: SnapshotOptions): Promise<SessionFacts[]>;
 }

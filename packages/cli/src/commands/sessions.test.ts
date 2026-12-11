@@ -1,4 +1,4 @@
-import { HOST, wsl, type SessionFacts } from '@dranops/core';
+import { HOST, wsl, type HookEvent, type SessionFacts } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
 import { run } from '../index.js';
@@ -48,6 +48,26 @@ describe('formatAge', () => {
 });
 
 describe('sessions command', () => {
+  it('reads the hook events of a session: a permission shows with its tool', async () => {
+    const ctx = testContext({
+      sessions: [
+        facts('dddd4444-x', { midTurn: true, lastActivityAt: ago(31), title: 'Write it' }),
+      ],
+      events: {
+        'dddd4444-x': [
+          { event: 'UserPromptSubmit', ts: ago(32) },
+          { event: 'PreToolUse', ts: ago(31), tool: 'Write', toolUseId: 't' },
+          { event: 'PermissionRequest', ts: ago(30), tool: 'Write' },
+        ],
+      },
+    });
+    expect(await ok(ctx, 'sessions')).toEqual([
+      'STATUS              PROJECT  AGE  SESSION   TITLE',
+      'p permission Write           30s  dddd4444  Write it',
+    ]);
+    expect(ctx.cleanups()).toBe(1);
+  });
+
   it('lists live sessions, what needs you first, with project and age', async () => {
     const ctx = machine();
     await ok(ctx, 'project', 'add', '/work/api');
@@ -155,5 +175,30 @@ describe('sessions of WSL projects', () => {
       '',
       'WSL distribution Ubuntu is stopped: sessions running inside it are not shown.',
     ]);
+  });
+});
+
+describe('watch command', () => {
+  const T0 = Date.parse(NOW);
+  const at = (s: number) => new Date(T0 + s * 1000).toISOString();
+  const clock = (s: number) => new Date(T0 + s * 1000).toTimeString().slice(0, 8);
+
+  it('prints one line once a wait has held 5 s, never for what was there at startup', async () => {
+    const busy: HookEvent[] = [{ event: 'UserPromptSubmit', ts: at(-1) }];
+    const ctx = testContext({
+      clockStep: 1000,
+      watchRefreshes: 12,
+      sessions: [
+        facts('aaaa1111-x', { midTurn: true, lastActivityAt: at(0), title: 'Busy' }),
+        facts('bbbb2222-x', { lastAnswerAt: at(-60), title: 'Already unread' }),
+      ],
+      events: { 'aaaa1111-x': busy },
+      onSleep: (second) => {
+        // At 3 s the busy session asks for a permission and waits.
+        if (second === 3) busy.push({ event: 'PermissionRequest', ts: at(3), tool: 'Bash' });
+      },
+    });
+    const lines = await ok(ctx, 'watch', '--bell');
+    expect(lines.slice(1)).toEqual([`${clock(8)}  p permission Bash  aaaa1111 Busy\x07`]);
   });
 });

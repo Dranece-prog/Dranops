@@ -1,15 +1,18 @@
 import {
   decodeCollection,
   encodeCollection,
+  fail,
   ok,
   formatEnvironment,
   type CollectionSpec,
   type Environment,
+  type HookEvent,
+  type LaunchRequest,
   type Result,
   type SessionFacts,
 } from '@dranops/core';
 
-import type { Context, Git, Store } from './context.js';
+import type { Context, Git, LaunchPlace, Store, WslAgentFound } from './context.js';
 
 /** In-memory store that still goes through the real codec, so tests exercise it. */
 export class MemoryStore implements Store {
@@ -32,8 +35,18 @@ export interface TestContext extends Context {
   readonly store: MemoryStore;
   /** Sessions the fake adapter reports; replace to simulate change. */
   sessions: SessionFacts[];
+  /** Number of times old hook files were cleaned up. */
+  readonly cleanups: () => number;
   /** Number of sleeps so far (one per watch refresh). */
   readonly sleeps: () => number;
+  /** Launches asked of the agent CLI, in order. */
+  readonly launches: {
+    request: LaunchRequest;
+    cwd: string;
+    instanceId: string;
+    environment: Environment;
+    wsl?: LaunchPlace['wsl'];
+  }[];
 }
 
 export interface TestSetup {
@@ -48,6 +61,18 @@ export interface TestSetup {
   readonly sessions?: SessionFacts[];
   /** Watch loops stop after this many refreshes. */
   readonly watchRefreshes?: number;
+  /** Milliseconds the clock moves at each sleep (0: a fixed clock). */
+  readonly clockStep?: number;
+  /** Called after each sleep with the number of sleeps so far, to change the world. */
+  readonly onSleep?: (sleeps: number, ctx: TestContext) => void;
+  /** What each distribution has to run sessions; unknown distributions cannot be reached. */
+  readonly wslAgents?: Readonly<Record<string, WslAgentFound>>;
+  /** Hook events per session id. */
+  readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
+  /** Makes every launch fail with this message. */
+  readonly launchError?: string;
+  /** Exit code of the launched agent CLI (0 by default). */
+  readonly launchExit?: number;
 }
 
 /** A context made of fakes, with a fixed clock at 2026-01-01T00:00:00Z. */
@@ -58,11 +83,18 @@ export function testContext({
   sessions = [],
   watchRefreshes = 1,
   distros = [],
+  launchError,
+  launchExit = 0,
+  events = {},
+  clockStep = 0,
+  wslAgents = {},
+  onSleep,
 }: TestSetup = {}): TestContext {
   const lines: string[] = [];
   const errors: string[] = [];
   let ids = 0;
   let sleeps = 0;
+  let cleanups = 0;
   // Answers are keyed by "<environment> <path>", e.g. "host /work/api" or "wsl:Ubuntu /home/user/app".
   const git = (environment: Environment): Git => {
     const env = formatEnvironment(environment);
@@ -71,7 +103,21 @@ export function testContext({
       baseBranch: (root) => Promise.resolve(branches[`${env} ${root}`]),
     };
   };
+  const launches: TestContext['launches'] = [];
   const ctx: TestContext = {
+    launches,
+    launch: (request, where) => {
+      if (launchError !== undefined) return Promise.resolve(fail(launchError));
+      launches.push({
+        request,
+        cwd: where.cwd,
+        instanceId: where.instanceId,
+        environment: where.environment,
+        ...(where.wsl ? { wsl: where.wsl } : {}),
+      });
+      return Promise.resolve(ok(launchExit));
+    },
+    wslAgent: (distro) => Promise.resolve(wslAgents[distro]),
     lines,
     errors,
     sessions,
@@ -80,7 +126,7 @@ export function testContext({
     store: new MemoryStore(),
     git,
     runningDistros: () => Promise.resolve(distros),
-    now: () => '2026-01-01T00:00:00.000Z',
+    now: () => new Date(Date.parse('2026-01-01T00:00:00.000Z') + sleeps * clockStep).toISOString(),
     newId: () => `id-${String(++ids)}`,
     cwd: '/work',
     rules: { caseInsensitive: false },
@@ -89,11 +135,25 @@ export function testContext({
       // Like the real adapter: ended sessions only when asked for.
       snapshot: (options) =>
         Promise.resolve(
-          ctx.sessions.filter((f) => options?.endedSince !== undefined || f.alive !== false),
+          ctx.sessions.filter(
+            (f) =>
+              options?.endedSince !== undefined ||
+              f.alive !== false ||
+              options?.include?.includes(f.sessionId) === true,
+          ),
         ),
     },
+    hooks: {
+      events: (id) => Promise.resolve(events[id] ?? []),
+      cleanup: () => {
+        cleanups++;
+        return Promise.resolve();
+      },
+    },
+    cleanups: () => cleanups,
     sleep: () => {
       sleeps++;
+      onSleep?.(sleeps, ctx);
       return Promise.resolve();
     },
     stopRequested: () => sleeps >= watchRefreshes,

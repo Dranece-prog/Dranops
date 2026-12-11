@@ -6,22 +6,26 @@ import {
   findProject,
   formatEnvironment,
   HOST,
+  parseAgentSide,
   parseWslUnc,
   projectsSpec,
   removeProject,
   ticketsSpec,
   toWslUnc,
   wsl,
+  type AgentSide,
   type Location,
   type Project,
 } from '@dranops/core';
 
 import { CommandError, loadOrFail, unwrap, UsageError, type Context } from '../context.js';
 import { json, table } from '../format.js';
+import { UNC_GIT_NOTE } from './instances.js';
 
 export const PROJECT_USAGE = [
   'dranops project add <folder> [--name <name>] [--key <KEY>]',
-  'dranops project add --wsl <distro> <linux-path> [--name <name>] [--key <KEY>]',
+  'dranops project add --wsl <distro> <linux-path> [--name <name>] [--key <KEY>] [--agent-side windows|wsl]',
+  'dranops project set <key|name> --agent-side windows|wsl|auto',
   'dranops project list [--json]',
   'dranops project show <key|name> [--json]',
   'dranops project remove <key|name> [--force]',
@@ -33,6 +37,9 @@ function describe(p: Project): string[] {
     `  environment  ${formatEnvironment(p.environment)}`,
     `  path         ${p.path}`,
     `  base branch  ${p.baseBranch ?? '(unknown)'}`,
+    ...(p.environment.kind === 'wsl'
+      ? [`  agent side   ${p.agentSide ?? "auto (the distribution's agent CLI if it has one)"}`]
+      : []),
     `  created      ${p.createdAt}`,
   ];
 }
@@ -72,6 +79,16 @@ async function resolveFolder(
   return { environment: wsl(distro), path: linuxPath.replace(/(.)\/+$/, '$1') };
 }
 
+/** `auto` (allowed by `set`) gives undefined: decided at each start. */
+function chosenSide(text: string, allowAuto: boolean): AgentSide | undefined {
+  if (allowAuto && text.toLowerCase() === 'auto') return undefined;
+  const side = parseAgentSide(text);
+  if (side === undefined) {
+    throw new UsageError(`--agent-side is windows or wsl${allowAuto ? ' or auto' : ''}`);
+  }
+  return side;
+}
+
 export async function projectCommand(args: readonly string[], ctx: Context): Promise<void> {
   const [sub, ...rest] = args;
   const { values, positionals } = parseArgs({
@@ -83,8 +100,10 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
       key: { type: 'string' },
       json: { type: 'boolean', default: false },
       force: { type: 'boolean', default: false },
+      'agent-side': { type: 'string' },
     },
   });
+  const sideOption = values['agent-side'];
   const projects = await loadOrFail(ctx.store, projectsSpec);
 
   switch (sub) {
@@ -92,6 +111,10 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
       const [given] = positionals;
       if (given === undefined) throw new UsageError('project add needs a folder');
       const target = await resolveFolder(given, values.wsl, ctx);
+      const agentSide = sideOption === undefined ? undefined : chosenSide(sideOption, false);
+      if (agentSide !== undefined && target.environment.kind !== 'wsl') {
+        throw new UsageError('--agent-side is for WSL projects');
+      }
       const git = ctx.git(target.environment);
       const root = (await git.root(target.path)) ?? target.path;
       const baseBranch = await git.baseBranch(root);
@@ -110,7 +133,8 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
           { id: ctx.newId(), now: ctx.now(), rules: ctx.rules },
         ),
       );
-      await ctx.store.save(projectsSpec, [...projects, project]);
+      const added = agentSide !== undefined ? { ...project, agentSide } : project;
+      await ctx.store.save(projectsSpec, [...projects, added]);
       if (root !== target.path) ctx.io.out(`Using the repository root: ${root}`);
       const where =
         target.environment.kind === 'wsl' ? ` in ${formatEnvironment(target.environment)}` : '';
@@ -137,6 +161,29 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
       if (!project) throw new CommandError(`No project "${ref}".`);
       if (values.json) ctx.io.out(json(project));
       else for (const line of describe(project)) ctx.io.out(line);
+      return;
+    }
+    case 'set': {
+      const [ref] = positionals;
+      if (ref === undefined) throw new UsageError('project set needs a key or name');
+      if (sideOption === undefined) throw new UsageError('project set needs --agent-side');
+      const project = findProject(projects, ref);
+      if (!project) throw new CommandError(`No project "${ref}".`);
+      if (project.environment.kind !== 'wsl') {
+        throw new CommandError(
+          `${project.key} is not a WSL project: its agent CLI runs on Windows.`,
+        );
+      }
+      const side = chosenSide(sideOption, true);
+      const changed: Project = { ...project };
+      if (side === undefined) delete (changed as { agentSide?: AgentSide }).agentSide;
+      else (changed as { agentSide?: AgentSide }).agentSide = side;
+      await ctx.store.save(
+        projectsSpec,
+        projects.map((p) => (p.id === project.id ? changed : p)),
+      );
+      ctx.io.out(`${project.key}: agent side ${side ?? 'auto'}.`);
+      if (side === 'windows') ctx.io.out(UNC_GIT_NOTE);
       return;
     }
     case 'remove': {

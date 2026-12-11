@@ -9,7 +9,10 @@ import { HOST } from '@dranops/core';
 import {
   FileStore,
   hostGit,
+  findWslAgent,
   hostProcesses,
+  readSessionEvents,
+  removeOldSessionFiles,
   resolveDataDir,
   runningDistros,
   wslGit,
@@ -19,8 +22,10 @@ import {
 
 import { agentHomes } from './homes.js';
 import { run } from './index.js';
+import { hostLaunch } from './launch.js';
 
 const cwd = process.cwd();
+const dataDir = resolveDataDir();
 // WSL exists only on a Windows host.
 const withWsl = process.platform === 'win32';
 const distros = (): Promise<string[]> => (withWsl ? runningDistros() : Promise.resolve([]));
@@ -36,7 +41,7 @@ process.exitCode = await run(process.argv.slice(2), {
     out: (line) => process.stdout.write(`${line}\n`),
     err: (line) => process.stderr.write(`${line}\n`),
   },
-  store: new FileStore(resolveDataDir()),
+  store: new FileStore(dataDir),
   git: (environment) => (environment.kind === 'wsl' ? wslGit(environment.distro) : hostGit()),
   runningDistros: distros,
   now: () => new Date().toISOString(),
@@ -57,6 +62,12 @@ process.exitCode = await run(process.argv.slice(2), {
         : undefined,
     ),
   ),
+  launch: hostLaunch(dataDir),
+  wslAgent: (distro) => (withWsl ? findWslAgent(distro) : Promise.resolve(undefined)),
+  hooks: {
+    events: (id) => readSessionEvents(dataDir, id),
+    cleanup: () => removeOldSessionFiles(dataDir, Date.now(), 24 * 3600 * 1000),
+  },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   stopRequested: () => stop,
 });

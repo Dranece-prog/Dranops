@@ -1,0 +1,55 @@
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { readSessionEvents, removeOldSessionFiles } from './session-files.js';
+
+let data: string;
+beforeEach(() => {
+  data = mkdtempSync(path.join(os.tmpdir(), 'dranops-files-'));
+});
+afterEach(() => {
+  rmSync(data, { recursive: true, force: true });
+});
+
+describe('readSessionEvents', () => {
+  it('reads the events of a session and none for an unknown one', async () => {
+    mkdirSync(path.join(data, 'events'));
+    writeFileSync(
+      path.join(data, 'events', 'abc-1.jsonl'),
+      '{"event":"Stop","ts":"2026-01-01T00:00:00.000Z"}\n{"half',
+    );
+    expect(await readSessionEvents(data, 'abc-1')).toEqual([
+      { event: 'Stop', ts: '2026-01-01T00:00:00.000Z' },
+    ]);
+    expect(await readSessionEvents(data, 'other')).toEqual([]);
+    expect(await readSessionEvents(data, '../events/abc-1')).toEqual([]);
+  });
+});
+
+describe('removeOldSessionFiles', () => {
+  it('removes event and status files older than the limit, keeps the rest', async () => {
+    const now = Date.now();
+    for (const folder of ['events', 'status']) {
+      mkdirSync(path.join(data, folder));
+      for (const [name, ageH] of [
+        ['old', 25],
+        ['new', 1],
+      ] as const) {
+        const file = path.join(data, folder, name);
+        writeFileSync(file, '');
+        const t = (now - ageH * 3600_000) / 1000;
+        utimesSync(file, t, t);
+      }
+    }
+    await removeOldSessionFiles(data, now, 24 * 3600_000);
+    expect(readdirSync(path.join(data, 'events'))).toEqual(['new']);
+    expect(readdirSync(path.join(data, 'status'))).toEqual(['new']);
+  });
+
+  it('does nothing when the folders do not exist', async () => {
+    await expect(removeOldSessionFiles(data, Date.now(), 1)).resolves.toBeUndefined();
+  });
+});
