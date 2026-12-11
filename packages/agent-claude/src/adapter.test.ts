@@ -39,6 +39,9 @@ function transcript(folder: string, id: string, source: string): string {
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${id}.jsonl`);
   copyFileSync(fixture(source), file);
+  // Copying keeps the fixture's own date on Windows: make it a fresh write.
+  const now = new Date();
+  utimesSync(file, now, now);
   return file;
 }
 
