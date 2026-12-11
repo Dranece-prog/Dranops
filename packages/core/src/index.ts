@@ -28,3 +28,4 @@ export * from './agent/session.js';
 export * from './agent/adapter.js';
 export * from './agent/status.js';
 export * from './app/sessions.js';
+export * from './domain/wsl-path.js';
