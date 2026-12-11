@@ -142,7 +142,9 @@ describe('ClaudeAdapter', () => {
     liveSession(10, ID_LIVE);
     liveSession(11, ID_LIVE);
     transcript(projectFolderName(CWD), ID_LIVE, 'finished');
-    const adapter = new ClaudeAdapter([{ environment: HOST, dir: home, processes: processes([11]) }]);
+    const adapter = new ClaudeAdapter([
+      { environment: HOST, dir: home, processes: processes([11]) },
+    ]);
     const facts = await adapter.snapshot();
     expect(facts.map((f) => [f.sessionId, f.alive])).toEqual([[ID_LIVE, true]]);
   });

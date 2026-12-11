@@ -135,6 +135,17 @@ export function isMidTurn(state: TranscriptState): boolean {
   return state.lastTurnEndAt === undefined || state.lastTurnEndAt < state.lastPromptAt;
 }
 
+/** The oldest open call to a tool that is not a question, if any. */
+export function runningTool(
+  state: TranscriptState,
+): { readonly tool: string; readonly since: string } | undefined {
+  const running = Object.values(state.openTools)
+    .filter((t) => !QUESTION_TOOLS.has(t.name))
+    .sort((a, b) => a.at.localeCompare(b.at));
+  const [first] = running;
+  return first ? { tool: first.name, since: first.at } : undefined;
+}
+
 /** The oldest open call to a question tool, if any. */
 export function pendingQuestion(
   state: TranscriptState,

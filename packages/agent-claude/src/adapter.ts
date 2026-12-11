@@ -13,6 +13,7 @@ import {
   EMPTY_TRANSCRIPT,
   isMidTurn,
   pendingQuestion,
+  runningTool,
   type TranscriptState,
 } from './transcript-state.js';
 
@@ -69,6 +70,7 @@ export class ClaudeAdapter implements AgentAdapter {
     const state = tracked?.state ?? EMPTY_TRANSCRIPT;
     const subagent = file ? await latestSubagentWrite(file) : undefined;
     const question = pendingQuestion(state);
+    const running = runningTool(state);
     const cwd = state.cwd ?? declaredCwd;
     const activity = latest(iso(tracked?.mtimeMs), iso(subagent), state.lastRecordAt);
     return {
@@ -80,6 +82,7 @@ export class ClaudeAdapter implements AgentAdapter {
       ...(state.title !== undefined ? { title: state.title } : {}),
       ...(state.gitBranch !== undefined ? { gitBranch: state.gitBranch } : {}),
       ...(question ? { pendingQuestion: question } : {}),
+      ...(running ? { runningTool: running } : {}),
       ...(state.failure ? { failure: state.failure } : {}),
       ...(activity !== undefined ? { lastActivityAt: activity } : {}),
       ...(state.lastTurnEndAt !== undefined ? { lastAnswerAt: state.lastTurnEndAt } : {}),

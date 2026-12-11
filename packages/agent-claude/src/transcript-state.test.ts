@@ -7,6 +7,7 @@ import {
   EMPTY_TRANSCRIPT,
   isMidTurn,
   pendingQuestion,
+  runningTool,
   type TranscriptState,
 } from './transcript-state.js';
 
@@ -47,6 +48,7 @@ describe('transcript state', () => {
   it('clears the question once its result arrives', () => {
     const state = read('question', 'question-answered');
     expect(pendingQuestion(state)).toBeUndefined();
+    expect(runningTool(state)).toEqual({ tool: 'Write', since: '2026-01-01T11:01:03.000Z' });
     expect(Object.values(state.openTools)).toEqual([
       { name: 'Write', at: '2026-01-01T11:01:03.000Z' },
     ]);

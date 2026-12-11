@@ -18,6 +18,8 @@ export interface SessionFacts {
   readonly midTurn: boolean;
   /** The agent called a tool that asks the user something and has no answer yet. */
   readonly pendingQuestion?: { readonly tool: string; readonly since: string };
+  /** The oldest tool call still running (not a question), e.g. a long build. */
+  readonly runningTool?: { readonly tool: string; readonly since: string };
   /** The last turn failed (API error, lost connection) and nothing happened since. */
   readonly failure?: { readonly reason: string; readonly at: string };
   /** Latest write by the session or one of its sub-agents. */
