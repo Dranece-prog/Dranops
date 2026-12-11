@@ -45,3 +45,14 @@ export function locate(environment: Environment, p: string): Location {
   }
   return { environment, path: p };
 }
+
+/**
+ * The path a WSL program uses to reach a file on a Windows drive (`C:\\x` →
+ * `/mnt/c/x`), with the default mount root; undefined for a path on no drive.
+ */
+export function toMntPath(windowsPath: string): string | undefined {
+  const match = /^([A-Za-z]):(?:[\\/](.*))?$/.exec(windowsPath);
+  if (match?.[1] === undefined) return undefined;
+  const rest = (match[2] ?? '').split(/[\\/]+/).filter((part) => part !== '');
+  return `/mnt/${match[1].toLowerCase()}${rest.length > 0 ? `/${rest.join('/')}` : ''}`;
+}

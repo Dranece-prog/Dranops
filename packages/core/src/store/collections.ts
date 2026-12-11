@@ -1,6 +1,6 @@
 import { parseEnvironment } from '../domain/environment.js';
 import type { Instance } from '../domain/instance.js';
-import { PROJECT_KEY_PATTERN, type Project } from '../domain/project.js';
+import { AGENT_SIDES, PROJECT_KEY_PATTERN, type Project } from '../domain/project.js';
 import { TICKET_CODE_PATTERN, type Ticket } from '../domain/ticket.js';
 import {
   arrayOf,
@@ -39,9 +39,10 @@ export const projectsSpec: CollectionSpec<Project> = {
         environment: isEnvironment,
         path: isNonEmptyString,
         baseBranch: isNonEmptyString,
+        agentSide: isOneOf([...AGENT_SIDES]),
         createdAt: isNonEmptyString,
       },
-      ['baseBranch'],
+      ['baseBranch', 'agentSide'],
     ),
   ),
 };

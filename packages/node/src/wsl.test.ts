@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import { wslGit, type Runner } from './git.js';
-import { parseDistroList, parseProcLines, runningDistros, wslHome, wslProcesses } from './wsl.js';
+import {
+  findWslAgent,
+  parseDistroList,
+  parseProcLines,
+  parseWslAgentProbe,
+  runningDistros,
+  wslAgentCommand,
+  wslEnvironment,
+  wslHome,
+  wslProcesses,
+} from './wsl.js';
 
 /** Records calls and answers from a function of the arguments. */
 function recorder(answer: (args: readonly string[]) => string | undefined) {
@@ -87,5 +97,81 @@ describe('wslGit', () => {
       'rev-parse',
       '--show-toplevel',
     ]);
+  });
+});
+
+describe('agent CLI inside a distribution', () => {
+  it('reads the marked lines among what an interactive shell prints', () => {
+    const out = [
+      'bash: cannot set terminal process group: Inappropriate ioctl for device',
+      'DRANOPS agent=/home/user/.nvm/versions/node/v22.1.0/bin/claude',
+      'DRANOPS node=/home/user/.nvm/versions/node/v22.1.0/bin/node',
+      'DRANOPS node-version=v22.1.0',
+      '',
+    ].join('\n');
+    expect(parseWslAgentProbe(out)).toEqual({
+      agent: '/home/user/.nvm/versions/node/v22.1.0/bin/claude',
+      node: '/home/user/.nvm/versions/node/v22.1.0/bin/node',
+      nodeMajor: 22,
+    });
+  });
+
+  it('reports what is missing', () => {
+    expect(
+      parseWslAgentProbe(
+        'DRANOPS agent=\nDRANOPS node=/usr/bin/node\nDRANOPS node-version=v12.22.9\n',
+      ),
+    ).toEqual({
+      node: '/usr/bin/node',
+      nodeMajor: 12,
+    });
+    expect(parseWslAgentProbe('DRANOPS agent=\nDRANOPS node=\n')).toEqual({});
+  });
+
+  it('runs the probe in an interactive bash of the distribution, and fails softly', async () => {
+    const calls: string[][] = [];
+    const run: Runner = (program, args) => {
+      calls.push([program, ...args.slice(0, 5)]);
+      return Promise.resolve('DRANOPS agent=/bin/claude\n');
+    };
+    expect(await findWslAgent('Ubuntu', run)).toEqual({ agent: '/bin/claude' });
+    expect(calls).toEqual([['wsl.exe', '-d', 'Ubuntu', '-e', 'bash', '-ic']]);
+    expect(await findWslAgent('Ubuntu', () => Promise.resolve(undefined))).toBeUndefined();
+  });
+
+  it('starts the agent with arguments passed as they are, in a folder with spaces', () => {
+    expect(
+      wslAgentCommand({
+        distro: 'Ubuntu',
+        cwd: '/home/user/my app',
+        agent: '/bin/claude',
+        args: ['--settings', '/mnt/c/d/s.json', '--', 'Bash(ls) "quoted"'],
+      }),
+    ).toEqual({
+      program: 'wsl.exe',
+      args: [
+        '-d',
+        'Ubuntu',
+        '--cd',
+        '/home/user/my app',
+        '-e',
+        '/bin/claude',
+        '--settings',
+        '/mnt/c/d/s.json',
+        '--',
+        'Bash(ls) "quoted"',
+      ],
+    });
+  });
+
+  it('shares the instance id with Linux, keeping what WSLENV already shares', () => {
+    expect(wslEnvironment({ PATH: 'x' }, 'i1')).toEqual({
+      PATH: 'x',
+      DRANOPS_INSTANCE: 'i1',
+      WSLENV: 'DRANOPS_INSTANCE/u',
+    });
+    expect(wslEnvironment({ WSLENV: 'FOO/p:DRANOPS_INSTANCE/u' }, 'i2').WSLENV).toBe(
+      'FOO/p:DRANOPS_INSTANCE/u',
+    );
   });
 });

@@ -79,3 +79,88 @@ export function wslProcesses(distro: string, run: Runner = execRunner): ProcessT
     },
   };
 }
+
+/** The agent CLI and the Node.js that runs Dranops' hooks, inside a distribution. */
+export interface WslAgent {
+  readonly agent?: string;
+  readonly node?: string;
+  readonly nodeMajor?: number;
+}
+
+// Run by an interactive bash, so a PATH set in ~/.bashrc (nvm...) counts. The
+// agent CLI is also looked for where its installers put it. The Node.js next to
+// it is preferred: a distribution's default node can be too old for the hooks.
+const WSL_AGENT_PROBE = [
+  'a=$(command -v claude)',
+  'if [ -z "$a" ]; then',
+  '  for f in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" /usr/local/bin/claude "$HOME"/.nvm/versions/node/*/bin/claude; do',
+  '    [ -x "$f" ] && a=$f',
+  '  done',
+  'fi',
+  'n=""',
+  '[ -n "$a" ] && [ -x "$(dirname "$a")/node" ] && n="$(dirname "$a")/node"',
+  '[ -z "$n" ] && n=$(command -v node)',
+  'printf "DRANOPS agent=%s\\n" "$a"',
+  'printf "DRANOPS node=%s\\n" "$n"',
+  '[ -n "$n" ] && printf "DRANOPS node-version=%s\\n" "$("$n" --version 2>/dev/null)"',
+  'true',
+].join('\n');
+
+/** Reads the probe's marked lines; anything else an interactive shell prints is ignored. */
+export function parseWslAgentProbe(out: string): WslAgent {
+  const value = (name: string): string | undefined => {
+    const line = out.split(/\r?\n/).find((l) => l.startsWith(`DRANOPS ${name}=`));
+    const text = line?.slice(`DRANOPS ${name}=`.length).trim();
+    return text !== undefined && text !== '' ? text : undefined;
+  };
+  const agent = value('agent');
+  const node = value('node');
+  const major = /^v(\d+)\./.exec(value('node-version') ?? '')?.[1];
+  return {
+    ...(agent?.startsWith('/') === true ? { agent } : {}),
+    ...(node?.startsWith('/') === true ? { node } : {}),
+    ...(major !== undefined ? { nodeMajor: Number(major) } : {}),
+  };
+}
+
+/** Looks for the agent CLI and Node.js in a distribution; undefined when wsl.exe fails. */
+export async function findWslAgent(
+  distro: string,
+  run: Runner = execRunner,
+): Promise<WslAgent | undefined> {
+  const out = await run('wsl.exe', ['-d', distro, '-e', 'bash', '-ic', WSL_AGENT_PROBE], {
+    timeoutMs: 30_000,
+  });
+  return out === undefined ? undefined : parseWslAgentProbe(out);
+}
+
+/**
+ * The agent CLI started inside a distribution. `-e` passes the arguments as they
+ * are; `-- <command>` would hand them to a shell, which breaks on `Bash(ls)`.
+ */
+export function wslAgentCommand(where: {
+  readonly distro: string;
+  readonly cwd: string;
+  readonly agent: string;
+  readonly args: readonly string[];
+}): { program: string; args: string[] } {
+  return {
+    program: 'wsl.exe',
+    args: ['-d', where.distro, '--cd', where.cwd, '-e', where.agent, ...where.args],
+  };
+}
+
+/** Environment that carries the instance id across to Linux processes. */
+export function wslEnvironment(
+  env: Readonly<Record<string, string | undefined>>,
+  instanceId: string,
+): Record<string, string | undefined> {
+  const shared = (env.WSLENV ?? '')
+    .split(':')
+    .filter((v) => v !== '' && !/^DRANOPS_INSTANCE(\/|$)/.test(v));
+  return {
+    ...env,
+    DRANOPS_INSTANCE: instanceId,
+    WSLENV: [...shared, 'DRANOPS_INSTANCE/u'].join(':'),
+  };
+}

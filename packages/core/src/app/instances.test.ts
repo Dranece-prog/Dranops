@@ -5,7 +5,7 @@ import { HOST, wsl } from '../domain/environment.js';
 import type { Instance } from '../domain/instance.js';
 import type { Project } from '../domain/project.js';
 import type { Ticket } from '../domain/ticket.js';
-import { findInstance, followMoves, isRunning, planStart } from './instances.js';
+import { findInstance, followMoves, isRunning, onAgentSide, planStart } from './instances.js';
 
 const NOW = '2026-01-02T00:00:00.000Z';
 
@@ -114,5 +114,35 @@ describe('instances and their sessions', () => {
     expect(findInstance(list, 'abcd-2')).toMatchObject({ value: { id: 'abcd-2' } });
     expect(findInstance(list, 'abcd')).toMatchObject({ ok: false });
     expect(findInstance(list, 'abc')).toMatchObject({ ok: false });
+  });
+});
+
+describe('onAgentSide', () => {
+  const plan = {
+    projectIds: ['a'],
+    environment: wsl('Ubuntu'),
+    cwd: '/home/user/my app',
+    extraDirs: ['/home/user/lib'],
+  };
+
+  it('keeps a WSL start inside the distribution on the WSL side', () => {
+    expect(onAgentSide(plan, 'wsl')).toEqual({
+      environment: wsl('Ubuntu'),
+      cwd: '/home/user/my app',
+      extraDirs: ['/home/user/lib'],
+    });
+  });
+
+  it('gives the Windows agent CLI the UNC paths of a WSL project', () => {
+    expect(onAgentSide(plan, 'windows')).toEqual({
+      environment: HOST,
+      cwd: '\\\\wsl.localhost\\Ubuntu\\home\\user\\my app',
+      extraDirs: ['\\\\wsl.localhost\\Ubuntu\\home\\user\\lib'],
+    });
+  });
+
+  it('leaves a host start alone', () => {
+    const host = { ...plan, environment: HOST, cwd: 'C:\\w', extraDirs: [] };
+    expect(onAgentSide(host, 'wsl')).toEqual({ environment: HOST, cwd: 'C:\\w', extraDirs: [] });
   });
 });

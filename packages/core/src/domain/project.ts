@@ -9,7 +9,21 @@ export interface Project {
   /** Path in the environment's native form (`C:\...` on the host, `/home/...` in WSL). */
   readonly path: string;
   readonly baseBranch?: string;
+  /**
+   * WSL projects only: where the agent CLI runs, the Windows one in the UNC path
+   * or the one inside the distribution. Absent: the distribution's when it has
+   * one, else Windows.
+   */
+  readonly agentSide?: AgentSide;
   readonly createdAt: string;
+}
+
+export const AGENT_SIDES = ['windows', 'wsl'] as const;
+
+export type AgentSide = (typeof AGENT_SIDES)[number];
+
+export function parseAgentSide(text: string): AgentSide | undefined {
+  return AGENT_SIDES.find((s) => s === text.toLowerCase());
 }
 
 export const PROJECT_KEY_PATTERN = /^[A-Z]{2,10}$/;

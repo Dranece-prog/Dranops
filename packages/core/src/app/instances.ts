@@ -1,7 +1,8 @@
 import type { SessionFacts } from '../agent/session.js';
-import { sameEnvironment, type Environment } from '../domain/environment.js';
+import { HOST, sameEnvironment, type Environment } from '../domain/environment.js';
 import { currentSessionId, withSession, type Instance } from '../domain/instance.js';
-import type { Project } from '../domain/project.js';
+import type { AgentSide, Project } from '../domain/project.js';
+import { toWslUnc } from '../domain/wsl-path.js';
 import type { Ticket, TicketRef } from '../domain/ticket.js';
 import { fail, ok, type Result } from '../result.js';
 import { findProject } from './projects.js';
@@ -103,4 +104,22 @@ export function findInstance(instances: readonly Instance[], ref: string): Resul
     return fail(`"${ref}" matches several instances: ${ids}.`);
   }
   return ok(first);
+}
+
+/** Where the agent CLI of a start runs, and its folders as it sees them. */
+export interface AgentPlace {
+  readonly environment: Environment;
+  readonly cwd: string;
+  readonly extraDirs: readonly string[];
+}
+
+/**
+ * Puts a start on the chosen side. The Windows agent CLI reaches a WSL project
+ * through its UNC path; a host project has no other side.
+ */
+export function onAgentSide(plan: StartPlan, side: AgentSide): AgentPlace {
+  const { environment, cwd, extraDirs } = plan;
+  if (environment.kind === 'host' || side === 'wsl') return { environment, cwd, extraDirs };
+  const unc = (linuxPath: string) => toWslUnc({ distro: environment.distro, linuxPath });
+  return { environment: HOST, cwd: unc(cwd), extraDirs: extraDirs.map(unc) };
 }
