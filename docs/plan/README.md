@@ -19,10 +19,15 @@ agents and keeping a clear overview of what needs a human.
   first, then other trackers through adapters).
 - **Resolution is reliable, cheap and as automatic as possible.** Each ticket runs
   through a workflow of steps (analysis, plan, implementation, tests, reviews,
-  delivery). Each step is either **automatic** or **human**. The first step, an
-  analysis, proposes which steps are needed and which are automatic, based on the
-  ticket's complexity and goal. The user can switch any step between automatic
-  and human at any time.
+  delivery). Each step is either **automatic** or **human**. When configuring an
+  instance, the user validates which steps are automatic, starting from a
+  **workflow template**; the analysis step may propose adjustments based on the
+  ticket's complexity and goal. The user can change any step's mode throughout
+  the instance's life. An agent may switch an automatic step back to human when
+  it sees a risk, never the reverse. Automatic steps need no click.
+- **Workflows are configurable.** Steps, their order, modes, agents and models
+  can be edited and saved as templates (global or per project), then applied to
+  an instance.
 - **Scope can be limited.** By default an agent runs the whole chain. The user can
   restrict a job to one part (only test, only review), including on a ticket
   inherited from another job.
@@ -46,6 +51,9 @@ agents and keeping a clear overview of what needs a human.
   and come back as they were. Instances can be put to sleep and archived.
 - **Services.** Named command lines (an SSH tunnel, a development server) that run
   at startup or on one click, each in its own terminal, with a health indicator.
+- **Windows and WSL.** A project can live on Windows or inside a WSL
+  distribution, and the agent CLI can run on either side. Both are supported from
+  v1.
 
 ## Principles
 
@@ -55,10 +63,13 @@ These hold in every version. A change to one of them needs an ADR.
    its local files. It needs no API key and never borrows a token. Costs shown are
    API-price equivalents, a load indicator, not a bill.
 2. **The user authorises every action.** An action happens either because the
-   user clicked, or because it belongs to a step the user has left (or set) to
-   automatic. Anything an agent asks Dranops to do through its tools becomes a
-   card the user approves, unless the current step is automatic **and** the action
-   is in that step's allowed list. Commands on a remote machine always need a click.
+   user clicked, or because it belongs to a workflow step the user set to
+   automatic: automatic steps need no click. The user can change a step's mode at
+   any time. An agent may switch an automatic step to human when it sees a risk
+   (with its reason, and the user is notified); it can never switch a human step
+   to automatic, only propose it. Anything an agent asks Dranops to do outside an
+   automatic step becomes a card the user approves. Commands on a remote machine
+   (support mode) always need a click.
 3. **No implicit network.** No background fetch, no telemetry. Synchronising a
    ticket source happens on a click or on a schedule the user set.
 4. **Status is read, not guessed.** Session status comes from facts (hook events,
@@ -75,44 +86,48 @@ These hold in every version. A change to one of them needs an ADR.
 8. **English everywhere.** Code, identifiers, comments, tests, fixtures and
    documents are in English. The user interface goes through `t()` from its first
    string.
-9. **Cross-platform, Windows first.** Windows is the first fully supported
-   platform. macOS and Linux stay green in CI at every version and are finalised in
-   v11. Platform-specific code sits behind small interfaces (clipboard, secret
-   storage, IPC endpoint, shortcuts).
+9. **Cross-platform, Windows and WSL first.** Windows is the first fully
+   supported platform, **including WSL** from v1: projects stored in a WSL
+   distribution, and agent sessions running inside one. macOS and Linux stay green
+   in CI at every version and are finalised in v11. Platform-specific code sits
+   behind small interfaces (clipboard, secret storage, IPC endpoint, shortcuts,
+   execution environment).
 
 ## Glossary
 
-| Term            | Meaning                                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------------------------- |
-| Project         | A local repository (or several) with its settings: base branch, conventions, default agents, services.        |
-| Ticket          | A unit of work from a source (local, GitHub, other trackers). May target several projects.                    |
-| Ticket source   | An adapter that lists, reads and optionally updates tickets of one service.                                   |
-| Job             | What an agent is asked to do on a ticket: the full chain, or a limited scope (analyse, test, review...).      |
-| Workflow        | The ordered steps of a job. Each step is automatic or human.                                                  |
-| Gate            | A human step: the workflow stops and a card waits for the user's decision.                                    |
-| Instance        | One running unit of work: an agent session, its terminals and its git isolation. Survives restarts.           |
-| Session         | One conversation of the agent CLI, identified by its session id.                                              |
-| Agent           | A definition (prompt, tools, model) the agent CLI can run. Scoped to a project, a part of one, or a skill.    |
-| Role            | The place of an agent in the hierarchy: orchestrator, master, project manager, specialist.                    |
-| Support session | An instance dedicated to a support request, with an SSH terminal and a secret filter.                         |
-| Service         | A named command line run in a terminal at startup or on click, with a health check.                           |
-| Card            | A proposal waiting for the user (an action, a gate, a command). The only way an agent triggers a side effect. |
+| Term              | Meaning                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------- |
+| Project           | A local repository (or several) with its settings: base branch, conventions, default agents, services.        |
+| Ticket            | A unit of work from a source (local, GitHub, other trackers). May target several projects.                    |
+| Ticket source     | An adapter that lists, reads and optionally updates tickets of one service.                                   |
+| Job               | What an agent is asked to do on a ticket: the full chain, or a limited scope (analyse, test, review...).      |
+| Workflow          | The ordered steps of a job. Each step is automatic or human.                                                  |
+| Workflow template | A saved workflow (steps, modes, agents, models), global or per project, applied when configuring an instance. |
+| Environment       | Where a project lives and a command runs: Windows (native) or a WSL distribution.                             |
+| Gate              | A human step: the workflow stops and a card waits for the user's decision.                                    |
+| Instance          | One running unit of work: an agent session, its terminals and its git isolation. Survives restarts.           |
+| Session           | One conversation of the agent CLI, identified by its session id.                                              |
+| Agent             | A definition (prompt, tools, model) the agent CLI can run. Scoped to a project, a part of one, or a skill.    |
+| Role              | The place of an agent in the hierarchy: orchestrator, master, project manager, specialist.                    |
+| Support session   | An instance dedicated to a support request, with an SSH terminal and a secret filter.                         |
+| Service           | A named command line run in a terminal at startup or on click, with a health check.                           |
+| Card              | A proposal waiting for the user (an action, a gate, a command). The only way an agent triggers a side effect. |
 
 ## Versions
 
-| Version       | Theme                            | Usable result                                                                    |
-| ------------- | -------------------------------- | -------------------------------------------------------------------------------- |
-| [v1](v1.md)   | Domain core and session observer | CLI that manages projects and local tickets and lists agent sessions with status |
-| [v2](v2.md)   | Launching and exact status       | CLI that launches tracked agent sessions with hooks; exact "needs you" status    |
-| [v3](v3.md)   | Desktop shell                    | Windows desktop app showing the overview, with notifications                     |
-| [v4](v4.md)   | Terminals and instances          | Agents run in embedded terminals; instances survive restarts; sleep and archive  |
-| [v5](v5.md)   | Tickets and dispatch             | GitHub issues, multi-project tickets, dispatch card, git preflight, worktrees    |
-| [v6](v6.md)   | Agents and tools                 | Agent registry, roles, tool server; sessions without ticket or project           |
-| [v7](v7.md)   | Ticket workflow                  | Analysis-driven steps, automatic or human, gates, limited scopes                 |
-| [v8](v8.md)   | Services                         | Startup and one-click services with health checks                                |
-| [v9](v9.md)   | Support mode                     | Guided diagnosis, side-by-side SSH, one-click commands, secret filter            |
-| [v10](v10.md) | Insight and comfort              | Quotas, cost, journal, command palette, layout tree, more ticket sources         |
-| [v11](v11.md) | Cross-platform release           | Signed packages for Windows, macOS and Linux; end-to-end demo                    |
+| Version       | Theme                            | Usable result                                                                                      |
+| ------------- | -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [v1](v1.md)   | Domain core and session observer | CLI that manages projects and local tickets and lists agent sessions (Windows and WSL) with status |
+| [v2](v2.md)   | Launching and exact status       | CLI that launches tracked agent sessions with hooks; exact "needs you" status                      |
+| [v3](v3.md)   | Desktop shell                    | Windows desktop app showing the overview, with notifications                                       |
+| [v4](v4.md)   | Terminals and instances          | Agents run in embedded terminals; instances survive restarts; sleep and archive                    |
+| [v5](v5.md)   | Tickets and dispatch             | GitHub issues, multi-project tickets, dispatch card, git preflight, worktrees                      |
+| [v6](v6.md)   | Agents and tools                 | Agent registry, roles, tool server; sessions without ticket or project                             |
+| [v7](v7.md)   | Ticket workflow                  | Configurable workflow templates, automatic or human steps, gates, limited scopes                   |
+| [v8](v8.md)   | Services                         | Startup and one-click services with health checks                                                  |
+| [v9](v9.md)   | Support mode                     | Guided diagnosis, side-by-side SSH, one-click commands, secret filter                              |
+| [v10](v10.md) | Insight and comfort              | Quotas, cost, journal, command palette, layout tree, more ticket sources                           |
+| [v11](v11.md) | Cross-platform release           | Signed packages for Windows, macOS and Linux; end-to-end demo                                      |
 
 The order is deliberate. Observation and status come first (v1, v2) because
 everything else depends on knowing reliably what a session is doing. The desktop
