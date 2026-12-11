@@ -4,6 +4,7 @@ import {
   ok,
   type CollectionSpec,
   type Result,
+  type SessionFacts,
 } from '@dranops/core';
 
 import type { Context, Git, Store } from './context.js';
@@ -27,33 +28,45 @@ export interface TestContext extends Context {
   readonly lines: string[];
   readonly errors: string[];
   readonly store: MemoryStore;
+  /** Sessions the fake adapter reports; replace to simulate change. */
+  sessions: SessionFacts[];
+  /** Number of sleeps so far (one per watch refresh). */
+  readonly sleeps: () => number;
 }
 
-/**
- * A context with fakes: `folders` lists existing folders (absolute), `repos` maps a
- * folder to its repository root, `branches` maps a root to its base branch.
- */
 export interface TestSetup {
+  /** Existing folders (absolute). */
   readonly folders?: readonly string[];
+  /** Folder → repository root. */
   readonly repos?: Readonly<Record<string, string>>;
+  /** Repository root → base branch. */
   readonly branches?: Readonly<Record<string, string>>;
+  readonly sessions?: SessionFacts[];
+  /** Watch loops stop after this many refreshes. */
+  readonly watchRefreshes?: number;
 }
 
+/** A context made of fakes, with a fixed clock at 2026-01-01T00:00:00Z. */
 export function testContext({
   folders = [],
   repos = {},
   branches = {},
+  sessions = [],
+  watchRefreshes = 1,
 }: TestSetup = {}): TestContext {
   const lines: string[] = [];
   const errors: string[] = [];
   let ids = 0;
+  let sleeps = 0;
   const git: Git = {
     root: (dir) => Promise.resolve(repos[dir]),
     baseBranch: (root) => Promise.resolve(branches[root]),
   };
-  return {
+  const ctx: TestContext = {
     lines,
     errors,
+    sessions,
+    sleeps: () => sleeps,
     io: { out: (l) => lines.push(l), err: (l) => errors.push(l) },
     store: new MemoryStore(),
     git,
@@ -62,5 +75,18 @@ export function testContext({
     cwd: '/work',
     rules: { caseInsensitive: false },
     existingFolder: (p) => Promise.resolve(folders.includes(p) ? p : undefined),
+    agent: {
+      // Like the real adapter: ended sessions only when asked for.
+      snapshot: (options) =>
+        Promise.resolve(
+          ctx.sessions.filter((f) => options?.endedSince !== undefined || f.alive !== false),
+        ),
+    },
+    sleep: () => {
+      sleeps++;
+      return Promise.resolve();
+    },
+    stopRequested: () => sleeps >= watchRefreshes,
   };
+  return ctx;
 }

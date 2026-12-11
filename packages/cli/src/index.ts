@@ -1,6 +1,7 @@
 import { PROJECT_NAME, formatStatus } from '@dranops/core';
 
 import { projectCommand, PROJECT_USAGE } from './commands/project.js';
+import { seenCommand, sessionsCommand, SESSIONS_USAGE } from './commands/sessions.js';
 import { ticketCommand, TICKET_USAGE } from './commands/ticket.js';
 import { CommandError, UsageError, type Context } from './context.js';
 
@@ -13,6 +14,7 @@ const HELP = [
   '',
   ...PROJECT_USAGE.map((l) => `  ${l}`),
   ...TICKET_USAGE.map((l) => `  ${l}`),
+  ...SESSIONS_USAGE.map((l) => `  ${l}`),
   '',
   'Options:',
   '  -v, --version  Print the version',
@@ -40,6 +42,12 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
         return 0;
       case 'ticket':
         await ticketCommand(rest, ctx);
+        return 0;
+      case 'sessions':
+        await sessionsCommand(rest, ctx);
+        return 0;
+      case 'seen':
+        await seenCommand(rest, ctx);
         return 0;
       default:
         throw new UsageError(`Unknown argument: ${command}`);

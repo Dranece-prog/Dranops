@@ -1,4 +1,4 @@
-import type { CollectionSpec, PathRules, Result } from '@dranops/core';
+import type { AgentAdapter, CollectionSpec, PathRules, Result } from '@dranops/core';
 
 export interface Io {
   readonly out: (line: string) => void;
@@ -26,6 +26,10 @@ export interface Context {
   readonly rules: PathRules;
   /** Resolves a user-given path against `cwd`; undefined when it is not an existing folder. */
   readonly existingFolder: (p: string) => Promise<string | undefined>;
+  readonly agent: AgentAdapter;
+  readonly sleep: (ms: number) => Promise<void>;
+  /** True once the user asked to stop a long-running command (Ctrl+C). */
+  readonly stopRequested: () => boolean;
 }
 
 /** Raised by commands for a refusal the user should read; becomes exit code 1. */

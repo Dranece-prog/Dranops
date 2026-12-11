@@ -25,6 +25,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
+    "@dranops/agent-claude": "0.0.0",
     "@dranops/core": "0.0.0",
     "@dranops/node": "0.0.0"
   }
