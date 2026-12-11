@@ -89,6 +89,7 @@ export class ClaudeAdapter implements AgentAdapter {
       ...(state.gitBranch !== undefined ? { gitBranch: state.gitBranch } : {}),
       ...(question ? { pendingQuestion: question } : {}),
       ...(running ? { runningTool: running } : {}),
+      ...(state.interruptedAt !== undefined ? { interruptedAt: state.interruptedAt } : {}),
       ...(state.failure ? { failure: state.failure } : {}),
       ...(activity !== undefined ? { lastActivityAt: activity } : {}),
       ...(state.lastTurnEndAt !== undefined ? { lastAnswerAt: state.lastTurnEndAt } : {}),

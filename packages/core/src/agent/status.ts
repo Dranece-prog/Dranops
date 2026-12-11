@@ -48,6 +48,9 @@ export function sessionStatus(
       detail: facts.pendingQuestion.tool,
     };
   }
+  if (facts.interruptedAt !== undefined) {
+    return { status: 'needs-you:interrupted', since: facts.interruptedAt };
+  }
   if (facts.midTurn) {
     const quiet = elapsed(facts.lastActivityAt, now);
     const toolRunning =

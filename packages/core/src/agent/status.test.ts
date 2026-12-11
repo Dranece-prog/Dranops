@@ -83,6 +83,14 @@ describe('sessionStatus (transcript only)', () => {
     expect(sessionStatus(facts({ lastAnswerAt: ago(10) }), undefined, NOW).status).toBe('unread');
   });
 
+  it('says needs-you at once when the user stopped the turn', () => {
+    const stopped = facts({ interruptedAt: ago(5), lastActivityAt: ago(5) });
+    expect(sessionStatus(stopped, undefined, NOW)).toEqual({
+      status: 'needs-you:interrupted',
+      since: ago(5),
+    });
+  });
+
   it('checks the process before anything else', () => {
     const gone = facts({ alive: false, failure: { reason: 'x', at: ago(1) } });
     expect(sessionStatus(gone, undefined, NOW).status).toBe('ended');

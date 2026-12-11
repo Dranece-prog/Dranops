@@ -18,6 +18,8 @@ export interface TranscriptState {
   readonly failure?: { readonly reason: string; readonly at: string };
   readonly continuedIn?: string;
   readonly compactions: number;
+  /** The user stopped the current turn; cleared by their next prompt. */
+  readonly interruptedAt?: string;
 }
 
 export const EMPTY_TRANSCRIPT: TranscriptState = { openTools: {}, compactions: 0 };
@@ -54,6 +56,21 @@ function isPrompt(record: Json): boolean {
   if (!isObject(message)) return false;
   if (typeof message.content === 'string') return true;
   return contentItems(record).some((item) => item.type === 'text');
+}
+
+/** The record the agent CLI writes when the user stops a turn (Escape). */
+function isInterruption(record: Json): boolean {
+  if (record.isSidechain === true) return false;
+  return contentItems(record).some(
+    (item) => str(item.text)?.startsWith('[Request interrupted by user') === true,
+  );
+}
+
+function withoutInterruption(state: TranscriptState): TranscriptState {
+  if (state.interruptedAt === undefined) return state;
+  return Object.fromEntries(
+    Object.entries(state).filter(([key]) => key !== 'interruptedAt'),
+  ) as unknown as TranscriptState;
 }
 
 function withoutFailure(state: TranscriptState): TranscriptState {
@@ -110,8 +127,15 @@ export function applyRecord(state: TranscriptState, record: unknown): Transcript
       }
       next = { ...next, openTools: withoutTools(next.openTools, answered) };
       // A new prompt clears an earlier failure: the user has moved on.
+      if (isInterruption(record) && at) {
+        // Whatever was running is abandoned with the turn.
+        return { ...next, interruptedAt: at, openTools: {} };
+      }
       if (isPrompt(record) && at) {
-        next = { ...withoutFailure(next), lastPromptAt: later(next.lastPromptAt, at) };
+        next = {
+          ...withoutInterruption(withoutFailure(next)),
+          lastPromptAt: later(next.lastPromptAt, at),
+        };
       }
       return next;
     }
@@ -144,7 +168,7 @@ export function applyRecords(state: TranscriptState, records: readonly unknown[]
 
 /** A turn is open when the latest prompt is newer than the latest turn end. */
 export function isMidTurn(state: TranscriptState): boolean {
-  if (state.lastPromptAt === undefined) return false;
+  if (state.interruptedAt !== undefined || state.lastPromptAt === undefined) return false;
   return state.lastTurnEndAt === undefined || state.lastTurnEndAt < state.lastPromptAt;
 }
 
