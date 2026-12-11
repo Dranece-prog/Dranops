@@ -255,3 +255,24 @@ describe('sessionStatus (with hook events)', () => {
     expect(sessionStatus(facts({}), ago(1), NOW, resumed).status).toBe('idle');
   });
 });
+
+describe('a question asked through the permission circuit', () => {
+  it('is a question, not a permission', () => {
+    const asking = facts({
+      midTurn: true,
+      lastActivityAt: ago(41),
+      pendingQuestion: { tool: 'AskUserQuestion', since: ago(41) },
+    });
+    const events: HookState = {
+      ended: false,
+      background: 0,
+      permission: { tool: 'AskUserQuestion', since: ago(40) },
+      lastEventAt: ago(40),
+    };
+    expect(sessionStatus(asking, undefined, NOW, events)).toEqual({
+      status: 'needs-you:question',
+      since: ago(41),
+      detail: 'AskUserQuestion',
+    });
+  });
+});
