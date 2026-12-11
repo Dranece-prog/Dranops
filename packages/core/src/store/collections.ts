@@ -11,6 +11,7 @@ import {
   validator,
   type Check,
 } from './check.js';
+import type { SeenMark } from '../app/sessions.js';
 import type { CollectionSpec } from './collection.js';
 
 const isEnvironment: Check = (v) => {
@@ -58,4 +59,11 @@ export const ticketsSpec: CollectionSpec<Ticket> = {
       updatedAt: isNonEmptyString,
     }),
   ),
+};
+
+export const seenSpec: CollectionSpec<SeenMark> = {
+  name: 'seen',
+  version: 1,
+  migrations: {},
+  validate: validator<SeenMark>(object({ sessionId: isNonEmptyString, seenAt: isNonEmptyString })),
 };
