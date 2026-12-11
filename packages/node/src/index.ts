@@ -3,3 +3,4 @@ export * from './data-dir.js';
 export * from './file-store.js';
 export * from './git.js';
 export * from './processes.js';
+export * from './wsl.js';

@@ -4,6 +4,8 @@ import path from 'node:path';
 export interface RunOptions {
   /** Resolve with stdout even when the program exits with an error code. */
   readonly acceptFailure?: boolean;
+  /** How stdout is encoded; wsl.exe writes its own messages in UTF-16. */
+  readonly encoding?: 'utf8' | 'utf16le';
 }
 
 /** Runs a program and resolves with its stdout, or undefined when it fails. */
@@ -15,10 +17,11 @@ export type Runner = (
 
 export const execRunner: Runner = (program, args, options) =>
   new Promise((resolve) => {
-    execFile(program, [...args], { windowsHide: true }, (error, stdout) => {
+    execFile(program, [...args], { windowsHide: true, encoding: 'buffer' }, (error, stdout) => {
       // A program that could not start at all has no exit code: always a failure.
       const started = typeof error?.code === 'number';
-      resolve(!error || (options?.acceptFailure && started) ? stdout : undefined);
+      const text = stdout.toString(options?.encoding ?? 'utf8');
+      resolve(!error || (options?.acceptFailure && started) ? text : undefined);
     });
   });
 
@@ -30,15 +33,18 @@ export interface GitProbe {
   baseBranch(root: string): Promise<string | undefined>;
 }
 
-export function hostGit(run: Runner = execRunner): GitProbe {
+/** Git reached through a command prefix, with a way to normalise the root it prints. */
+function gitProbe(
+  git: (args: readonly string[]) => Promise<string | undefined>,
+  normaliseRoot: (printed: string) => string,
+): GitProbe {
   return {
     async root(dir) {
-      const out = await run('git', ['-C', dir, 'rev-parse', '--show-toplevel']);
-      // git prints forward slashes on Windows; normalise to the platform's form.
-      return out?.trim() ? path.resolve(out.trim()) : undefined;
+      const out = await git(['-C', dir, 'rev-parse', '--show-toplevel']);
+      return out?.trim() ? normaliseRoot(out.trim()) : undefined;
     },
     async baseBranch(root) {
-      const remoteHead = await run('git', [
+      const remoteHead = await git([
         '-C',
         root,
         'symbolic-ref',
@@ -49,7 +55,7 @@ export function hostGit(run: Runner = execRunner): GitProbe {
       const fromRemote = remoteHead?.trim().replace(/^origin\//, '');
       if (fromRemote) return fromRemote;
       for (const candidate of ['main', 'master']) {
-        const found = await run('git', [
+        const found = await git([
           '-C',
           root,
           'rev-parse',
@@ -62,4 +68,23 @@ export function hostGit(run: Runner = execRunner): GitProbe {
       return undefined;
     },
   };
+}
+
+export function hostGit(run: Runner = execRunner): GitProbe {
+  // git prints forward slashes on Windows; normalise to the platform's form.
+  return gitProbe(
+    (args) => run('git', args),
+    (printed) => path.resolve(printed),
+  );
+}
+
+/**
+ * Git inside a WSL distribution, run there rather than through the UNC path
+ * (faster, and its ownership checks see the real Linux owner).
+ */
+export function wslGit(distro: string, run: Runner = execRunner): GitProbe {
+  return gitProbe(
+    (args) => run('wsl.exe', ['-d', distro, '-e', 'git', ...args]),
+    (printed) => printed,
+  );
 }
