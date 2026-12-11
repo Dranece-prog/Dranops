@@ -87,6 +87,16 @@ describe('sessions command', () => {
   });
 });
 
+describe('watch redraw', () => {
+  it('clears every screen line, blank ones included', async () => {
+    // Seen on a real terminal: the footer stayed behind when a session appeared.
+    const ctx = testContext({ sessions: [facts('aaaa1111-x')] });
+    const frame = (await ok(ctx, 'sessions', '--watch'))[1] ?? '';
+    const screenLines = frame.slice('\x1b[H'.length, -'\x1b[J'.length).split('\n');
+    expect(screenLines.filter((l) => !l.endsWith('\x1b[K'))).toEqual([]);
+  });
+});
+
 describe('seen command', () => {
   it('turns an unread session into idle', async () => {
     const ctx = machine();
