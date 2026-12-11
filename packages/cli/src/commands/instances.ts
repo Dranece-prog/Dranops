@@ -10,6 +10,7 @@ import {
   isRunning,
   planStart,
   projectsSpec,
+  ticketPrompt,
   ticketsSpec,
   transition,
   type Instance,
@@ -95,6 +96,13 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   if ((await ctx.existingFolder(plan.cwd)) === undefined) {
     throw new CommandError(`The folder is gone: ${plan.cwd}`);
   }
+  const ticket = tickets.find((t) => t.ref.id === plan.ticket?.id);
+  const prompt = ticket
+    ? ticketPrompt(ticket, {
+        otherFolders: plan.extraDirs,
+        ...(values.prompt !== undefined ? { request: values.prompt } : {}),
+      })
+    : values.prompt;
   const now = ctx.now();
   const instance: Instance = {
     id: ctx.newId(),
@@ -118,7 +126,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       ...(plan.extraDirs.length > 0 ? { extraDirs: plan.extraDirs } : {}),
       ...(values.model !== undefined ? { model: values.model } : {}),
       ...(values.agent !== undefined ? { agent: values.agent } : {}),
-      ...(values.prompt !== undefined ? { prompt: values.prompt } : {}),
+      ...(prompt !== undefined ? { prompt } : {}),
     });
   } catch (error) {
     // Nothing started: leave no instance behind.

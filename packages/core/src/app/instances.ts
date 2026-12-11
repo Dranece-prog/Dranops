@@ -104,3 +104,35 @@ export function findInstance(instances: readonly Instance[], ref: string): Resul
   }
   return ok(first);
 }
+
+/** Beyond this a description is cut: a command line on Windows holds 32,767 characters. */
+export const MAX_TICKET_BODY = 20_000;
+
+/**
+ * First message of a session started for a ticket. The ticket's content is given
+ * to the agent directly. Without a request of their own, the user asks for the
+ * ticket to be handled; with one (a review, a test), the ticket is its context.
+ */
+export function ticketPrompt(
+  ticket: Ticket,
+  options: { readonly request?: string; readonly otherFolders?: readonly string[] } = {},
+): string {
+  const { request, otherFolders = [] } = options;
+  const body = ticket.body.trim();
+  const description =
+    body === ''
+      ? '(no description)'
+      : body.length <= MAX_TICKET_BODY
+        ? body
+        : `${body.slice(0, MAX_TICKET_BODY)}\n[description cut by Dranops: too long]`;
+  const heading = `${ticket.ref.id}: ${ticket.title}`;
+  return [
+    request === undefined ? `Work on ticket ${heading}` : `This session is about ticket ${heading}`,
+    description,
+    ...(otherFolders.length > 0
+      ? [`The ticket also concerns these folders:\n${otherFolders.map((f) => `- ${f}`).join('\n')}`]
+      : []),
+    request ??
+      'Analyse the ticket, then carry it out. Ask me whenever something is unclear or a choice is mine to make.',
+  ].join('\n\n');
+}

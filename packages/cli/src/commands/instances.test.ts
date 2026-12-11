@@ -40,15 +40,26 @@ describe('start', () => {
     const lines = await ok(ctx, 'start', '--ticket', 'api-1', '--model', 'sonnet');
     const [instance] = await instances(ctx);
     expect(instance).toMatchObject({ ticket: { id: 'API-1' }, cwd: '/work/api', state: 'active' });
-    expect(ctx.launches).toEqual([
+    expect(ctx.launches).toMatchObject([
       {
         request: { mode: 'start', sessionId: instance?.sessionIds[0], model: 'sonnet' },
         cwd: '/work/api',
         instanceId: instance?.id,
       },
     ]);
+    expect(ctx.launches[0]?.request.prompt).toMatch(
+      /^Work on ticket API-1: Rate limit\n[\s\S]*carry it out/,
+    );
     expect(lines.at(-1)).toBe(
       `Session closed. Resume it with: dranops resume ${instance?.id ?? ''}`,
+    );
+  });
+
+  it("wraps the user's own request with the ticket", async () => {
+    const ctx = await withTicket();
+    await ok(ctx, 'start', '--ticket', 'API-1', '--prompt', 'Only review it.');
+    expect(ctx.launches[0]?.request.prompt).toMatch(
+      /^This session is about ticket API-1: [\s\S]*Only review it\.$/,
     );
   });
 
