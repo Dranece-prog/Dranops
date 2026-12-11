@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+
+import { HOST, wsl } from '../domain/environment.js';
+import type { Project } from '../domain/project.js';
+import { decodeCollection, encodeCollection, type CollectionSpec } from './collection.js';
+import { projectsSpec, ticketsSpec } from './collections.js';
+
+const project: Project = {
+  id: 'p1',
+  key: 'APP',
+  name: 'project-a',
+  environment: HOST,
+  path: 'C:\\work\\project-a',
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+// A fabricated history: v1 stored `title`, v2 renamed it to `name`, v3 added `tags`.
+interface Item {
+  name: string;
+  tags: string[];
+}
+const evolving: CollectionSpec<Item> = {
+  name: 'items',
+  version: 3,
+  migrations: {
+    1: (items) =>
+      items.map((i) => {
+        const { title, ...rest } = i as { title: string };
+        return { ...rest, name: title };
+      }),
+    2: (items) => items.map((i) => ({ ...(i as object), tags: [] })),
+  },
+  validate: (v) =>
+    typeof (v as Item).name === 'string'
+      ? { ok: true, value: v as Item }
+      : { ok: false, error: 'name missing' },
+};
+
+describe('collection codec', () => {
+  it('round-trips projects', () => {
+    const text = encodeCollection(projectsSpec, [project]);
+    expect(decodeCollection(projectsSpec, text)).toEqual({ ok: true, value: [project] });
+  });
+
+  it('migrates through every version in order', () => {
+    const v1 = JSON.stringify({ version: 1, items: [{ title: 'a' }] });
+    expect(decodeCollection(evolving, v1)).toEqual({ ok: true, value: [{ name: 'a', tags: [] }] });
+  });
+
+  it('refuses a file written by a newer build', () => {
+    const result = decodeCollection(projectsSpec, JSON.stringify({ version: 99, items: [] }));
+    expect(result).toEqual({
+      ok: false,
+      error: 'projects: written by a newer Dranops (format 99, this build reads up to 1)',
+    });
+  });
+
+  it('refuses a missing migration step', () => {
+    const spec = { ...evolving, migrations: { 2: evolving.migrations[2] ?? ((i) => i) } };
+    expect(decodeCollection(spec, JSON.stringify({ version: 1, items: [] }))).toEqual({
+      ok: false,
+      error: 'items: no migration from format 1',
+    });
+  });
+
+  it.each([
+    ['{', 'projects: not valid JSON'],
+    ['[]', 'projects: expected an object with "version" and "items"'],
+  ])('refuses malformed text %j', (text, error) => {
+    expect(decodeCollection(projectsSpec, text)).toEqual({ ok: false, error });
+  });
+
+  it('names the invalid item and field', () => {
+    const bad = { ...project, key: 'lower' };
+    const result = decodeCollection(projectsSpec, encodeCollection(projectsSpec, [project, bad]));
+    expect(result).toEqual({ ok: false, error: 'projects: item 1: key: expected /^[A-Z]{2,10}$/' });
+  });
+
+  it('accepts a WSL project and refuses an unknown environment', () => {
+    const inWsl = { ...project, environment: wsl('Ubuntu') };
+    expect(decodeCollection(projectsSpec, encodeCollection(projectsSpec, [inWsl])).ok).toBe(true);
+    const unknown = { ...project, environment: { kind: 'mars' } };
+    expect(
+      decodeCollection(projectsSpec, JSON.stringify({ version: 1, items: [unknown] })),
+    ).toEqual({
+      ok: false,
+      error: 'projects: item 0: environment: expected an environment',
+    });
+  });
+
+  it('requires at least one project on a ticket', () => {
+    const t = {
+      ref: { source: 'local', id: 'APP-1' },
+      title: 'x',
+      body: '',
+      state: 'open',
+      projectIds: [],
+      createdAt: 'a',
+      updatedAt: 'a',
+    };
+    expect(decodeCollection(ticketsSpec, JSON.stringify({ version: 1, items: [t] }))).toEqual({
+      ok: false,
+      error: 'tickets: item 0: projectIds: expected at least one element',
+    });
+  });
+});

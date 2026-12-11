@@ -1,0 +1,61 @@
+import { parseEnvironment } from '../domain/environment.js';
+import { PROJECT_KEY_PATTERN, type Project } from '../domain/project.js';
+import { TICKET_CODE_PATTERN, type Ticket } from '../domain/ticket.js';
+import {
+  arrayOf,
+  isNonEmptyString,
+  isOneOf,
+  isString,
+  matches,
+  object,
+  validator,
+  type Check,
+} from './check.js';
+import type { CollectionSpec } from './collection.js';
+
+const isEnvironment: Check = (v) => {
+  if (typeof v !== 'object' || v === null) return 'expected an environment';
+  const { kind, distro } = v as Record<string, unknown>;
+  if (kind === 'host') return undefined;
+  if (kind === 'wsl' && typeof distro === 'string' && parseEnvironment(`wsl:${distro}`)) {
+    return undefined;
+  }
+  return 'expected an environment';
+};
+
+export const projectsSpec: CollectionSpec<Project> = {
+  name: 'projects',
+  version: 1,
+  migrations: {},
+  validate: validator<Project>(
+    object(
+      {
+        id: isNonEmptyString,
+        key: matches(PROJECT_KEY_PATTERN),
+        name: isNonEmptyString,
+        environment: isEnvironment,
+        path: isNonEmptyString,
+        baseBranch: isNonEmptyString,
+        createdAt: isNonEmptyString,
+      },
+      ['baseBranch'],
+    ),
+  ),
+};
+
+export const ticketsSpec: CollectionSpec<Ticket> = {
+  name: 'tickets',
+  version: 1,
+  migrations: {},
+  validate: validator<Ticket>(
+    object({
+      ref: object({ source: isOneOf(['local']), id: matches(TICKET_CODE_PATTERN) }),
+      title: isNonEmptyString,
+      body: isString,
+      state: isOneOf(['open', 'closed']),
+      projectIds: arrayOf(isNonEmptyString, { nonEmpty: true }),
+      createdAt: isNonEmptyString,
+      updatedAt: isNonEmptyString,
+    }),
+  ),
+};

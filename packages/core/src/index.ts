@@ -20,3 +20,5 @@ export * from './result.js';
 export * from './domain/environment.js';
 export * from './domain/project.js';
 export * from './domain/ticket.js';
+export * from './store/collection.js';
+export * from './store/collections.js';
