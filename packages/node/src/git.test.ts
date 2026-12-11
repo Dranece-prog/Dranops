@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { hostGit, type Runner } from './git.js';
+import { hostGit, parseRefs, parseStatus, wslGit, type Runner } from './git.js';
 
 /** A fake git answering from a table of `args joined by space` → stdout. */
 function fakeGit(answers: Record<string, string>): Runner {
@@ -33,5 +33,215 @@ describe('hostGit', () => {
     const master = hostGit(fakeGit({ '-C r rev-parse --verify --quiet refs/heads/master': 'a\n' }));
     await expect(master.baseBranch('r')).resolves.toBe('master');
     await expect(hostGit(fakeGit({})).baseBranch('r')).resolves.toBeUndefined();
+  });
+});
+
+const REFS_FORMAT = '%(refname)%09%(upstream:track,nobracket)';
+
+describe('parseStatus', () => {
+  it('counts tracked changes and untracked files apart', () => {
+    expect(
+      parseStatus(' M a.ts\r\nA  b.ts\n?? notes.txt\n?? tmp/\nR  old.ts -> new.ts\n\n'),
+    ).toEqual({
+      tracked: 3,
+      untracked: 2,
+    });
+    expect(parseStatus('')).toEqual({ tracked: 0, untracked: 0 });
+  });
+});
+
+describe('parseRefs', () => {
+  it('merges local and origin branches and reads how far behind they are', () => {
+    const out = [
+      'refs/heads/feat/API-1_x\tbehind 2',
+      'refs/heads/main\t',
+      'refs/heads/old\tgone',
+      'refs/heads/mixed\tahead 1, behind 4',
+      'refs/remotes/origin/HEAD\t',
+      'refs/remotes/origin/feat/API-1_x\t',
+      'refs/remotes/origin/fix/API-2_y\t',
+      'refs/remotes/origin/main\t',
+      '',
+    ].join('\n');
+    expect(parseRefs(out)).toEqual([
+      { name: 'feat/API-1_x', local: true, remote: true, behind: 2 },
+      { name: 'main', local: true, remote: true },
+      { name: 'old', local: true, remote: false },
+      { name: 'mixed', local: true, remote: false, behind: 4 },
+      { name: 'fix/API-2_y', local: false, remote: true },
+    ]);
+  });
+});
+
+describe('hostGit state', () => {
+  const FETCH_AT = Date.parse('2026-01-10T11:00:00.000Z');
+  const answers: Record<string, string> = {
+    '-C r symbolic-ref --quiet --short HEAD': 'feat/API-1_x\n',
+    '-C r status --porcelain=v1': ' M src/a.ts\nA  b.ts\n?? notes.txt\n',
+    [`-C r for-each-ref --format=${REFS_FORMAT} refs/heads refs/remotes/origin`]:
+      'refs/heads/feat/API-1_x\tbehind 2\nrefs/heads/main\t\nrefs/remotes/origin/main\t\nrefs/remotes/origin/fix/API-2_y\t\n',
+    '-C r remote': 'origin\n',
+    '-C r rev-parse --git-path FETCH_HEAD --git-path logs/refs/remotes/origin/HEAD':
+      '.git/FETCH_HEAD\n.git/logs/refs/remotes/origin/HEAD\n',
+    '-C r symbolic-ref --quiet --short refs/remotes/origin/HEAD': 'origin/main\n',
+  };
+
+  it('puts what git says into one state, with the time of the newest fetch', async () => {
+    const asked: string[][] = [];
+    const git = hostGit(fakeGit(answers), (paths) => {
+      asked.push([...paths]);
+      return Promise.resolve([FETCH_AT, FETCH_AT - 5000]);
+    });
+    await expect(git.state('r')).resolves.toEqual({
+      current: 'feat/API-1_x',
+      tracked: 2,
+      untracked: 1,
+      baseBranch: 'main',
+      hasRemote: true,
+      branches: [
+        { name: 'feat/API-1_x', local: true, remote: false, behind: 2 },
+        { name: 'main', local: true, remote: true },
+        { name: 'fix/API-2_y', local: false, remote: true },
+      ],
+      fetchedAt: '2026-01-10T11:00:00.000Z',
+    });
+    expect(asked).toEqual([
+      [
+        path.resolve('r', '.git/FETCH_HEAD'),
+        path.resolve('r', '.git/logs/refs/remotes/origin/HEAD'),
+      ],
+    ]);
+  });
+
+  it('says never fetched when neither file exists, and no remote without origin', async () => {
+    const git = hostGit(fakeGit({ ...answers, '-C r remote': '' }), () => Promise.resolve([]));
+    const state = await git.state('r');
+    expect(state).toMatchObject({ hasRemote: false });
+    expect(state?.fetchedAt).toBeUndefined();
+  });
+
+  it('reads a detached HEAD', async () => {
+    const detached = { ...answers };
+    delete detached['-C r symbolic-ref --quiet --short HEAD'];
+    const state = await hostGit(fakeGit(detached), () => Promise.resolve([])).state('r');
+    expect(state?.current).toBeUndefined();
+  });
+
+  it('gives no state when git cannot read the repository', async () => {
+    await expect(hostGit(fakeGit({})).state('r')).resolves.toBeUndefined();
+  });
+});
+
+describe('changing branch and fetching', () => {
+  function recording(fail?: string) {
+    const calls: {
+      program: string;
+      args: readonly string[];
+      env?: Record<string, string | undefined>;
+    }[] = [];
+    const run: Runner = (program, args, options) => {
+      calls.push({ program, args, ...(options?.env ? { env: options.env } : {}) });
+      if (fail !== undefined) {
+        options?.onError?.(fail);
+        return Promise.resolve(undefined);
+      }
+      return Promise.resolve('');
+    };
+    return { calls, run };
+  }
+
+  it('creates, joins and tracks with plain git commands', async () => {
+    const { calls, run } = recording();
+    const git = hostGit(run);
+    await git.switchTo('r', { mode: 'create', name: 'feat/API-1_x', from: 'main' });
+    await git.switchTo('r', { mode: 'join', name: 'feat/API-1_x', remoteOnly: false });
+    await git.switchTo('r', { mode: 'join', name: 'fix/API-2_y', remoteOnly: true });
+    expect(calls.map((c) => c.args.join(' '))).toEqual([
+      '-C r switch -c feat/API-1_x main',
+      '-C r switch feat/API-1_x',
+      '-C r switch -c fix/API-2_y --track origin/fix/API-2_y',
+    ]);
+  });
+
+  it("says why git refused, in git's own words", async () => {
+    const { run } = recording(
+      'error: Your local changes would be overwritten by checkout:\n\ta.txt\n',
+    );
+    await expect(
+      hostGit(run).switchTo('r', { mode: 'join', name: 'x', remoteOnly: false }),
+    ).resolves.toEqual({
+      ok: false,
+      error: 'Could not switch to x: error: Your local changes would be overwritten by checkout:',
+    });
+  });
+
+  it('fetches origin without ever asking for a password', async () => {
+    const { calls, run } = recording();
+    await expect(hostGit(run).fetch('r')).resolves.toEqual({ ok: true, value: undefined });
+    expect(calls[0]?.args).toEqual(['-C', 'r', 'fetch', 'origin']);
+    expect(calls[0]?.env?.GIT_TERMINAL_PROMPT).toBe('0');
+    const wslCalls = recording();
+    await wslGit('Ubuntu', wslCalls.run).fetch('/home/u/app');
+    expect(wslCalls.calls[0]).toMatchObject({
+      program: 'wsl.exe',
+      args: [
+        '-d',
+        'Ubuntu',
+        '-e',
+        'env',
+        'GIT_TERMINAL_PROMPT=0',
+        'git',
+        '-C',
+        '/home/u/app',
+        'fetch',
+        'origin',
+      ],
+    });
+  });
+
+  it("reports a failed fetch with git's message", async () => {
+    const { run } = recording(
+      "fatal: unable to access 'https://example.com/x.git/': Could not resolve host\n",
+    );
+    await expect(hostGit(run).fetch('r')).resolves.toEqual({
+      ok: false,
+      error:
+        "Could not fetch: fatal: unable to access 'https://example.com/x.git/': Could not resolve host",
+    });
+  });
+});
+
+describe('wslGit state', () => {
+  it('reads file times inside the distribution, one call for all files', async () => {
+    const calls: string[][] = [];
+    const run: Runner = (program, args) => {
+      calls.push([program, ...args]);
+      const text = args.join(' ');
+      if (text.includes('stat -c'))
+        return Promise.resolve('1767265200 /home/u/app/.git/FETCH_HEAD\n');
+      if (text.endsWith('remote')) return Promise.resolve('origin\n');
+      if (text.includes('--git-path'))
+        return Promise.resolve('.git/FETCH_HEAD\n.git/logs/refs/remotes/origin/HEAD\n');
+      if (text.includes('status')) return Promise.resolve('');
+      if (text.includes('for-each-ref')) return Promise.resolve('refs/heads/main\t\n');
+      if (text.includes('symbolic-ref --quiet --short HEAD')) return Promise.resolve('main\n');
+      return Promise.resolve(undefined);
+    };
+    const state = await wslGit('Ubuntu', run).state('/home/u/app');
+    expect(state?.fetchedAt).toBe('2026-01-01T11:00:00.000Z');
+    const stat = calls.filter((c) => c.includes('stat'));
+    expect(stat).toEqual([
+      [
+        'wsl.exe',
+        '-d',
+        'Ubuntu',
+        '-e',
+        'stat',
+        '-c',
+        '%Y %n',
+        '/home/u/app/.git/FETCH_HEAD',
+        '/home/u/app/.git/logs/refs/remotes/origin/HEAD',
+      ],
+    ]);
   });
 });
