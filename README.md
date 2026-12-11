@@ -1,7 +1,8 @@
 # Dranops
 
-> **Status: early.** Version 1 is a command line: projects, local tickets and a
-> read-only view of agent sessions. There is no user interface yet. The plan is in
+> **Status: early.** Version 2 is a command line: projects, local tickets, agent
+> sessions started and tracked by Dranops, and a view of every agent session with
+> what needs you. There is no user interface yet. The plan is in
 > [docs/plan](docs/plan/README.md).
 
 ## Problem
@@ -44,13 +45,27 @@ node packages/cli/dist/bin.js --help
 dranops project add <folder>                  # a Windows, macOS or Linux folder
 dranops project add --wsl <distro> <path>     # a folder inside WSL
 dranops ticket add --project <KEY> --title "Do something"
+dranops start --ticket <KEY-n>                # agent session on a ticket, in this terminal
+dranops resume <instance|ticket>              # bring its conversation back
+dranops sleep|archive|forget <instance>       # put it aside, or drop it from Dranops
 dranops sessions --watch                      # agent sessions and what needs you
+dranops watch --bell                          # one line each time a session needs you
 dranops seen <session-id-prefix>              # mark an answer as read
+dranops config language fr                    # language of the prompts Dranops writes
 ```
 
-`dranops --help` lists every command. Sessions are read from the agent CLI's
-local files; Dranops never writes to them. Data is stored in `~/.dranops`, or in
+`dranops --help` lists every command. Data is stored in `~/.dranops`, or in
 `DRANOPS_DATA_DIR`.
+
+Sessions are read from the agent CLI's local files; Dranops never writes to them
+and never edits your agent settings. A session started with `dranops start` also
+gets, for that session only, hooks and a status line that report its events to
+Dranops: this is how a pending permission request is seen. Your own hooks keep
+running and your own status line is still shown.
+
+For a project inside WSL, the session runs with the agent CLI of the
+distribution when it has one, otherwise with the Windows one;
+`dranops project set <KEY> --agent-side windows|wsl|auto` chooses.
 
 ## Layout
 
@@ -59,6 +74,7 @@ local files; Dranops never writes to them. Data is stored in `~/.dranops`, or in
 | `packages/core`         | Pure TypeScript logic, no I/O framework    |
 | `packages/node`         | Files, processes, git and WSL access       |
 | `packages/agent-claude` | Reads the agent CLI's local files          |
+| `packages/hooks`        | Scripts the agent CLI runs for its events  |
 | `packages/cli`          | Command-line entry point (`dranops`)       |
 | `scripts`               | Repository tooling (forbidden-terms check) |
 | `docs/adr`              | Architecture decision records              |
