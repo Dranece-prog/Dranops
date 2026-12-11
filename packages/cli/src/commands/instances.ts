@@ -141,7 +141,12 @@ async function launch(
     ...(wsl ? { wsl } : {}),
   });
   if (!result.ok) throw new CommandError(result.error);
-  ctx.io.out(`Session closed. Resume it with: dranops resume ${short(instance.id)}`);
+  const resume = `dranops resume ${short(instance.id)}`;
+  ctx.io.out(
+    result.value === 0
+      ? `Session closed. Resume it with: ${resume}`
+      : `The agent CLI stopped with exit code ${String(result.value)}. Resume the session with: ${resume}`,
+  );
 }
 
 export async function startCommand(args: readonly string[], ctx: Context): Promise<void> {
