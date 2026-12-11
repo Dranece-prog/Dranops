@@ -1,29 +1,31 @@
 import { describe, expect, it } from 'vitest';
 
 import { VERSION, run } from './index.js';
-
-function capture(): { out: string[]; err: string[]; io: Parameters<typeof run>[1] } {
-  const out: string[] = [];
-  const err: string[] = [];
-  return { out, err, io: { out: (l) => out.push(l), err: (l) => err.push(l) } };
-}
+import { testContext } from './testing.js';
 
 describe('run', () => {
-  it('prints the status line when called without arguments', () => {
-    const c = capture();
-    expect(run([], c.io)).toBe(0);
-    expect(c.out).toEqual([`dranops ${VERSION} (early)`]);
+  it('prints the status line without arguments', async () => {
+    const ctx = testContext();
+    expect(await run([], ctx)).toBe(0);
+    expect(ctx.lines).toEqual([`dranops ${VERSION} (early)`]);
   });
 
-  it('prints the version with --version', () => {
-    const c = capture();
-    expect(run(['--version'], c.io)).toBe(0);
-    expect(c.out).toEqual([VERSION]);
+  it('prints the version', async () => {
+    const ctx = testContext();
+    expect(await run(['--version'], ctx)).toBe(0);
+    expect(ctx.lines).toEqual([VERSION]);
   });
 
-  it('rejects unknown arguments with exit code 2', () => {
-    const c = capture();
-    expect(run(['--nope'], c.io)).toBe(2);
-    expect(c.err[0]).toBe('Unknown argument: --nope');
+  it('rejects an unknown command with exit code 2 and the usage', async () => {
+    const ctx = testContext();
+    expect(await run(['--nope'], ctx)).toBe(2);
+    expect(ctx.errors[0]).toBe('Unknown argument: --nope');
+    expect(ctx.errors[1]).toContain('Usage: dranops');
+  });
+
+  it('rejects an unknown option with exit code 2', async () => {
+    const ctx = testContext();
+    expect(await run(['project', 'list', '--bogus'], ctx)).toBe(2);
+    expect(ctx.errors[0]).toContain('--bogus');
   });
 });
