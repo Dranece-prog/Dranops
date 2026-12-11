@@ -48,6 +48,26 @@ describe('formatAge', () => {
 });
 
 describe('sessions command', () => {
+  it('reads the hook events of a session: a permission shows with its tool', async () => {
+    const ctx = testContext({
+      sessions: [
+        facts('dddd4444-x', { midTurn: true, lastActivityAt: ago(31), title: 'Write it' }),
+      ],
+      events: {
+        'dddd4444-x': [
+          { event: 'UserPromptSubmit', ts: ago(32) },
+          { event: 'PreToolUse', ts: ago(31), tool: 'Write', toolUseId: 't' },
+          { event: 'PermissionRequest', ts: ago(30), tool: 'Write' },
+        ],
+      },
+    });
+    expect(await ok(ctx, 'sessions')).toEqual([
+      'STATUS              PROJECT  AGE  SESSION   TITLE',
+      'p permission Write           30s  dddd4444  Write it',
+    ]);
+    expect(ctx.cleanups()).toBe(1);
+  });
+
   it('lists live sessions, what needs you first, with project and age', async () => {
     const ctx = machine();
     await ok(ctx, 'project', 'add', '/work/api');

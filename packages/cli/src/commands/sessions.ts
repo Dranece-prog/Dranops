@@ -2,6 +2,8 @@ import { parseArgs } from 'node:util';
 
 import {
   followMoves,
+  hookState,
+  type HookState,
   instancesSpec,
   markSeen,
   matchSessions,
@@ -108,7 +110,12 @@ async function rowsNow(ctx: Context, all: boolean): Promise<SessionRow[]> {
   if (instances.some((i, n) => i !== stored[n])) await ctx.store.save(instancesSpec, instances);
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const seen = await loadOrFail(ctx.store, seenSpec);
-  return sessionRows(facts, projects, seen, now, ctx.rules, instances).filter((r) => {
+  const hooks = new Map<string, HookState>();
+  for (const f of facts) {
+    const events = await ctx.hooks.events(f.sessionId);
+    if (events.length > 0) hooks.set(f.sessionId, hookState(events));
+  }
+  return sessionRows(facts, projects, seen, now, ctx.rules, instances, hooks).filter((r) => {
     if (all) return true;
     // Instances stay listed once closed; other sessions leave the list.
     if (r.status.status === 'archived') return false;
@@ -126,6 +133,7 @@ export async function sessionsCommand(args: readonly string[], ctx: Context): Pr
     },
   });
   if (values.json && values.watch) throw new UsageError('--json and --watch do not go together');
+  await ctx.hooks.cleanup();
   if (values.json) {
     const rows = await rowsNow(ctx, values.all);
     ctx.io.out(

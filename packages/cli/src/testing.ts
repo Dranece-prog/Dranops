@@ -6,6 +6,7 @@ import {
   formatEnvironment,
   type CollectionSpec,
   type Environment,
+  type HookEvent,
   type LaunchRequest,
   type Result,
   type SessionFacts,
@@ -34,6 +35,8 @@ export interface TestContext extends Context {
   readonly store: MemoryStore;
   /** Sessions the fake adapter reports; replace to simulate change. */
   sessions: SessionFacts[];
+  /** Number of times old hook files were cleaned up. */
+  readonly cleanups: () => number;
   /** Number of sleeps so far (one per watch refresh). */
   readonly sleeps: () => number;
   /** Launches asked of the agent CLI, in order. */
@@ -56,6 +59,8 @@ export interface TestSetup {
   readonly sessions?: SessionFacts[];
   /** Watch loops stop after this many refreshes. */
   readonly watchRefreshes?: number;
+  /** Hook events per session id. */
+  readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
   readonly launchError?: string;
 }
@@ -69,11 +74,13 @@ export function testContext({
   watchRefreshes = 1,
   distros = [],
   launchError,
+  events = {},
 }: TestSetup = {}): TestContext {
   const lines: string[] = [];
   const errors: string[] = [];
   let ids = 0;
   let sleeps = 0;
+  let cleanups = 0;
   // Answers are keyed by "<environment> <path>", e.g. "host /work/api" or "wsl:Ubuntu /home/user/app".
   const git = (environment: Environment): Git => {
     const env = formatEnvironment(environment);
@@ -115,6 +122,14 @@ export function testContext({
           ),
         ),
     },
+    hooks: {
+      events: (id) => Promise.resolve(events[id] ?? []),
+      cleanup: () => {
+        cleanups++;
+        return Promise.resolve();
+      },
+    },
+    cleanups: () => cleanups,
     sleep: () => {
       sleeps++;
       return Promise.resolve();

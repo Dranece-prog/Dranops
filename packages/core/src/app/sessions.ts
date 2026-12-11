@@ -1,3 +1,4 @@
+import type { HookState } from '../agent/events.js';
 import type { SessionFacts } from '../agent/session.js';
 import {
   STATUS_ORDER,
@@ -64,6 +65,7 @@ export function sessionRows(
   now: string,
   rules: PathRules,
   instances: readonly Instance[] = [],
+  hooks: ReadonlyMap<string, HookState> = new Map(),
 ): SessionRow[] {
   const seenAt = new Map(seen.map((s) => [s.sessionId, s.seenAt]));
   const rank = (s: SessionStatus) => STATUS_ORDER.indexOf(s);
@@ -77,7 +79,7 @@ export function sessionRows(
         : undefined;
     return {
       facts: f,
-      status: aside ?? sessionStatus(f, seenAt.get(f.sessionId), now),
+      status: aside ?? sessionStatus(f, seenAt.get(f.sessionId), now, hooks.get(f.sessionId)),
       ...(project ? { project } : {}),
       ...(instance ? { instance } : {}),
     };

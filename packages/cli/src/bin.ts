@@ -10,6 +10,8 @@ import {
   FileStore,
   hostGit,
   hostProcesses,
+  readSessionEvents,
+  removeOldSessionFiles,
   resolveDataDir,
   runningDistros,
   wslGit,
@@ -60,6 +62,10 @@ process.exitCode = await run(process.argv.slice(2), {
     ),
   ),
   launch: hostLaunch(dataDir),
+  hooks: {
+    events: (id) => readSessionEvents(dataDir, id),
+    cleanup: () => removeOldSessionFiles(dataDir, Date.now(), 24 * 3600 * 1000),
+  },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   stopRequested: () => stop,
 });

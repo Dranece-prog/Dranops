@@ -2,6 +2,7 @@ import type {
   AgentAdapter,
   CollectionSpec,
   Environment,
+  HookEvent,
   LaunchRequest,
   PathRules,
   Result,
@@ -46,6 +47,12 @@ export interface Context {
       readonly instanceId: string;
     },
   ) => Promise<Result<number>>;
+  /** Files written by the hooks of the sessions Dranops started. */
+  readonly hooks: {
+    readonly events: (sessionId: string) => Promise<readonly HookEvent[]>;
+    /** Removes the files of sessions silent for a day. */
+    readonly cleanup: () => Promise<void>;
+  };
   readonly sleep: (ms: number) => Promise<void>;
   /** True once the user asked to stop a long-running command (Ctrl+C). */
   readonly stopRequested: () => boolean;

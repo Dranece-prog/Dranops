@@ -1,8 +1,10 @@
+import type { HookState } from './events.js';
 import type { SessionFacts } from './session.js';
 
 export type SessionStatus =
   | 'ended'
   | 'blocked'
+  | 'needs-you:permission'
   | 'needs-you:question'
   | 'needs-you:interrupted'
   | 'working'
@@ -27,22 +29,47 @@ export const INTERRUPTED_AFTER_MS = 15 * 60_000;
 const elapsed = (from: string | undefined, now: number): number =>
   from === undefined ? Number.POSITIVE_INFINITY : now - Date.parse(from);
 
+const latest = (...times: (string | undefined)[]): string | undefined =>
+  times.reduce<string | undefined>(
+    (best, t) => (t !== undefined && (best === undefined || t > best) ? t : best),
+    undefined,
+  );
+
+/** A transcript write this close to a permission request belongs to it. */
+const SAME_MOMENT_MS = 1000;
+
+const since = (at: string | undefined) => (at !== undefined ? { since: at } : {});
+
 /**
- * Status from transcript facts only (no hook events), first true rule wins.
- * A finished turn does not mean the session waits for anything: it sets the
- * last answer time, and "unread" compares it with the last time the user looked.
+ * Status of a session, first true rule wins. Hook events, when Dranops started the
+ * session, come first; the transcript is the fallback and the only source for
+ * other sessions. A finished turn does not mean the session waits for anything:
+ * it sets the last answer time, and "unread" compares it with the last time the
+ * user looked.
  */
 export function sessionStatus(
   facts: SessionFacts,
   seenAt: string | undefined,
   nowIso: string,
+  hook?: HookState,
 ): StatusResult {
   const now = Date.parse(nowIso);
-  if (facts.alive === false) {
-    return { status: 'ended', ...(facts.lastActivityAt ? { since: facts.lastActivityAt } : {}) };
-  }
+  if (facts.alive === false) return { status: 'ended', ...since(facts.lastActivityAt) };
+  if (hook?.ended === true) return { status: 'ended', ...since(hook.lastEventAt) };
   if (facts.failure) {
     return { status: 'blocked', since: facts.failure.at, detail: facts.failure.reason };
+  }
+  const permission = hook?.permission;
+  const transcriptSilent =
+    permission !== undefined &&
+    (facts.lastActivityAt === undefined ||
+      Date.parse(facts.lastActivityAt) - Date.parse(permission.since) <= SAME_MOMENT_MS);
+  if (permission !== undefined && transcriptSilent) {
+    return {
+      status: 'needs-you:permission',
+      since: permission.since,
+      ...(permission.tool !== undefined ? { detail: permission.tool } : {}),
+    };
   }
   if (facts.pendingQuestion) {
     return {
@@ -54,32 +81,39 @@ export function sessionStatus(
   if (facts.interruptedAt !== undefined) {
     return { status: 'needs-you:interrupted', since: facts.interruptedAt };
   }
-  if (facts.midTurn) {
-    const quiet = elapsed(facts.lastActivityAt, now);
-    const toolRunning =
-      facts.runningTool !== undefined &&
-      elapsed(facts.runningTool.since, now) <= INTERRUPTED_AFTER_MS;
+  const hookMidTurn =
+    hook?.lastWorkAt !== undefined &&
+    (hook.lastStopAt === undefined || hook.lastWorkAt > hook.lastStopAt);
+  if (facts.midTurn || hookMidTurn) {
+    const lastSign = latest(facts.lastActivityAt, hook?.lastEventAt);
+    const quiet = elapsed(lastSign, now);
+    const tool = hook?.runningTool ?? facts.runningTool;
+    const toolRunning = tool !== undefined && elapsed(tool.since, now) <= INTERRUPTED_AFTER_MS;
     if (quiet <= WORKING_WINDOW_MS || toolRunning) {
-      return {
-        status: 'working',
-        ...(facts.runningTool ? { detail: facts.runningTool.tool } : {}),
-      };
+      return { status: 'working', ...(tool ? { detail: tool.tool } : {}) };
     }
     if (quiet > INTERRUPTED_AFTER_MS) {
       return {
         status: 'needs-you:interrupted',
-        ...(facts.lastActivityAt ? { since: facts.lastActivityAt } : {}),
+        ...since(hookMidTurn ? hook.lastWorkAt : lastSign),
       };
     }
   }
-  if (facts.lastAnswerAt !== undefined && (seenAt === undefined || facts.lastAnswerAt > seenAt)) {
-    return { status: 'unread', since: facts.lastAnswerAt };
+  const answer = latest(facts.lastAnswerAt, hook?.lastStopAt);
+  const background = hook?.background ?? 0;
+  const detail =
+    background > 0
+      ? { detail: `${String(background)} background task${background > 1 ? 's' : ''}` }
+      : {};
+  if (answer !== undefined && (seenAt === undefined || answer > seenAt)) {
+    return { status: 'unread', since: answer, ...detail };
   }
-  return { status: 'idle', ...(facts.lastAnswerAt ? { since: facts.lastAnswerAt } : {}) };
+  return { status: 'idle', ...since(answer), ...detail };
 }
 
 /** Display order: what needs the user first, then activity, then the rest. */
 export const STATUS_ORDER: readonly SessionStatus[] = [
+  'needs-you:permission',
   'needs-you:question',
   'needs-you:interrupted',
   'blocked',
@@ -93,6 +127,7 @@ export const STATUS_ORDER: readonly SessionStatus[] = [
 
 /** Distinct shapes, so status never depends on colour alone. */
 export const STATUS_GLYPH: Readonly<Record<SessionStatus, string>> = {
+  'needs-you:permission': 'p',
   'needs-you:question': '?',
   'needs-you:interrupted': '!',
   blocked: 'x',
