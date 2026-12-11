@@ -4,10 +4,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { agentArguments, sessionSettings, userStatusLine } from '@dranops/agent-claude';
-import { fail, ok } from '@dranops/core';
-import { findAgentExecutable, runInTerminal, writeFileAtomic } from '@dranops/node';
+import { fail, ok, toMntPath, toWslUnc, type LaunchRequest } from '@dranops/core';
+import {
+  findAgentExecutable,
+  runInTerminal,
+  wslAgentCommand,
+  wslEnvironment,
+  wslHome,
+  writeFileAtomic,
+} from '@dranops/node';
 
-import type { Context } from './context.js';
+import type { Context, LaunchPlace } from './context.js';
 
 const read = (file: string): Promise<string | undefined> =>
   fsp.readFile(file, 'utf8').catch(() => undefined);
@@ -28,45 +35,112 @@ async function gitBash(): Promise<string | undefined> {
   return undefined;
 }
 
+interface SettingsPlace {
+  /** Paths as the agent CLI sees them. */
+  readonly node: string;
+  readonly script: (name: string) => string;
+  readonly dataFolder: string;
+  /** Settings files that may declare the user's status line, as this process reads them. */
+  readonly userSettings: readonly string[];
+  readonly bash?: string;
+}
+
 /** Regenerated at every launch, so paths always match this installation. */
-async function writeSessionSettings(dataFolder: string, cwd: string): Promise<string> {
-  const line = userStatusLine([
-    await read(path.join(os.homedir(), '.claude', 'settings.json')),
-    await read(path.join(cwd, '.claude', 'settings.json')),
-    await read(path.join(cwd, '.claude', 'settings.local.json')),
-  ]);
-  const bash = await gitBash();
+async function writeSessionSettings(
+  dataFolder: string,
+  fileName: string,
+  place: SettingsPlace,
+): Promise<string> {
+  const line = userStatusLine(await Promise.all(place.userSettings.map(read)));
   const settings = sessionSettings({
-    node: process.execPath,
-    eventScript: script('session-event.mjs'),
-    statusScript: script('status-line.mjs'),
-    dataFolder,
+    node: place.node,
+    eventScript: place.script('session-event.mjs'),
+    statusScript: place.script('status-line.mjs'),
+    dataFolder: place.dataFolder,
     ...(line !== undefined ? { userStatusLine: line } : {}),
-    ...(bash !== undefined ? { bash } : {}),
+    ...(place.bash !== undefined ? { bash: place.bash } : {}),
   });
-  const file = path.join(dataFolder, 'session-settings.json');
+  const file = path.join(dataFolder, fileName);
   await fsp.mkdir(dataFolder, { recursive: true });
   await writeFileAtomic(file, `${JSON.stringify(settings, null, 2)}\n`);
   return file;
 }
 
-/** Launches the agent CLI of this machine, with Dranops' hooks added. */
+const projectSettings = (cwd: string): string[] => [
+  path.join(cwd, '.claude', 'settings.json'),
+  path.join(cwd, '.claude', 'settings.local.json'),
+];
+
+/** The Windows path of a file, as programs inside WSL reach it. */
+function fromWsl(windowsPath: string): string {
+  const mounted = toMntPath(windowsPath);
+  if (mounted === undefined) {
+    throw new Error(`WSL sessions need Dranops and its data on a drive letter, not ${windowsPath}`);
+  }
+  return mounted;
+}
+
+/** Inside a distribution: its own agent CLI and Node.js, Dranops' files through /mnt. */
+async function launchInWsl(
+  dataFolder: string,
+  request: LaunchRequest,
+  where: LaunchPlace & { readonly environment: { readonly kind: 'wsl'; readonly distro: string } },
+  tools: NonNullable<LaunchPlace['wsl']>,
+): Promise<number> {
+  const { distro } = where.environment;
+  const unc = (linuxPath: string) => toWslUnc({ distro, linuxPath });
+  const home = await wslHome(distro);
+  const settingsFile = await writeSessionSettings(
+    dataFolder,
+    `session-settings-wsl-${distro.replace(/[^A-Za-z0-9.-]/g, '_')}.json`,
+    {
+      node: tools.node,
+      script: (name) => fromWsl(script(name)),
+      dataFolder: fromWsl(dataFolder),
+      userSettings: [
+        ...(home !== undefined ? [path.join(unc(home), '.claude', 'settings.json')] : []),
+        ...projectSettings(unc(where.cwd)),
+      ],
+    },
+  );
+  const args = agentArguments({ ...request, settingsFile: fromWsl(settingsFile) });
+  const command = wslAgentCommand({ distro, cwd: where.cwd, agent: tools.agent, args });
+  const env = wslEnvironment(process.env, where.instanceId);
+  return runInTerminal(command.program, command.args, { cwd: os.homedir(), env });
+}
+
+/** Launches the agent CLI, on this machine or inside a distribution, with Dranops' hooks added. */
 export function hostLaunch(dataFolder: string): Context['launch'] {
   return async (request, where) => {
-    const program =
-      process.env.DRANOPS_AGENT_PATH ??
-      (await findAgentExecutable('claude', [
-        'node_modules',
-        '@anthropic-ai',
-        'claude-code',
-        'bin',
-        'claude.exe',
-      ]));
-    if (program === undefined) {
-      return fail('The agent CLI "claude" is not on the PATH (or set DRANOPS_AGENT_PATH).');
-    }
     try {
-      const settingsFile = await writeSessionSettings(dataFolder, where.cwd);
+      const { environment } = where;
+      if (environment.kind === 'wsl') {
+        if (where.wsl === undefined) return fail('No agent CLI given for the WSL distribution.');
+        return ok(await launchInWsl(dataFolder, request, { ...where, environment }, where.wsl));
+      }
+      const program =
+        process.env.DRANOPS_AGENT_PATH ??
+        (await findAgentExecutable('claude', [
+          'node_modules',
+          '@anthropic-ai',
+          'claude-code',
+          'bin',
+          'claude.exe',
+        ]));
+      if (program === undefined) {
+        return fail('The agent CLI "claude" is not on the PATH (or set DRANOPS_AGENT_PATH).');
+      }
+      const bash = await gitBash();
+      const settingsFile = await writeSessionSettings(dataFolder, 'session-settings.json', {
+        node: process.execPath,
+        script,
+        dataFolder,
+        userSettings: [
+          path.join(os.homedir(), '.claude', 'settings.json'),
+          ...projectSettings(where.cwd),
+        ],
+        ...(bash !== undefined ? { bash } : {}),
+      });
       const env = { ...process.env, DRANOPS_INSTANCE: where.instanceId };
       const args = agentArguments({ ...request, settingsFile });
       return ok(await runInTerminal(program, args, { cwd: where.cwd, env }));

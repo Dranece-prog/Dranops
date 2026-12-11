@@ -12,7 +12,7 @@ import {
   type SessionFacts,
 } from '@dranops/core';
 
-import type { Context, Git, Store } from './context.js';
+import type { Context, Git, LaunchPlace, Store, WslAgentFound } from './context.js';
 
 /** In-memory store that still goes through the real codec, so tests exercise it. */
 export class MemoryStore implements Store {
@@ -44,6 +44,8 @@ export interface TestContext extends Context {
     request: LaunchRequest;
     cwd: string;
     instanceId: string;
+    environment: Environment;
+    wsl?: LaunchPlace['wsl'];
   }[];
 }
 
@@ -63,6 +65,8 @@ export interface TestSetup {
   readonly clockStep?: number;
   /** Called after each sleep with the number of sleeps so far, to change the world. */
   readonly onSleep?: (sleeps: number, ctx: TestContext) => void;
+  /** What each distribution has to run sessions; unknown distributions cannot be reached. */
+  readonly wslAgents?: Readonly<Record<string, WslAgentFound>>;
   /** Hook events per session id. */
   readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
@@ -80,6 +84,7 @@ export function testContext({
   launchError,
   events = {},
   clockStep = 0,
+  wslAgents = {},
   onSleep,
 }: TestSetup = {}): TestContext {
   const lines: string[] = [];
@@ -100,9 +105,16 @@ export function testContext({
     launches,
     launch: (request, where) => {
       if (launchError !== undefined) return Promise.resolve(fail(launchError));
-      launches.push({ request, cwd: where.cwd, instanceId: where.instanceId });
+      launches.push({
+        request,
+        cwd: where.cwd,
+        instanceId: where.instanceId,
+        environment: where.environment,
+        ...(where.wsl ? { wsl: where.wsl } : {}),
+      });
       return Promise.resolve(ok(0));
     },
+    wslAgent: (distro) => Promise.resolve(wslAgents[distro]),
     lines,
     errors,
     sessions,

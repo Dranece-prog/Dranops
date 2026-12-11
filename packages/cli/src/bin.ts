@@ -9,6 +9,7 @@ import { HOST } from '@dranops/core';
 import {
   FileStore,
   hostGit,
+  findWslAgent,
   hostProcesses,
   readSessionEvents,
   removeOldSessionFiles,
@@ -62,6 +63,7 @@ process.exitCode = await run(process.argv.slice(2), {
     ),
   ),
   launch: hostLaunch(dataDir),
+  wslAgent: (distro) => (withWsl ? findWslAgent(distro) : Promise.resolve(undefined)),
   hooks: {
     events: (id) => readSessionEvents(dataDir, id),
     cleanup: () => removeOldSessionFiles(dataDir, Date.now(), 24 * 3600 * 1000),

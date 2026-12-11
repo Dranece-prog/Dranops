@@ -8,18 +8,29 @@ import {
   HOST,
   instancesSpec,
   isRunning,
+  onAgentSide,
   planStart,
+  toWslUnc,
   projectsSpec,
   ticketPrompt,
   ticketsSpec,
   transition,
+  type Environment,
   type Instance,
   type InstanceAction,
   type LaunchRequest,
   type SessionFacts,
 } from '@dranops/core';
 
-import { CommandError, loadOrFail, unwrap, UsageError, type Context } from '../context.js';
+import {
+  CommandError,
+  loadOrFail,
+  unwrap,
+  UsageError,
+  type Context,
+  type LaunchPlace,
+  type WslAgentFound,
+} from '../context.js';
 import { loadSettings } from './config.js';
 
 export const INSTANCE_USAGE = [
@@ -67,11 +78,63 @@ async function sync(
   }
 }
 
-async function launch(ctx: Context, instance: Instance, request: LaunchRequest): Promise<void> {
+/** Oldest Node.js the hook scripts run on. */
+export const MIN_HOOK_NODE = 18;
+
+const otherSide = (projectKey: string | undefined): string =>
+  projectKey === undefined
+    ? ''
+    : ` Or run this project's sessions with the Windows agent CLI: dranops project set ${projectKey} --agent-side windows`;
+
+/** The agent CLI and Node.js of a distribution, or a refusal saying what is missing. */
+export function wslTools(
+  distro: string,
+  found: WslAgentFound | undefined,
+  projectKey?: string,
+): NonNullable<LaunchPlace['wsl']> {
+  if (found === undefined) {
+    throw new CommandError(`Could not reach the WSL distribution ${distro}.`);
+  }
+  if (found.agent === undefined) {
+    throw new CommandError(
+      `The agent CLI "claude" was not found in ${distro} (looked on the PATH of an interactive bash and where its installers put it). Install it there.${otherSide(projectKey)}`,
+    );
+  }
+  if (found.node === undefined || (found.nodeMajor ?? 0) < MIN_HOOK_NODE) {
+    const seen =
+      found.node === undefined
+        ? 'none found'
+        : `found ${found.node}, version ${String(found.nodeMajor ?? '?')}`;
+    throw new CommandError(
+      `Node.js ${String(MIN_HOOK_NODE)} or later is needed in ${distro} to report session events (${seen}). Install it there.${otherSide(projectKey)}`,
+    );
+  }
+  return { agent: found.agent, node: found.node };
+}
+
+/** A folder as the host sees it: WSL folders through their UNC path. */
+async function folderExists(ctx: Context, environment: Environment, cwd: string): Promise<boolean> {
+  const seen =
+    environment.kind === 'wsl' ? toWslUnc({ distro: environment.distro, linuxPath: cwd }) : cwd;
+  return (await ctx.existingFolder(seen)) !== undefined;
+}
+
+async function launch(
+  ctx: Context,
+  instance: Instance,
+  request: LaunchRequest,
+  found?: WslAgentFound,
+): Promise<void> {
+  const { environment } = instance;
+  const wsl =
+    environment.kind === 'wsl'
+      ? wslTools(environment.distro, found ?? (await ctx.wslAgent(environment.distro)))
+      : undefined;
   const result = await ctx.launch(request, {
     cwd: instance.cwd,
-    environment: instance.environment,
+    environment,
     instanceId: instance.id,
+    ...(wsl ? { wsl } : {}),
   });
   if (!result.ok) throw new CommandError(result.error);
   ctx.io.out(`Session closed. Resume it with: dranops resume ${short(instance.id)}`);
@@ -91,10 +154,19 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const tickets = await loadOrFail(ctx.store, ticketsSpec);
   const plan = unwrap(planStart(values, projects, tickets, { environment: HOST, cwd: ctx.cwd }));
+  // A WSL project runs the distribution's agent CLI unless it chose Windows, or
+  // the distribution has none.
+  const home = projects.find((p) => p.id === plan.projectIds[0]);
+  let found: WslAgentFound | undefined;
+  let side = home?.agentSide;
   if (plan.environment.kind === 'wsl') {
-    throw new CommandError('Starting sessions for WSL projects is not available yet.');
+    const { distro } = plan.environment;
+    if (side !== 'windows') found = await ctx.wslAgent(distro);
+    side ??= found?.agent !== undefined ? 'wsl' : 'windows';
+    if (side === 'wsl') wslTools(distro, found, home?.key);
   }
-  if ((await ctx.existingFolder(plan.cwd)) === undefined) {
+  const place = onAgentSide(plan, side ?? 'windows');
+  if (!(await folderExists(ctx, plan.environment, plan.cwd))) {
     throw new CommandError(`The folder is gone: ${plan.cwd}`);
   }
   const ticket = tickets.find((t) => t.ref.id === plan.ticket?.id);
@@ -102,7 +174,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   const prompt = ticket
     ? ticketPrompt(ticket, {
         language,
-        otherFolders: plan.extraDirs,
+        otherFolders: place.extraDirs,
         ...(values.prompt !== undefined ? { request: values.prompt } : {}),
       })
     : values.prompt;
@@ -112,8 +184,8 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     projectIds: plan.projectIds,
     ...(plan.ticket ? { ticket: plan.ticket } : {}),
     sessionIds: [ctx.newId()],
-    environment: plan.environment,
-    cwd: plan.cwd,
+    environment: place.environment,
+    cwd: place.cwd,
     state: 'active',
     createdAt: now,
     lastSeenAt: now,
@@ -123,14 +195,15 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   await ctx.store.save(instancesSpec, [...instances, instance]);
   ctx.io.out(`Instance ${label(instance)} starting in ${instance.cwd}`);
   try {
-    await launch(ctx, instance, {
+    const request: LaunchRequest = {
       mode: 'start',
       sessionId: currentSessionId(instance) ?? '',
-      ...(plan.extraDirs.length > 0 ? { extraDirs: plan.extraDirs } : {}),
+      ...(place.extraDirs.length > 0 ? { extraDirs: place.extraDirs } : {}),
       ...(values.model !== undefined ? { model: values.model } : {}),
       ...(values.agent !== undefined ? { agent: values.agent } : {}),
       ...(prompt !== undefined ? { prompt } : {}),
-    });
+    };
+    await launch(ctx, instance, request, found);
   } catch (error) {
     // Nothing started: leave no instance behind.
     await remove(ctx, instance.id);
@@ -150,7 +223,7 @@ export async function resumeCommand(args: readonly string[], ctx: Context): Prom
   const resumed = unwrap(
     transition(instance, 'resume', { running: isRunning(instance, facts), now: ctx.now() }),
   );
-  if ((await ctx.existingFolder(resumed.cwd)) === undefined) {
+  if (!(await folderExists(ctx, resumed.environment, resumed.cwd))) {
     throw new CommandError(`The folder is gone: ${resumed.cwd}`);
   }
   await replace(ctx, resumed);

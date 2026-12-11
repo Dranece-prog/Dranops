@@ -175,3 +175,102 @@ describe('language of automatic prompts', () => {
     );
   });
 });
+
+describe('start on a WSL project', () => {
+  const ROOT = String.raw`\\wsl.localhost\Ubuntu\home\user\my app`;
+  const TOOLS = { agent: '/home/user/bin/claude', node: '/home/user/bin/node', nodeMajor: 22 };
+
+  async function wslProject(extra: TestSetup = {}, ...addArgs: string[]): Promise<TestContext> {
+    const ctx = testContext({
+      distros: ['Ubuntu'],
+      folders: [ROOT],
+      repos: { 'wsl:Ubuntu /home/user/my app': '/home/user/my app' },
+      ...extra,
+    });
+    await ok(ctx, 'project', 'add', '--wsl', 'Ubuntu', '/home/user/my app', ...addArgs);
+    await ok(ctx, 'ticket', 'add', '--project', 'MYAPP', '--title', 'Fix it');
+    return ctx;
+  }
+
+  it("runs the distribution's agent CLI by default, in the Linux folder", async () => {
+    const ctx = await wslProject({ wslAgents: { Ubuntu: TOOLS } });
+    await ok(ctx, 'start', '--ticket', 'MYAPP-1');
+    expect(ctx.launches).toMatchObject([
+      {
+        environment: { kind: 'wsl', distro: 'Ubuntu' },
+        cwd: '/home/user/my app',
+        wsl: { agent: TOOLS.agent, node: TOOLS.node },
+      },
+    ]);
+    expect((await instances(ctx))[0]).toMatchObject({
+      environment: { kind: 'wsl', distro: 'Ubuntu' },
+      cwd: '/home/user/my app',
+    });
+  });
+
+  it('runs the Windows agent CLI in the UNC folder when the distribution has none', async () => {
+    const ctx = await wslProject();
+    await ok(ctx, 'start', '--ticket', 'MYAPP-1');
+    expect(ctx.launches).toMatchObject([{ environment: HOST, cwd: ROOT }]);
+    expect(ctx.launches[0]?.wsl).toBeUndefined();
+  });
+
+  it('follows the side the project chose', async () => {
+    const ctx = await wslProject({ wslAgents: { Ubuntu: TOOLS } }, '--agent-side', 'windows');
+    await ok(ctx, 'start', '--project', 'MYAPP');
+    expect(ctx.launches).toMatchObject([{ environment: HOST, cwd: ROOT }]);
+  });
+
+  it('says what is missing when the chosen WSL side cannot run', async () => {
+    const ctx = await wslProject({}, '--agent-side', 'wsl');
+    expect(await refused(ctx, 'start', '--project', 'MYAPP')).toBe(
+      'Could not reach the WSL distribution Ubuntu.',
+    );
+    const noAgent = await wslProject(
+      { wslAgents: { Ubuntu: { node: '/usr/bin/node', nodeMajor: 20 } } },
+      '--agent-side',
+      'wsl',
+    );
+    expect(await refused(noAgent, 'start', '--project', 'MYAPP')).toMatch(
+      /^The agent CLI "claude" was not found in Ubuntu .* Install it there\. Or run this project's sessions with the Windows agent CLI: dranops project set MYAPP --agent-side windows$/,
+    );
+    const oldNode = await wslProject({
+      wslAgents: { Ubuntu: { ...TOOLS, node: '/usr/bin/node', nodeMajor: 12 } },
+    });
+    expect(await refused(oldNode, 'start', '--project', 'MYAPP')).toMatch(
+      /^Node\.js 18 or later is needed in Ubuntu to report session events \(found \/usr\/bin\/node, version 12\)\./,
+    );
+    expect(await instances(oldNode)).toEqual([]);
+    expect(oldNode.launches).toEqual([]);
+  });
+
+  it('resumes on the side it started', async () => {
+    const ctx = await wslProject({ wslAgents: { Ubuntu: TOOLS } });
+    await ok(ctx, 'start', '--project', 'MYAPP');
+    await ok(ctx, 'resume', (await instances(ctx))[0]?.id ?? '');
+    expect(ctx.launches[1]).toMatchObject({
+      request: { mode: 'start' },
+      environment: { kind: 'wsl', distro: 'Ubuntu' },
+      cwd: '/home/user/my app',
+      wsl: { agent: TOOLS.agent },
+    });
+  });
+
+  it('lets the project choose its side, or go back to automatic', async () => {
+    const ctx = await wslProject();
+    expect(await ok(ctx, 'project', 'set', 'MYAPP', '--agent-side', 'wsl')).toEqual([
+      'MYAPP: agent side wsl.',
+    ]);
+    expect(await ok(ctx, 'project', 'show', 'MYAPP')).toContain('  agent side   wsl');
+    await ok(ctx, 'project', 'set', 'MYAPP', '--agent-side', 'auto');
+    expect((await ok(ctx, 'project', 'show', 'MYAPP')).join('\n')).toContain('agent side   auto');
+    expect(await run(['project', 'set', 'MYAPP', '--agent-side', 'mac'], ctx)).toBe(2);
+  });
+
+  it('refuses an agent side for a Windows project', async () => {
+    const ctx = await withTicket();
+    expect(await refused(ctx, 'project', 'set', 'API', '--agent-side', 'wsl')).toBe(
+      'API is not a WSL project: its agent CLI runs on Windows.',
+    );
+  });
+});
