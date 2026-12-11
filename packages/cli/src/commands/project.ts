@@ -36,6 +36,7 @@ export const PROJECT_USAGE = [
   'dranops project list [--json]',
   'dranops project show <key|name> [--json]',
   'dranops project remove <key|name> [--force]',
+  'dranops fetch <key|name>',
 ];
 
 function describe(p: Project): string[] {
@@ -94,6 +95,18 @@ function chosenSide(text: string, allowAuto: boolean): AgentSide | undefined {
     throw new UsageError(`--agent-side is windows or wsl${allowAuto ? ' or auto' : ''}`);
   }
   return side;
+}
+
+export async function fetchCommand(args: readonly string[], ctx: Context): Promise<void> {
+  const { positionals } = parseArgs({ args: [...args], allowPositionals: true, options: {} });
+  const [ref] = positionals;
+  if (ref === undefined) throw new UsageError('fetch needs a project key or name');
+  const projects = await loadOrFail(ctx.store, projectsSpec);
+  const project = findProject(projects, ref);
+  if (!project) throw new CommandError(`No project "${ref}".`);
+  const fetched = await ctx.git(project.environment).fetch(project.path);
+  if (!fetched.ok) throw new CommandError(fetched.error);
+  ctx.io.out(`Fetched origin for ${project.key}.`);
 }
 
 export async function projectCommand(args: readonly string[], ctx: Context): Promise<void> {

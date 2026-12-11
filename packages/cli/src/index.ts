@@ -8,7 +8,7 @@ import {
   resumeCommand,
   startCommand,
 } from './commands/instances.js';
-import { projectCommand, PROJECT_USAGE } from './commands/project.js';
+import { fetchCommand, projectCommand, PROJECT_USAGE } from './commands/project.js';
 import { seenCommand, sessionsCommand, SESSIONS_USAGE, watchCommand } from './commands/sessions.js';
 import { ticketCommand, TICKET_USAGE } from './commands/ticket.js';
 import { CommandError, UsageError, type Context } from './context.js';
@@ -49,6 +49,9 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
         return 0;
       case 'project':
         await projectCommand(rest, ctx);
+        return 0;
+      case 'fetch':
+        await fetchCommand(rest, ctx);
         return 0;
       case 'ticket':
         await ticketCommand(rest, ctx);

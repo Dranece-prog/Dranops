@@ -10,6 +10,7 @@ import {
   isRunning,
   onAgentSide,
   planStart,
+  preflight,
   toWslUnc,
   projectsSpec,
   ticketPrompt,
@@ -20,6 +21,7 @@ import {
   type InstanceAction,
   type LaunchRequest,
   type SessionFacts,
+  type Ticket,
 } from '@dranops/core';
 
 import {
@@ -36,6 +38,7 @@ import { loadSettings } from './config.js';
 
 export const INSTANCE_USAGE = [
   'dranops start [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
+  '              [--branch <name> | --no-branch]',
   'dranops resume <instance|ticket>',
   'dranops sleep <instance|ticket>',
   'dranops archive <instance|ticket>',
@@ -168,6 +171,52 @@ async function launch(
   );
 }
 
+/**
+ * Puts the repository on the ticket's branch (or the one asked for) before the
+ * agent starts, or refuses when git would. Nothing is fetched: the user runs
+ * `dranops fetch` when they want origin refreshed.
+ */
+async function prepareBranch(
+  ctx: Context,
+  place: { environment: Environment; cwd: string },
+  ticket: Ticket | undefined,
+  options: { branch?: string | undefined; noBranch: boolean },
+): Promise<void> {
+  if (options.branch !== undefined && options.noBranch) {
+    throw new CommandError('Use either --branch or --no-branch, not both.');
+  }
+  if (options.noBranch || (ticket === undefined && options.branch === undefined)) return;
+  const git = ctx.git(place.environment);
+  const state = await git.state(place.cwd);
+  if (state === undefined) {
+    ctx.io.out(`Warning: git could not read ${place.cwd}: staying on the current branch.`);
+    return;
+  }
+  const result = preflight(
+    state,
+    {
+      ...(ticket ? { code: ticket.ref.id, title: ticket.title } : {}),
+      ...(options.branch !== undefined ? { branch: options.branch } : {}),
+    },
+    ctx.now(),
+  );
+  if (result.blockers.length > 0) {
+    throw new CommandError(
+      [...result.blockers, 'Or start on the current branch with --no-branch.'].join('\n'),
+    );
+  }
+  for (const warning of result.warnings) ctx.io.out(`Warning: ${warning}`);
+  const { plan } = result;
+  if (plan.mode === 'stay') return;
+  const switched = await git.switchTo(place.cwd, plan);
+  if (!switched.ok) throw new CommandError(switched.error);
+  ctx.io.out(
+    plan.mode === 'create'
+      ? `On branch ${plan.name} (created from ${plan.from}).`
+      : `On branch ${plan.name}${plan.remoteOnly ? ' (from origin)' : ''}.`,
+  );
+}
+
 export async function startCommand(args: readonly string[], ctx: Context): Promise<void> {
   const { values } = parseArgs({
     args: [...args],
@@ -177,6 +226,8 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       prompt: { type: 'string' },
       agent: { type: 'string' },
       model: { type: 'string' },
+      branch: { type: 'string' },
+      'no-branch': { type: 'boolean', default: false },
     },
   });
   const projects = await loadOrFail(ctx.store, projectsSpec);
@@ -198,6 +249,10 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     throw new CommandError(`The folder is gone: ${plan.cwd}`);
   }
   const ticket = tickets.find((t) => t.ref.id === plan.ticket?.id);
+  await prepareBranch(ctx, plan, ticket, {
+    branch: values.branch,
+    noBranch: values['no-branch'],
+  });
   const { language } = await loadSettings(ctx);
   const prompt = ticket
     ? ticketPrompt(ticket, {

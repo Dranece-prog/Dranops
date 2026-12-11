@@ -23,6 +23,9 @@ async function refused(ctx: TestContext, ...argv: string[]): Promise<string> {
   return ctx.errors.join(' / ');
 }
 
+/** These tests are not about git: the fake has no state for them and says so. */
+const notWarning = (line: string): boolean => !line.startsWith('Warning:');
+
 async function instances(ctx: TestContext): Promise<Instance[]> {
   const result = await ctx.store.load(instancesSpec);
   if (!result.ok) throw new Error(result.error);
@@ -216,7 +219,7 @@ describe('start on a WSL project', () => {
 
   it('runs the Windows agent CLI in the UNC folder when the distribution has none', async () => {
     const ctx = await wslProject();
-    const lines = await ok(ctx, 'start', '--ticket', 'MYAPP-1');
+    const lines = (await ok(ctx, 'start', '--ticket', 'MYAPP-1')).filter(notWarning);
     expect(lines[1]).toMatch(/^Note: Windows git refuses a repository owned by a Linux user/);
     expect(ctx.launches).toMatchObject([{ environment: HOST, cwd: ROOT }]);
     expect(ctx.launches[0]?.wsl).toBeUndefined();
@@ -285,7 +288,7 @@ describe('start on a WSL project', () => {
 describe('an agent CLI that stops with an error', () => {
   it('is reported, and the instance stays to be resumed', async () => {
     const ctx = await withTicket({ launchExit: 1 });
-    const lines = await ok(ctx, 'start', '--ticket', 'API-1');
+    const lines = (await ok(ctx, 'start', '--ticket', 'API-1')).filter(notWarning);
     const [instance] = await instances(ctx);
     expect(lines.slice(1)).toEqual([
       `The agent CLI stopped with exit code 1. Resume the session with: dranops resume ${instance?.id ?? ''}`,
@@ -303,7 +306,6 @@ describe('start: the ticket branch', () => {
     branches: [{ name: 'main', local: true, remote: true, behind: 0 }],
     fetchedAt: '2026-01-01T00:00:00.000Z',
   };
-  const key = 'host /work/api';
   // The fake git is asked about the repository root, which is the project path here.
   const setup = (state: GitState, extra: TestSetup = {}) =>
     withTicket({
@@ -417,13 +419,13 @@ describe('start: the ticket branch', () => {
 
   it('uses the repository of a WSL project, inside its distribution', async () => {
     const ctx = testContext({
-      folders: ['/home/user/app'],
+      folders: [String.raw`\\wsl.localhost\Ubuntu\home\user\app`],
       repos: { 'wsl:Ubuntu /home/user/app': '/home/user/app' },
       distros: ['Ubuntu'],
       wslAgents: { Ubuntu: { agent: '/usr/bin/claude', node: '/usr/bin/node', nodeMajor: 22 } },
       gitStates: { 'wsl:Ubuntu /home/user/app': clean },
     });
-    await ok(ctx, 'project', 'add', 'wsl:Ubuntu', '/home/user/app', '--key', 'APP');
+    await ok(ctx, 'project', 'add', '--wsl', 'Ubuntu', '/home/user/app', '--key', 'APP');
     await ok(ctx, 'ticket', 'add', '--project', 'APP', '--title', 'Add a cache');
     await ok(ctx, 'start', '--ticket', 'APP-1');
     expect(ctx.gitCalls).toEqual([
