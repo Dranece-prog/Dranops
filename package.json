@@ -1,0 +1,25 @@
+{
+  "name": "dranops",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Dranops monorepo (early skeleton).",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "packages/core",
+    "packages/cli"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces",
+    "build": "npm run build --workspaces",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "~6.0.3",
+    "vitest": "^4.1.12"
+  }
+}
