@@ -14,8 +14,9 @@ model provider.
 - Clean room: never copy code from, name, or refer to any other project or
   repository. Product requirements come from `docs/plan/` only.
 - English everywhere: code, identifiers, comments, tests, fixtures, documents
-  and commit messages. The one exception is the translated prompts Dranops sends
-  to an agent, in `packages/core/src/app/prompts.ts` and its tests.
+  and commit messages. The exceptions are translations: the prompts Dranops sends
+  to an agent, in `packages/core/src/app/prompts.ts` and its tests, and, once the
+  desktop app exists, its interface translation files.
 - No file, commit message, fixture or example may name a company, a colleague,
   an internal repository, a server or a private registry. Use neutral
   placeholders (`example.com`, `user`, `project-a`). All fixtures are
@@ -42,7 +43,8 @@ model provider.
 The product is built version by version following `docs/plan/README.md`. Each
 version has spikes, phases, a validation phase on Windows and a report in
 `docs/validation/vN.md`. When a validation shows the plan is wrong, amend the
-version file's **Revisions** section in the same change as the fix.
+version file's **Revisions** section in the same change as the fix. Version N
+of the plan is tagged `v0.N.0` when it is merged.
 
 ## Cross-platform
 

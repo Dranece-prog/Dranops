@@ -84,12 +84,14 @@ These hold in every version. A change to one of them needs an ADR.
 7. **Pure decisions, tested.** Every decision rule lives in a pure module (no
    Electron, no DOM, no direct disk access: inputs are passed in) and has tests.
 8. **English everywhere.** Code, identifiers, comments, tests, fixtures and
-   documents are in English. The user interface goes through `t()` from its first
-   string.
+   documents are in English. The two exceptions are translations: the prompts
+   Dranops writes for agents, and the interface's translation files. The user
+   interface goes through `t()` from its first string; one language setting
+   (English by default, French) drives both.
 9. **Cross-platform, Windows and WSL first.** Windows is the first fully
    supported platform, **including WSL** from v1: projects stored in a WSL
    distribution, and agent sessions running inside one. macOS and Linux stay green
-   in CI at every version and are finalised in v11. Platform-specific code sits
+   in CI at every version and are finalised in v13. Platform-specific code sits
    behind small interfaces (clipboard, secret storage, IPC endpoint, shortcuts,
    execution environment).
 
@@ -119,22 +121,30 @@ These hold in every version. A change to one of them needs an ADR.
 | ------------- | -------------------------------- | -------------------------------------------------------------------------------------------------- |
 | [v1](v1.md)   | Domain core and session observer | CLI that manages projects and local tickets and lists agent sessions (Windows and WSL) with status |
 | [v2](v2.md)   | Launching and exact status       | CLI that launches tracked agent sessions with hooks; exact "needs you" status                      |
-| [v3](v3.md)   | Desktop shell                    | Windows desktop app showing the overview, with notifications                                       |
-| [v4](v4.md)   | Terminals and instances          | Agents run in embedded terminals; instances survive restarts; sleep and archive                    |
-| [v5](v5.md)   | Tickets and dispatch             | GitHub issues, multi-project tickets, dispatch card, git preflight, worktrees                      |
-| [v6](v6.md)   | Agents and tools                 | Agent registry, roles, tool server; sessions without ticket or project                             |
-| [v7](v7.md)   | Ticket workflow                  | Configurable workflow templates, automatic or human steps, gates, limited scopes                   |
-| [v8](v8.md)   | Services                         | Startup and one-click services with health checks                                                  |
-| [v9](v9.md)   | Support mode                     | Guided diagnosis, side-by-side SSH, one-click commands, secret filter                              |
-| [v10](v10.md) | Insight and comfort              | Quotas, cost, journal, command palette, layout tree, more ticket sources                           |
-| [v11](v11.md) | Cross-platform release           | Signed packages for Windows, macOS and Linux; end-to-end demo                                      |
+| [v3](v3.md)   | Git isolation and groundwork     | CLI that gives each instance its branch and worktree; store safe for several writers; cost shown   |
+| [v4](v4.md)   | Desktop shell                    | Windows desktop app showing the overview, with notifications, in English and French                |
+| [v5](v5.md)   | Terminals and instances          | Agents run in embedded terminals; instances survive restarts; sleep and archive                    |
+| [v6](v6.md)   | Tickets and dispatch             | GitHub issues, multi-project tickets, ticket ⇄ branch ⇄ pull request, dispatch card                |
+| [v7](v7.md)   | Agents and tools                 | Agent registry, tool server and cards, project manager; sessions without ticket or project         |
+| [v8](v8.md)   | Ticket workflow                  | Configurable workflow templates, automatic or human steps, gates, limited scopes                   |
+| [v9](v9.md)   | Roles and hierarchy              | Orchestrator and master agents over several tickets                                                |
+| [v10](v10.md) | Services                         | Startup and one-click services with health checks                                                  |
+| [v11](v11.md) | Support mode                     | Guided diagnosis, side-by-side SSH, one-click commands, secret filter                              |
+| [v12](v12.md) | Insight and comfort              | Cost per ticket, journal, command palette, layout tree, more ticket sources                        |
+| [v13](v13.md) | Cross-platform release           | Signed packages for Windows, macOS and Linux; end-to-end demo                                      |
+
+v1 and v2 are done (tags `v0.1.0` and `v0.2.0`).
 
 The order is deliberate. Observation and status come first (v1, v2) because
-everything else depends on knowing reliably what a session is doing. The desktop
-app (v3) arrives on a core that is already tested. Terminals (v4) come before
-tickets (v5) so that dispatching has somewhere to run. Tools and roles (v6) come
-before the workflow (v7) because the workflow is driven by agents reporting
-through those tools.
+everything else depends on knowing reliably what a session is doing. Git
+isolation (v3) follows at once: working on several tickets of one project in
+parallel is the first promise of the vision, and it needs no interface. The
+desktop app (v4) arrives on a core that is already tested. Terminals (v5) come
+before tickets (v6) so that dispatching has somewhere to run. Tools and cards
+(v7) come before the workflow (v8) because the workflow is driven by agents
+reporting through those tools. The role hierarchy (v9) comes after the workflow,
+which does not need it. Every version from v3 on states how it behaves for a
+project inside WSL.
 
 ## How a version is developed
 
@@ -155,8 +165,9 @@ Every version follows the same rhythm. The commit history should show it.
    Going back to an earlier phase is expected, not a failure.
 5. **Validation report.** `docs/validation/vN.md` records what was checked, on
    which platform, what was seen on screen, and what could **not** be verified.
-6. **Close.** The version is tagged (`vN.0.0`) only when CI is green on all three
-   platforms and the validation report is written.
+6. **Close.** The version is tagged only when CI is green on all three platforms
+   and the validation report is written. Version N of the plan is tagged
+   `v0.N.0`; `v1.0.0` is the first public release, at the end of the plan.
 
 ## Definition of done (every version)
 
@@ -164,7 +175,7 @@ Every version follows the same rhythm. The commit history should show it.
 - CI is green on Windows, macOS and Linux.
 - Every new decision rule has tests; every fixed defect has the test that would
   have caught it.
-- No user-visible string bypasses `t()` (from v3 on).
+- No user-visible string bypasses `t()` (from v4 on).
 - Fixtures are fabricated and contain no real names, paths or contents.
 - `docs/validation/vN.md` exists and states what was not verified.
 - `docs/AI-LOG.md` has an entry for every AI mistake caught during the version.
