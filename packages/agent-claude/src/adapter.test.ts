@@ -136,6 +136,17 @@ describe('ClaudeAdapter', () => {
     ]);
   });
 
+  it('reports a conversation held by two live processes once, alive if either is', async () => {
+    // Seen on a real machine: a conversation resumed in a second terminal while the
+    // first one is still open gives two session files with the same session id.
+    liveSession(10, ID_LIVE);
+    liveSession(11, ID_LIVE);
+    transcript(projectFolderName(CWD), ID_LIVE, 'finished');
+    const adapter = new ClaudeAdapter([{ environment: HOST, dir: home, processes: processes([11]) }]);
+    const facts = await adapter.snapshot();
+    expect(facts.map((f) => [f.sessionId, f.alive])).toEqual([[ID_LIVE, true]]);
+  });
+
   it('adds recently ended sessions only when asked', async () => {
     liveSession(10, ID_LIVE);
     transcript(projectFolderName(CWD), ID_LIVE, 'finished');
