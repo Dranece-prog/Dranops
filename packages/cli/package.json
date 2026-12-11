@@ -1,0 +1,30 @@
+{
+  "name": "@dranops/cli",
+  "version": "0.0.0",
+  "description": "Command-line interface for Dranops.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "dranops": "dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "dranops-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@dranops/core": "0.0.0"
+  }
+}
