@@ -18,7 +18,7 @@ import {
   type StatusResult,
 } from '@dranops/core';
 
-import { CommandError, loadOrFail, UsageError, type Context } from '../context.js';
+import { CommandError, loadOrFail, updateOrFail, UsageError, type Context } from '../context.js';
 import { json, table } from '../format.js';
 
 export const SESSIONS_USAGE = [
@@ -110,8 +110,12 @@ async function rowsNow(ctx: Context, all: boolean): Promise<SessionRow[]> {
     include: wanted,
     ...(all ? { endedSince: new Date(Date.parse(now) - DAY_MS).toISOString() } : {}),
   });
-  const instances = stored.map((i) => followMoves(i, facts, now));
-  if (instances.some((i, n) => i !== stored[n])) await ctx.store.save(instancesSpec, instances);
+  const moved = stored.some((i) => followMoves(i, facts, now) !== i);
+  const instances = moved
+    ? await updateOrFail(ctx.store, instancesSpec, (fresh) =>
+        fresh.map((i) => followMoves(i, facts, now)),
+      )
+    : stored;
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const seen = await loadOrFail(ctx.store, seenSpec);
   const hooks = new Map<string, HookState>();
@@ -195,8 +199,7 @@ export async function seenCommand(args: readonly string[], ctx: Context): Promis
       );
     ids = matches.map((f) => f.sessionId);
   }
-  const seen = await loadOrFail(ctx.store, seenSpec);
-  await ctx.store.save(seenSpec, markSeen(seen, ids, ctx.now()));
+  await updateOrFail(ctx.store, seenSpec, (seen) => markSeen(seen, ids, ctx.now()));
   ctx.io.out(`Marked ${String(ids.length)} session(s) as seen.`);
 }
 

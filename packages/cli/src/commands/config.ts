@@ -8,7 +8,7 @@ import {
   type Settings,
 } from '@dranops/core';
 
-import { CommandError, loadOrFail, UsageError, type Context } from '../context.js';
+import { CommandError, loadOrFail, updateOrFail, UsageError, type Context } from '../context.js';
 
 export const CONFIG_USAGE = [`dranops config [language <${LANGUAGES.join('|')}>]`];
 
@@ -34,6 +34,8 @@ export async function configCommand(args: readonly string[], ctx: Context): Prom
   if (language === undefined) {
     throw new CommandError(`Unknown language "${value}": use ${LANGUAGES.join(' or ')}.`);
   }
-  await ctx.store.save(settingsSpec, [{ ...settings, language }]);
+  await updateOrFail(ctx.store, settingsSpec, ([stored]) => [
+    { ...(stored ?? DEFAULT_SETTINGS), language },
+  ]);
   ctx.io.out(`language  ${language}`);
 }

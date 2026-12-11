@@ -26,6 +26,7 @@ import {
   CommandError,
   loadOrFail,
   unwrap,
+  updateOrFail,
   UsageError,
   type Context,
   type LaunchPlace,
@@ -48,20 +49,38 @@ function label(instance: Instance): string {
   return `${short(instance.id)}${ticket}`;
 }
 
-async function replace(ctx: Context, instance: Instance): Promise<void> {
-  const all = await loadOrFail(ctx.store, instancesSpec);
-  await ctx.store.save(
-    instancesSpec,
-    all.map((i) => (i.id === instance.id ? instance : i)),
+/**
+ * Changes one instance as it is stored now (another command may have touched it
+ * since it was read) and returns the result.
+ */
+async function change(
+  ctx: Context,
+  id: string,
+  apply: (current: Instance) => Instance,
+): Promise<Instance> {
+  let changed: Instance | undefined;
+  await updateOrFail(ctx.store, instancesSpec, (all) =>
+    all.map((i) => {
+      if (i.id !== id) return i;
+      changed = apply(i);
+      return changed;
+    }),
   );
+  if (!changed) throw new CommandError(`Instance ${short(id)} is gone.`);
+  return changed;
 }
 
 async function remove(ctx: Context, id: string): Promise<void> {
-  const all = await loadOrFail(ctx.store, instancesSpec);
-  await ctx.store.save(
-    instancesSpec,
-    all.filter((i) => i.id !== id),
-  );
+  await updateOrFail(ctx.store, instancesSpec, (all) => all.filter((i) => i.id !== id));
+}
+
+/** The instance after every move of its conversation these facts show. */
+function followed(instance: Instance, facts: readonly SessionFacts[], now: string): Instance {
+  for (let current = instance; ;) {
+    const next = followMoves(current, facts, now);
+    if (next === current) return current;
+    current = next;
+  }
 }
 
 /** Facts of an instance's sessions, following the conversation if it moved. */
@@ -200,8 +219,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     lastSeenAt: now,
   };
   // Saved before launching, so it is listed from the first second.
-  const instances = await loadOrFail(ctx.store, instancesSpec);
-  await ctx.store.save(instancesSpec, [...instances, instance]);
+  await updateOrFail(ctx.store, instancesSpec, (all) => [...all, instance]);
   ctx.io.out(`Instance ${label(instance)} starting in ${instance.cwd}`);
   if (plan.environment.kind === 'wsl' && place.environment.kind === 'host') {
     ctx.io.out(UNC_GIT_NOTE);
@@ -232,13 +250,13 @@ async function chosen(args: readonly string[], ctx: Context, name: string): Prom
 
 export async function resumeCommand(args: readonly string[], ctx: Context): Promise<void> {
   const { instance, facts } = await sync(ctx, await chosen(args, ctx, 'resume'));
-  const resumed = unwrap(
-    transition(instance, 'resume', { running: isRunning(instance, facts), now: ctx.now() }),
-  );
-  if (!(await folderExists(ctx, resumed.environment, resumed.cwd))) {
-    throw new CommandError(`The folder is gone: ${resumed.cwd}`);
+  if (!(await folderExists(ctx, instance.environment, instance.cwd))) {
+    throw new CommandError(`The folder is gone: ${instance.cwd}`);
   }
-  await replace(ctx, resumed);
+  const running = isRunning(instance, facts);
+  const resumed = await change(ctx, instance.id, (current) =>
+    unwrap(transition(followed(current, facts, ctx.now()), 'resume', { running, now: ctx.now() })),
+  );
   const sessionId = currentSessionId(resumed) ?? '';
   // A session closed before its first message left nothing to resume.
   const mode = facts.some((f) => f.sessionId === sessionId) ? 'resume' : 'start';
@@ -252,10 +270,10 @@ export async function putAsideCommand(
   ctx: Context,
 ): Promise<void> {
   const { instance, facts } = await sync(ctx, await chosen(args, ctx, action));
-  const moved = unwrap(
-    transition(instance, action, { running: isRunning(instance, facts), now: ctx.now() }),
+  const running = isRunning(instance, facts);
+  const moved = await change(ctx, instance.id, (current) =>
+    unwrap(transition(followed(current, facts, ctx.now()), action, { running, now: ctx.now() })),
   );
-  await replace(ctx, moved);
   ctx.io.out(`Instance ${label(moved)} is now ${moved.state}.`);
 }
 

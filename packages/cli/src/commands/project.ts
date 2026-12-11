@@ -18,7 +18,14 @@ import {
   type Project,
 } from '@dranops/core';
 
-import { CommandError, loadOrFail, unwrap, UsageError, type Context } from '../context.js';
+import {
+  CommandError,
+  loadOrFail,
+  unwrap,
+  updateOrFail,
+  UsageError,
+  type Context,
+} from '../context.js';
 import { json, table } from '../format.js';
 import { UNC_GIT_NOTE } from './instances.js';
 
@@ -120,21 +127,25 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
       const baseBranch = await git.baseBranch(root);
       const base =
         target.environment.kind === 'wsl' ? path.posix.basename(root) : path.basename(root);
-      const project = unwrap(
-        addProject(
-          projects,
-          {
-            name: values.name ?? (base || root),
-            path: root,
-            environment: target.environment,
-            ...(values.key !== undefined ? { key: values.key } : {}),
-            ...(baseBranch !== undefined ? { baseBranch } : {}),
-          },
-          { id: ctx.newId(), now: ctx.now(), rules: ctx.rules },
-        ),
-      );
-      const added = agentSide !== undefined ? { ...project, agentSide } : project;
-      await ctx.store.save(projectsSpec, [...projects, added]);
+      let project: Project | undefined;
+      await updateOrFail(ctx.store, projectsSpec, (fresh) => {
+        const created = unwrap(
+          addProject(
+            fresh,
+            {
+              name: values.name ?? (base || root),
+              path: root,
+              environment: target.environment,
+              ...(values.key !== undefined ? { key: values.key } : {}),
+              ...(baseBranch !== undefined ? { baseBranch } : {}),
+            },
+            { id: ctx.newId(), now: ctx.now(), rules: ctx.rules },
+          ),
+        );
+        project = agentSide !== undefined ? { ...created, agentSide } : created;
+        return [...fresh, project];
+      });
+      if (!project) return;
       if (root !== target.path) ctx.io.out(`Using the repository root: ${root}`);
       const where =
         target.environment.kind === 'wsl' ? ` in ${formatEnvironment(target.environment)}` : '';
@@ -175,12 +186,14 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
         );
       }
       const side = chosenSide(sideOption, true);
-      const changed: Project = { ...project };
-      if (side === undefined) delete (changed as { agentSide?: AgentSide }).agentSide;
-      else (changed as { agentSide?: AgentSide }).agentSide = side;
-      await ctx.store.save(
-        projectsSpec,
-        projects.map((p) => (p.id === project.id ? changed : p)),
+      await updateOrFail(ctx.store, projectsSpec, (fresh) =>
+        fresh.map((p) => {
+          if (p.id !== project.id) return p;
+          const changed: { -readonly [K in keyof Project]: Project[K] } = { ...p };
+          if (side === undefined) delete changed.agentSide;
+          else changed.agentSide = side;
+          return changed;
+        }),
       );
       ctx.io.out(`${project.key}: agent side ${side ?? 'auto'}.`);
       if (side === 'windows') ctx.io.out(UNC_GIT_NOTE);
@@ -190,9 +203,13 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
       const [ref] = positionals;
       if (ref === undefined) throw new UsageError('project remove needs a key or name');
       const tickets = await loadOrFail(ctx.store, ticketsSpec);
-      const { removed, remaining } = unwrap(removeProject(projects, tickets, ref, values.force));
-      await ctx.store.save(projectsSpec, remaining);
-      ctx.io.out(`Removed project ${removed.key} (${removed.name}).`);
+      let gone: Project | undefined;
+      await updateOrFail(ctx.store, projectsSpec, (fresh) => {
+        const { removed, remaining } = unwrap(removeProject(fresh, tickets, ref, values.force));
+        gone = removed;
+        return remaining;
+      });
+      if (gone) ctx.io.out(`Removed project ${gone.key} (${gone.name}).`);
       return;
     }
     default:

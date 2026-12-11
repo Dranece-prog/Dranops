@@ -23,9 +23,15 @@ export class MemoryStore implements Store {
     return Promise.resolve(text === undefined ? ok([]) : decodeCollection(spec, text));
   }
 
-  save<T>(spec: CollectionSpec<T>, items: readonly T[]): Promise<void> {
-    this.files.set(spec.name, encodeCollection(spec, items));
-    return Promise.resolve();
+  async update<T>(
+    spec: CollectionSpec<T>,
+    change: (items: T[]) => readonly T[] | Promise<readonly T[]>,
+  ): Promise<Result<readonly T[]>> {
+    const loaded = await this.load(spec);
+    if (!loaded.ok) return loaded;
+    const next = await change(loaded.value);
+    if (next !== loaded.value) this.files.set(spec.name, encodeCollection(spec, next));
+    return ok(next);
   }
 }
 

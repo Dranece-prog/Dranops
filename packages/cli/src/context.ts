@@ -15,7 +15,15 @@ export interface Io {
 
 export interface Store {
   load<T>(spec: CollectionSpec<T>): Promise<Result<T[]>>;
-  save<T>(spec: CollectionSpec<T>, items: readonly T[]): Promise<void>;
+  /**
+   * Changes a collection as one step no other process can interleave with:
+   * `change` gets the current items and returns the new ones (the same array to
+   * write nothing); if it throws, nothing is written.
+   */
+  update<T>(
+    spec: CollectionSpec<T>,
+    change: (items: T[]) => readonly T[] | Promise<readonly T[]>,
+  ): Promise<Result<readonly T[]>>;
 }
 
 export interface Git {
@@ -77,6 +85,16 @@ export class UsageError extends Error {}
 
 export async function loadOrFail<T>(store: Store, spec: CollectionSpec<T>): Promise<T[]> {
   const result = await store.load(spec);
+  if (!result.ok) throw new CommandError(result.error);
+  return result.value;
+}
+
+export async function updateOrFail<T>(
+  store: Store,
+  spec: CollectionSpec<T>,
+  change: (items: T[]) => readonly T[] | Promise<readonly T[]>,
+): Promise<readonly T[]> {
+  const result = await store.update(spec, change);
   if (!result.ok) throw new CommandError(result.error);
   return result.value;
 }
