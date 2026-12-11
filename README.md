@@ -46,6 +46,9 @@ dranops project add <folder>                  # a Windows, macOS or Linux folder
 dranops project add --wsl <distro> <path>     # a folder inside WSL
 dranops ticket add --project <KEY> --title "Do something"
 dranops start --ticket <KEY-n>                # agent session on a ticket, in this terminal
+                                              #   (on branch feat/<KEY-n>_<short-name>;
+                                              #   --branch <name> or --no-branch to choose)
+dranops fetch <project>                       # refresh origin (the only call that uses the network)
 dranops resume <instance|ticket>              # bring its conversation back
 dranops sleep|archive|forget <instance>       # put it aside, or drop it from Dranops
 dranops sessions --watch                      # agent sessions and what needs you
