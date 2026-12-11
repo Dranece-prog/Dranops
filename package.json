@@ -17,8 +17,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "build": "npm run build --workspaces",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format": "node scripts/prettier-tracked.mjs --write",
+    "format:check": "node scripts/prettier-tracked.mjs --check",
     "check:forbidden": "node scripts/check-forbidden-terms.mjs"
   },
   "devDependencies": {

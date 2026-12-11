@@ -55,8 +55,8 @@ Run from the repository root:
 | `npm run lint`            | ESLint with typescript-eslint (type-aware)         |
 | `npm test`                | Vitest, once                                       |
 | `npm run build`           | Compile every package to `dist/`                   |
-| `npm run format`          | Format with Prettier                               |
-| `npm run format:check`    | Check formatting without writing                   |
+| `npm run format`          | Format tracked files with Prettier                 |
+| `npm run format:check`    | Check formatting of tracked files                  |
 | `npm run check:forbidden` | Scan files and commit messages for forbidden terms |
 
 ## Contributing

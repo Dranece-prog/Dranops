@@ -3,6 +3,3 @@ coverage
 node_modules
 package-lock.json
 
-# Local, untracked notes
-INIT.md
-SCRATCHPAD.md
