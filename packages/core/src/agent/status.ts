@@ -64,7 +64,10 @@ export function sessionStatus(
     permission !== undefined &&
     (facts.lastActivityAt === undefined ||
       Date.parse(facts.lastActivityAt) - Date.parse(permission.since) <= SAME_MOMENT_MS);
-  if (permission !== undefined && transcriptSilent) {
+  // The question tool goes through the permission circuit: that wait is a question.
+  const isQuestion =
+    permission?.tool !== undefined && permission.tool === facts.pendingQuestion?.tool;
+  if (permission !== undefined && transcriptSilent && !isQuestion) {
     return {
       status: 'needs-you:permission',
       since: permission.since,
