@@ -78,6 +78,10 @@ async function sync(
   }
 }
 
+/** Said when the Windows agent CLI works on a WSL project. */
+export const UNC_GIT_NOTE =
+  "Note: Windows git refuses a repository owned by a Linux user until it is listed in git's safe.directory; the WSL side has no such limit.";
+
 /** Oldest Node.js the hook scripts run on. */
 export const MIN_HOOK_NODE = 18;
 
@@ -194,6 +198,9 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   const instances = await loadOrFail(ctx.store, instancesSpec);
   await ctx.store.save(instancesSpec, [...instances, instance]);
   ctx.io.out(`Instance ${label(instance)} starting in ${instance.cwd}`);
+  if (plan.environment.kind === 'wsl' && place.environment.kind === 'host') {
+    ctx.io.out(UNC_GIT_NOTE);
+  }
   try {
     const request: LaunchRequest = {
       mode: 'start',

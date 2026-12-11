@@ -210,7 +210,8 @@ describe('start on a WSL project', () => {
 
   it('runs the Windows agent CLI in the UNC folder when the distribution has none', async () => {
     const ctx = await wslProject();
-    await ok(ctx, 'start', '--ticket', 'MYAPP-1');
+    const lines = await ok(ctx, 'start', '--ticket', 'MYAPP-1');
+    expect(lines[1]).toMatch(/^Note: Windows git refuses a repository owned by a Linux user/);
     expect(ctx.launches).toMatchObject([{ environment: HOST, cwd: ROOT }]);
     expect(ctx.launches[0]?.wsl).toBeUndefined();
   });
