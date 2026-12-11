@@ -1,0 +1,92 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  applyRecords,
+  EMPTY_TRANSCRIPT,
+  isMidTurn,
+  pendingQuestion,
+  type TranscriptState,
+} from './transcript-state.js';
+
+/** Records of a fabricated fixture; malformed lines are skipped like the real reader does. */
+function fixture(name: string): unknown[] {
+  const text = readFileSync(new URL(`../fixtures/${name}.jsonl`, import.meta.url), 'utf8');
+  return text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line) as unknown);
+}
+
+function read(...names: string[]): TranscriptState {
+  return names.reduce((state, name) => applyRecords(state, fixture(name)), EMPTY_TRANSCRIPT);
+}
+
+describe('transcript state', () => {
+  it('reads a finished turn: not mid-turn, answer time, title, cwd, branch', () => {
+    const state = read('finished');
+    expect(isMidTurn(state)).toBe(false);
+    expect(state.lastTurnEndAt).toBe('2026-01-01T10:00:09.500Z');
+    expect(state.title).toBe('Listing project files');
+    expect(state.cwd).toBe('C:\\work\\project-a');
+    expect(state.gitBranch).toBe('main');
+    expect(state.openTools).toEqual({});
+    expect(pendingQuestion(state)).toBeUndefined();
+  });
+
+  it('sees an unanswered question tool while the turn is open', () => {
+    const state = read('question');
+    expect(isMidTurn(state)).toBe(true);
+    expect(pendingQuestion(state)).toEqual({
+      tool: 'AskUserQuestion',
+      since: '2026-01-01T11:00:04.000Z',
+    });
+  });
+
+  it('clears the question once its result arrives', () => {
+    const state = read('question', 'question-answered');
+    expect(pendingQuestion(state)).toBeUndefined();
+    expect(Object.values(state.openTools)).toEqual([
+      { name: 'Write', at: '2026-01-01T11:01:03.000Z' },
+    ]);
+  });
+
+  it('records an API failure, cleared by the next prompt', () => {
+    const failed = read('api-error');
+    expect(failed.failure).toEqual({ reason: 'overloaded', at: '2026-01-01T12:00:02.000Z' });
+    const retried = applyRecords(failed, [
+      {
+        type: 'user',
+        timestamp: '2026-01-01T12:01:00.000Z',
+        message: { role: 'user', content: 'try again' },
+      },
+    ]);
+    expect(retried.failure).toBeUndefined();
+    expect(retried.lastPromptAt).toBe('2026-01-01T12:01:00.000Z');
+  });
+
+  it('follows a moved conversation, counts compactions, keeps the title the user set', () => {
+    const state = read('moved');
+    expect(state.continuedIn).toBe('00000000-0000-4000-8000-000000000002');
+    expect(state.compactions).toBe(1);
+    expect(state.title).toBe('Refactor of the parser');
+    expect(isMidTurn(state)).toBe(false);
+  });
+
+  it('ignores meta text, sub-agent records, unknown records and non-objects', () => {
+    const state = read('meta-and-noise');
+    expect(state.lastPromptAt).toBeUndefined();
+    expect(state.lastTurnEndAt).toBeUndefined();
+    expect(state.lastRecordAt).toBe('2026-01-01T14:00:03.000Z');
+  });
+
+  it('gives the same state whatever the batching', () => {
+    const records = [...fixture('question'), ...fixture('question-answered'), ...fixture('moved')];
+    const oneByOne = records.reduce<TranscriptState>(
+      (s, r) => applyRecords(s, [r]),
+      EMPTY_TRANSCRIPT,
+    );
+    expect(oneByOne).toEqual(applyRecords(EMPTY_TRANSCRIPT, records));
+  });
+});

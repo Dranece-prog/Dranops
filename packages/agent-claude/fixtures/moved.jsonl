@@ -1,0 +1,6 @@
+{"type":"user","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T13:00:00.000Z","uuid":"u1","message":{"role":"user","content":"Continue the refactor"}}
+{"type":"system","subtype":"compact_boundary","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T13:05:00.000Z","compactMetadata":{"trigger":"auto","preTokens":1000,"postTokens":100}}
+{"type":"assistant","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T13:06:00.000Z","uuid":"a1","message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"Done."}]}}
+{"type":"custom-title","customTitle":"Refactor of the parser","sessionId":"00000000-0000-4000-8000-000000000001"}
+{"type":"ai-title","aiTitle":"Generated title","sessionId":"00000000-0000-4000-8000-000000000001"}
+{"type":"continued-in","timestamp":"2026-01-01T13:10:00.000Z","sessionId":"00000000-0000-4000-8000-000000000001","continuedInSessionId":"00000000-0000-4000-8000-000000000002"}

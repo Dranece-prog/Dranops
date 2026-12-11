@@ -1,0 +1,5 @@
+{"type":"user","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T14:00:00.000Z","isMeta":true,"uuid":"m1","message":{"role":"user","content":"<injected context>"}}
+{"type":"user","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T14:00:01.000Z","isSidechain":true,"uuid":"s1","message":{"role":"user","content":"sub-agent prompt"}}
+{"type":"some-future-record","timestamp":"2026-01-01T14:00:02.000Z","payload":{"x":1}}
+"not an object"
+{"type":"assistant","timestamp":"2026-01-01T14:00:03.000Z","isSidechain":true,"message":{"stop_reason":"end_turn","content":[]}}

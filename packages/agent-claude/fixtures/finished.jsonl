@@ -1,0 +1,8 @@
+{"type":"permission-mode","permissionMode":"default","sessionId":"00000000-0000-4000-8000-000000000001"}
+{"type":"user","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T10:00:00.000Z","uuid":"u1","message":{"role":"user","content":"List the files of project-a"}}
+{"type":"ai-title","aiTitle":"Listing project files","sessionId":"00000000-0000-4000-8000-000000000001"}
+{"type":"assistant","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T10:00:05.000Z","uuid":"a1","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"user","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T10:00:06.000Z","uuid":"u2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"README.md"}]}}
+{"type":"assistant","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T10:00:09.000Z","uuid":"a2","message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"There is one file: README.md."}]}}
+{"type":"system","subtype":"turn_duration","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T10:00:09.500Z","durationMs":9500,"messageCount":4}
+{"type":"file-history-snapshot","messageId":"a2","snapshot":{},"isSnapshotUpdate":false}
