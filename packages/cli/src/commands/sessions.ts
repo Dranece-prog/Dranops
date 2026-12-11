@@ -1,6 +1,8 @@
 import { parseArgs } from 'node:util';
 
 import {
+  followMoves,
+  instancesSpec,
   markSeen,
   matchSessions,
   projectsSpec,
@@ -43,11 +45,23 @@ function truncate(text: string, max: number): string {
 
 export function renderRows(rows: readonly SessionRow[], now: string): string[] {
   if (rows.length === 0) return ['No agent sessions.'];
+  // Instance and ticket columns appear once Dranops has started something.
+  const withInstances = rows.some((r) => r.instance);
+  const mine = (r: SessionRow): string[] =>
+    withInstances ? [r.instance?.id.slice(0, 8) ?? '', r.instance?.ticket?.id ?? ''] : [];
   return table(
-    ['STATUS', 'PROJECT', 'AGE', 'SESSION', 'TITLE'],
+    [
+      'STATUS',
+      'PROJECT',
+      ...(withInstances ? ['INSTANCE', 'TICKET'] : []),
+      'AGE',
+      'SESSION',
+      'TITLE',
+    ],
     rows.map((r) => [
       statusText(r.status),
       r.project?.key ?? '',
+      ...mine(r),
       formatAge(r.status.since, now),
       r.facts.sessionId.slice(0, 8),
       truncate(r.facts.title ?? '', 60),
@@ -84,14 +98,22 @@ async function screen(ctx: Context, all: boolean): Promise<string[]> {
 
 async function rowsNow(ctx: Context, all: boolean): Promise<SessionRow[]> {
   const now = ctx.now();
-  const facts = await ctx.agent.snapshot(
-    all ? { endedSince: new Date(Date.parse(now) - DAY_MS).toISOString() } : {},
-  );
+  const stored = await loadOrFail(ctx.store, instancesSpec);
+  const wanted = stored.filter((i) => all || i.state !== 'archived').flatMap((i) => i.sessionIds);
+  const facts = await ctx.agent.snapshot({
+    include: wanted,
+    ...(all ? { endedSince: new Date(Date.parse(now) - DAY_MS).toISOString() } : {}),
+  });
+  const instances = stored.map((i) => followMoves(i, facts, now));
+  if (instances.some((i, n) => i !== stored[n])) await ctx.store.save(instancesSpec, instances);
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const seen = await loadOrFail(ctx.store, seenSpec);
-  return sessionRows(facts, projects, seen, now, ctx.rules).filter(
-    (r) => all || r.status.status !== 'ended',
-  );
+  return sessionRows(facts, projects, seen, now, ctx.rules, instances).filter((r) => {
+    if (all) return true;
+    // Instances stay listed once closed; other sessions leave the list.
+    if (r.status.status === 'archived') return false;
+    return r.status.status !== 'ended' || r.instance !== undefined;
+  });
 }
 
 export async function sessionsCommand(args: readonly string[], ctx: Context): Promise<void> {
@@ -114,6 +136,9 @@ export async function sessionsCommand(args: readonly string[], ctx: Context): Pr
           since: r.status.since,
           detail: r.status.detail,
           project: r.project?.key,
+          instance: r.instance?.id,
+          instanceState: r.instance?.state,
+          ticket: r.instance?.ticket?.id,
         })),
       ),
     );

@@ -6,8 +6,10 @@ import {
   type StatusResult,
 } from '../agent/status.js';
 import { sameEnvironment, type Environment } from '../domain/environment.js';
+import { currentSessionId, type Instance } from '../domain/instance.js';
 import type { Project } from '../domain/project.js';
 import { locate } from '../domain/wsl-path.js';
+import { isRunning } from './instances.js';
 import { comparablePath, type PathRules } from './projects.js';
 
 export interface SeenMark {
@@ -46,32 +48,63 @@ export interface SessionRow {
   readonly facts: SessionFacts;
   readonly status: StatusResult;
   readonly project?: Project;
+  /** Set when Dranops started this conversation. */
+  readonly instance?: Instance;
 }
 
-/** Facts → rows with status and project, ordered for display (needs you first, oldest first). */
+/**
+ * One row per instance (its latest known session, even when nothing is left of
+ * it) and one per other session, ordered with what needs the user first, oldest
+ * wait first. An instance put aside shows its state while it does not run.
+ */
 export function sessionRows(
   facts: readonly SessionFacts[],
   projects: readonly Project[],
   seen: readonly SeenMark[],
   now: string,
   rules: PathRules,
+  instances: readonly Instance[] = [],
 ): SessionRow[] {
   const seenAt = new Map(seen.map((s) => [s.sessionId, s.seenAt]));
   const rank = (s: SessionStatus) => STATUS_ORDER.indexOf(s);
-  return facts
-    .map((f) => {
-      const project = projectForCwd(projects, f.environment, f.cwd, rules);
-      return {
-        facts: f,
-        status: sessionStatus(f, seenAt.get(f.sessionId), now),
-        ...(project ? { project } : {}),
-      };
-    })
-    .sort(
-      (a, b) =>
-        rank(a.status.status) - rank(b.status.status) ||
-        (a.status.since ?? '').localeCompare(b.status.since ?? ''),
-    );
+
+  const row = (f: SessionFacts, instance?: Instance): SessionRow => {
+    const own = projects.find((p) => p.id === instance?.projectIds[0]);
+    const project = own ?? projectForCwd(projects, f.environment, f.cwd, rules);
+    const aside =
+      instance && instance.state !== 'active' && !isRunning(instance, facts)
+        ? { status: instance.state, since: instance.lastSeenAt }
+        : undefined;
+    return {
+      facts: f,
+      status: aside ?? sessionStatus(f, seenAt.get(f.sessionId), now),
+      ...(project ? { project } : {}),
+      ...(instance ? { instance } : {}),
+    };
+  };
+
+  const owned = new Set(instances.flatMap((i) => i.sessionIds));
+  const rows = facts.filter((f) => !owned.has(f.sessionId)).map((f) => row(f));
+  for (const instance of instances) {
+    const latest = [...instance.sessionIds]
+      .reverse()
+      .map((id) => facts.find((f) => f.sessionId === id))
+      .find((f) => f !== undefined);
+    const gone: SessionFacts = {
+      sessionId: currentSessionId(instance) ?? instance.id,
+      environment: instance.environment,
+      cwd: instance.cwd,
+      alive: false,
+      midTurn: false,
+      lastActivityAt: instance.lastSeenAt,
+    };
+    rows.push(row(latest ?? gone, instance));
+  }
+  return rows.sort(
+    (a, b) =>
+      rank(a.status.status) - rank(b.status.status) ||
+      (a.status.since ?? '').localeCompare(b.status.since ?? ''),
+  );
 }
 
 /** Mark sessions as seen now, replacing older marks. */

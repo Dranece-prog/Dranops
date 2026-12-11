@@ -1,10 +1,12 @@
 import {
   decodeCollection,
   encodeCollection,
+  fail,
   ok,
   formatEnvironment,
   type CollectionSpec,
   type Environment,
+  type LaunchRequest,
   type Result,
   type SessionFacts,
 } from '@dranops/core';
@@ -34,6 +36,12 @@ export interface TestContext extends Context {
   sessions: SessionFacts[];
   /** Number of sleeps so far (one per watch refresh). */
   readonly sleeps: () => number;
+  /** Launches asked of the agent CLI, in order. */
+  readonly launches: {
+    request: LaunchRequest;
+    cwd: string;
+    instanceId: string;
+  }[];
 }
 
 export interface TestSetup {
@@ -48,6 +56,8 @@ export interface TestSetup {
   readonly sessions?: SessionFacts[];
   /** Watch loops stop after this many refreshes. */
   readonly watchRefreshes?: number;
+  /** Makes every launch fail with this message. */
+  readonly launchError?: string;
 }
 
 /** A context made of fakes, with a fixed clock at 2026-01-01T00:00:00Z. */
@@ -58,6 +68,7 @@ export function testContext({
   sessions = [],
   watchRefreshes = 1,
   distros = [],
+  launchError,
 }: TestSetup = {}): TestContext {
   const lines: string[] = [];
   const errors: string[] = [];
@@ -71,7 +82,14 @@ export function testContext({
       baseBranch: (root) => Promise.resolve(branches[`${env} ${root}`]),
     };
   };
+  const launches: TestContext['launches'] = [];
   const ctx: TestContext = {
+    launches,
+    launch: (request, where) => {
+      if (launchError !== undefined) return Promise.resolve(fail(launchError));
+      launches.push({ request, cwd: where.cwd, instanceId: where.instanceId });
+      return Promise.resolve(ok(0));
+    },
     lines,
     errors,
     sessions,
@@ -89,7 +107,12 @@ export function testContext({
       // Like the real adapter: ended sessions only when asked for.
       snapshot: (options) =>
         Promise.resolve(
-          ctx.sessions.filter((f) => options?.endedSince !== undefined || f.alive !== false),
+          ctx.sessions.filter(
+            (f) =>
+              options?.endedSince !== undefined ||
+              f.alive !== false ||
+              options?.include?.includes(f.sessionId) === true,
+          ),
         ),
     },
     sleep: () => {

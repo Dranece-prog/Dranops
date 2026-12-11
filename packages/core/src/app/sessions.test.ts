@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { SessionFacts } from '../agent/session.js';
 import { HOST, wsl } from '../domain/environment.js';
+import type { Instance } from '../domain/instance.js';
 import type { Project } from '../domain/project.js';
 import { markSeen, matchSessions, projectForCwd, sessionRows } from './sessions.js';
 
@@ -79,6 +80,44 @@ describe('sessionRows', () => {
       ['idle-1', 'idle', 'MONO'],
       ['ended', 'ended', undefined],
     ]);
+  });
+});
+
+describe('sessionRows with instances', () => {
+  const instance = (state: Instance['state'], sessionIds: string[]): Instance => ({
+    id: 'inst-1',
+    projectIds: ['MONO'],
+    sessionIds,
+    environment: HOST,
+    cwd: 'C:\\work\\mono',
+    state,
+    createdAt: NOW,
+    lastSeenAt: '2026-01-01T08:00:00.000Z',
+  });
+  const rows = (all: SessionFacts[], i: Instance) => sessionRows(all, [outer], [], NOW, rules, [i]);
+
+  it('shows one row for an instance whose conversation moved', () => {
+    const result = rows(
+      [facts('old', { alive: false }), facts('new')],
+      instance('active', ['old', 'new']),
+    );
+    expect(result.map((r) => [r.facts.sessionId, r.instance?.id, r.project?.key])).toEqual([
+      ['new', 'inst-1', 'MONO'],
+    ]);
+  });
+
+  it('keeps an instance whose session left nothing behind', () => {
+    const [row] = rows([], instance('active', ['s1']));
+    expect(row?.status.status).toBe('ended');
+    expect(row?.facts.sessionId).toBe('s1');
+  });
+
+  it('shows an instance put aside as such, unless its session runs', () => {
+    expect(rows([], instance('sleeping', ['s1']))[0]?.status).toEqual({
+      status: 'sleeping',
+      since: '2026-01-01T08:00:00.000Z',
+    });
+    expect(rows([facts('s1')], instance('archived', ['s1']))[0]?.status.status).toBe('idle');
   });
 });
 

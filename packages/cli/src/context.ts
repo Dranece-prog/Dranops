@@ -1,4 +1,11 @@
-import type { AgentAdapter, CollectionSpec, Environment, PathRules, Result } from '@dranops/core';
+import type {
+  AgentAdapter,
+  CollectionSpec,
+  Environment,
+  LaunchRequest,
+  PathRules,
+  Result,
+} from '@dranops/core';
 
 export interface Io {
   readonly out: (line: string) => void;
@@ -30,6 +37,15 @@ export interface Context {
   /** Resolves a user-given path against `cwd`; undefined when it is not an existing folder. */
   readonly existingFolder: (p: string) => Promise<string | undefined>;
   readonly agent: AgentAdapter;
+  /** Runs the agent CLI in this terminal until the user leaves it. */
+  readonly launch: (
+    request: LaunchRequest,
+    where: {
+      readonly cwd: string;
+      readonly environment: Environment;
+      readonly instanceId: string;
+    },
+  ) => Promise<Result<number>>;
   readonly sleep: (ms: number) => Promise<void>;
   /** True once the user asked to stop a long-running command (Ctrl+C). */
   readonly stopRequested: () => boolean;

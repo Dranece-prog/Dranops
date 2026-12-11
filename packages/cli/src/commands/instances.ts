@@ -1,0 +1,171 @@
+import { parseArgs } from 'node:util';
+
+import {
+  canForget,
+  currentSessionId,
+  findInstance,
+  followMoves,
+  HOST,
+  instancesSpec,
+  isRunning,
+  planStart,
+  projectsSpec,
+  ticketsSpec,
+  transition,
+  type Instance,
+  type InstanceAction,
+  type LaunchRequest,
+  type SessionFacts,
+} from '@dranops/core';
+
+import { CommandError, loadOrFail, unwrap, UsageError, type Context } from '../context.js';
+
+export const INSTANCE_USAGE = [
+  'dranops start [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
+  'dranops resume <instance|ticket>',
+  'dranops sleep <instance|ticket>',
+  'dranops archive <instance|ticket>',
+  'dranops forget <instance|ticket>',
+];
+
+const short = (id: string): string => id.slice(0, 8);
+
+function label(instance: Instance): string {
+  const ticket = instance.ticket ? ` (${instance.ticket.id})` : '';
+  return `${short(instance.id)}${ticket}`;
+}
+
+async function replace(ctx: Context, instance: Instance): Promise<void> {
+  const all = await loadOrFail(ctx.store, instancesSpec);
+  await ctx.store.save(
+    instancesSpec,
+    all.map((i) => (i.id === instance.id ? instance : i)),
+  );
+}
+
+async function remove(ctx: Context, id: string): Promise<void> {
+  const all = await loadOrFail(ctx.store, instancesSpec);
+  await ctx.store.save(
+    instancesSpec,
+    all.filter((i) => i.id !== id),
+  );
+}
+
+/** Facts of an instance's sessions, following the conversation if it moved. */
+async function sync(
+  ctx: Context,
+  instance: Instance,
+): Promise<{ instance: Instance; facts: SessionFacts[] }> {
+  let current = instance;
+  for (;;) {
+    const facts = await ctx.agent.snapshot({ include: current.sessionIds });
+    const followed = followMoves(current, facts, ctx.now());
+    if (followed === current) return { instance: current, facts };
+    current = followed;
+  }
+}
+
+async function launch(ctx: Context, instance: Instance, request: LaunchRequest): Promise<void> {
+  const result = await ctx.launch(request, {
+    cwd: instance.cwd,
+    environment: instance.environment,
+    instanceId: instance.id,
+  });
+  if (!result.ok) throw new CommandError(result.error);
+  ctx.io.out(`Session closed. Resume it with: dranops resume ${short(instance.id)}`);
+}
+
+export async function startCommand(args: readonly string[], ctx: Context): Promise<void> {
+  const { values } = parseArgs({
+    args: [...args],
+    options: {
+      project: { type: 'string' },
+      ticket: { type: 'string' },
+      prompt: { type: 'string' },
+      agent: { type: 'string' },
+      model: { type: 'string' },
+    },
+  });
+  const projects = await loadOrFail(ctx.store, projectsSpec);
+  const tickets = await loadOrFail(ctx.store, ticketsSpec);
+  const plan = unwrap(planStart(values, projects, tickets, { environment: HOST, cwd: ctx.cwd }));
+  if (plan.environment.kind === 'wsl') {
+    throw new CommandError('Starting sessions for WSL projects is not available yet.');
+  }
+  if ((await ctx.existingFolder(plan.cwd)) === undefined) {
+    throw new CommandError(`The folder is gone: ${plan.cwd}`);
+  }
+  const now = ctx.now();
+  const instance: Instance = {
+    id: ctx.newId(),
+    projectIds: plan.projectIds,
+    ...(plan.ticket ? { ticket: plan.ticket } : {}),
+    sessionIds: [ctx.newId()],
+    environment: plan.environment,
+    cwd: plan.cwd,
+    state: 'active',
+    createdAt: now,
+    lastSeenAt: now,
+  };
+  // Saved before launching, so it is listed from the first second.
+  const instances = await loadOrFail(ctx.store, instancesSpec);
+  await ctx.store.save(instancesSpec, [...instances, instance]);
+  ctx.io.out(`Instance ${label(instance)} starting in ${instance.cwd}`);
+  try {
+    await launch(ctx, instance, {
+      mode: 'start',
+      sessionId: currentSessionId(instance) ?? '',
+      ...(plan.extraDirs.length > 0 ? { extraDirs: plan.extraDirs } : {}),
+      ...(values.model !== undefined ? { model: values.model } : {}),
+      ...(values.agent !== undefined ? { agent: values.agent } : {}),
+      ...(values.prompt !== undefined ? { prompt: values.prompt } : {}),
+    });
+  } catch (error) {
+    // Nothing started: leave no instance behind.
+    await remove(ctx, instance.id);
+    throw error;
+  }
+}
+
+async function chosen(args: readonly string[], ctx: Context, name: string): Promise<Instance> {
+  const { positionals } = parseArgs({ args: [...args], allowPositionals: true, options: {} });
+  const [ref] = positionals;
+  if (ref === undefined) throw new UsageError(`${name} needs an instance or a ticket id`);
+  return unwrap(findInstance(await loadOrFail(ctx.store, instancesSpec), ref));
+}
+
+export async function resumeCommand(args: readonly string[], ctx: Context): Promise<void> {
+  const { instance, facts } = await sync(ctx, await chosen(args, ctx, 'resume'));
+  const resumed = unwrap(
+    transition(instance, 'resume', { running: isRunning(instance, facts), now: ctx.now() }),
+  );
+  if ((await ctx.existingFolder(resumed.cwd)) === undefined) {
+    throw new CommandError(`The folder is gone: ${resumed.cwd}`);
+  }
+  await replace(ctx, resumed);
+  const sessionId = currentSessionId(resumed) ?? '';
+  // A session closed before its first message left nothing to resume.
+  const mode = facts.some((f) => f.sessionId === sessionId) ? 'resume' : 'start';
+  ctx.io.out(`Instance ${label(resumed)} resuming in ${resumed.cwd}`);
+  await launch(ctx, resumed, { mode, sessionId });
+}
+
+export async function putAsideCommand(
+  action: Exclude<InstanceAction, 'resume'>,
+  args: readonly string[],
+  ctx: Context,
+): Promise<void> {
+  const { instance, facts } = await sync(ctx, await chosen(args, ctx, action));
+  const moved = unwrap(
+    transition(instance, action, { running: isRunning(instance, facts), now: ctx.now() }),
+  );
+  await replace(ctx, moved);
+  ctx.io.out(`Instance ${label(moved)} is now ${moved.state}.`);
+}
+
+export async function forgetCommand(args: readonly string[], ctx: Context): Promise<void> {
+  const { instance, facts } = await sync(ctx, await chosen(args, ctx, 'forget'));
+  unwrap(canForget(instance, isRunning(instance, facts)));
+  await remove(ctx, instance.id);
+  ctx.io.out(`Forgot instance ${label(instance)}. The agent's own files are untouched.`);
+}
