@@ -13,6 +13,8 @@ interface TicketTexts {
   readonly noDescription: string;
   readonly cut: string;
   readonly otherFolders: string;
+  /** The agent must not look for the ticket in the project. */
+  readonly source: string;
   readonly instruction: string;
 }
 
@@ -24,6 +26,7 @@ const TICKET_TEXTS: Readonly<Record<Language, TicketTexts>> = {
     noDescription: '(no description)',
     cut: '[description cut by Dranops: too long]',
     otherFolders: 'The ticket also concerns these folders:',
+    source: '(The ticket lives in Dranops, not in the project: the above is all of it.)',
     instruction:
       'Analyse the ticket, then carry it out. Ask me whenever something is unclear or a choice is mine to make.',
   },
@@ -34,6 +37,8 @@ const TICKET_TEXTS: Readonly<Record<Language, TicketTexts>> = {
     noDescription: '(pas de description)',
     cut: '[description coupée par Dranops : trop longue]',
     otherFolders: 'Le ticket concerne aussi ces dossiers :',
+    source:
+      '(Le ticket vit dans Dranops, pas dans le projet : ce qui précède est son contenu complet.)',
     instruction:
       "Analyse le ticket, puis réalise-le. Demande-moi dès que quelque chose n'est pas clair ou qu'un choix me revient.",
   },
@@ -66,7 +71,7 @@ export function ticketPrompt(
   const folders = otherFolders.map((f) => `- ${f}`).join('\n');
   return [
     request === undefined ? texts.handle(heading) : texts.about(heading),
-    description,
+    `${description}\n${texts.source}`,
     ...(otherFolders.length > 0 ? [`${texts.otherFolders}\n${folders}`] : []),
     request ?? texts.instruction,
   ].join('\n\n');
