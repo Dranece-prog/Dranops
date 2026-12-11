@@ -38,9 +38,18 @@ function contentItems(record: Json): Json[] {
   return message.content.filter(isObject);
 }
 
-/** A user record typed by a person, as opposed to a tool result or injected meta text. */
+/** The later of two ISO times: records are not always written in time order. */
+function later(current: string | undefined, at: string): string {
+  return current !== undefined && current > at ? current : at;
+}
+
+/**
+ * A user record typed by a person, as opposed to a tool result, injected meta
+ * text, or the summary written after a compaction (dated earlier than it is).
+ */
 function isPrompt(record: Json): boolean {
   if (record.isMeta === true || record.isSidechain === true) return false;
+  if (record.isCompactSummary === true || record.isVisibleInTranscriptOnly === true) return false;
   const message = record.message;
   if (!isObject(message)) return false;
   if (typeof message.content === 'string') return true;
@@ -70,7 +79,7 @@ export function applyRecord(state: TranscriptState, record: unknown): Transcript
     ...state,
     ...(cwd ? { cwd } : {}),
     ...(gitBranch ? { gitBranch } : {}),
-    ...(at ? { lastRecordAt: at } : {}),
+    ...(at ? { lastRecordAt: later(state.lastRecordAt, at) } : {}),
   };
 
   switch (record.type) {
@@ -87,7 +96,9 @@ export function applyRecord(state: TranscriptState, record: unknown): Transcript
       return target ? { ...next, continuedIn: target } : next;
     }
     case 'system':
-      if (record.subtype === 'turn_duration' && at) return { ...next, lastTurnEndAt: at };
+      if (record.subtype === 'turn_duration' && at) {
+        return { ...next, lastTurnEndAt: later(next.lastTurnEndAt, at) };
+      }
       if (record.subtype === 'compact_boundary')
         return { ...next, compactions: next.compactions + 1 };
       return next;
@@ -99,7 +110,9 @@ export function applyRecord(state: TranscriptState, record: unknown): Transcript
       }
       next = { ...next, openTools: withoutTools(next.openTools, answered) };
       // A new prompt clears an earlier failure: the user has moved on.
-      if (isPrompt(record) && at) next = { ...withoutFailure(next), lastPromptAt: at };
+      if (isPrompt(record) && at) {
+        next = { ...withoutFailure(next), lastPromptAt: later(next.lastPromptAt, at) };
+      }
       return next;
     }
     case 'assistant': {
@@ -116,7 +129,7 @@ export function applyRecord(state: TranscriptState, record: unknown): Transcript
       next = { ...withoutFailure(next), openTools };
       const message = record.message;
       if (isObject(message) && message.stop_reason === 'end_turn' && at) {
-        next = { ...next, lastTurnEndAt: at };
+        next = { ...next, lastTurnEndAt: later(next.lastTurnEndAt, at) };
       }
       return next;
     }
