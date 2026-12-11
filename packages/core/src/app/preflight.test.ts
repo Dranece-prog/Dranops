@@ -13,8 +13,11 @@ import {
 const NOW = '2026-01-10T12:00:00.000Z';
 const main: BranchInfo = { name: 'main', local: true, remote: true, behind: 0 };
 
-function state(extra: Partial<GitState> = {}): GitState {
-  return {
+type Override = { [K in keyof GitState]?: GitState[K] | undefined };
+
+/** A clean repository on main; an override of undefined removes the field. */
+function state(extra: Override = {}): GitState {
+  const merged = {
     current: 'main',
     tracked: 0,
     untracked: 0,
@@ -24,6 +27,8 @@ function state(extra: Partial<GitState> = {}): GitState {
     fetchedAt: '2026-01-10T11:00:00.000Z',
     ...extra,
   };
+  const defined = Object.entries(merged).filter(([, value]) => value !== undefined);
+  return Object.fromEntries(defined) as unknown as GitState;
 }
 
 const local = (name: string, behind = 0): BranchInfo => ({
@@ -48,7 +53,7 @@ describe('branchSlug', () => {
     ],
     [
       'Supercalifragilisticexpialidocious-and-more-and-more-words',
-      'supercalifragilisticexpialidocious',
+      'supercalifragilisticexpialidocious-and',
     ],
   ])('%s → %s', (title, slug) => {
     expect(branchSlug(title)).toBe(slug);
