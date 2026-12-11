@@ -43,7 +43,13 @@ const latest = (...times: (string | undefined)[]): string | undefined =>
 export class ClaudeAdapter implements AgentAdapter {
   private readonly tracked = new Map<string, Tracked>();
 
-  constructor(private readonly homes: readonly AgentHome[]) {}
+  /**
+   * `homes` may be a function: the folders to scan change as WSL distributions
+   * start and stop, so it is asked again at each snapshot.
+   */
+  constructor(
+    private readonly homes: readonly AgentHome[] | (() => Promise<readonly AgentHome[]>),
+  ) {}
 
   /** Bring one transcript up to date, reading only what was appended. */
   private async track(file: string): Promise<Tracked> {
@@ -92,7 +98,8 @@ export class ClaudeAdapter implements AgentAdapter {
 
   async snapshot(options: { readonly endedSince?: string } = {}): Promise<SessionFacts[]> {
     const result: SessionFacts[] = [];
-    for (const home of this.homes) {
+    const homes = typeof this.homes === 'function' ? await this.homes() : this.homes;
+    for (const home of homes) {
       const seen = new Set<string>();
       // A conversation resumed in a second terminal while the first is still open
       // has two session files: report it once, alive if any of its processes is.
