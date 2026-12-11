@@ -59,6 +59,10 @@ export interface TestSetup {
   readonly sessions?: SessionFacts[];
   /** Watch loops stop after this many refreshes. */
   readonly watchRefreshes?: number;
+  /** Milliseconds the clock moves at each sleep (0: a fixed clock). */
+  readonly clockStep?: number;
+  /** Called after each sleep with the number of sleeps so far, to change the world. */
+  readonly onSleep?: (sleeps: number, ctx: TestContext) => void;
   /** Hook events per session id. */
   readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
@@ -75,6 +79,8 @@ export function testContext({
   distros = [],
   launchError,
   events = {},
+  clockStep = 0,
+  onSleep,
 }: TestSetup = {}): TestContext {
   const lines: string[] = [];
   const errors: string[] = [];
@@ -105,7 +111,7 @@ export function testContext({
     store: new MemoryStore(),
     git,
     runningDistros: () => Promise.resolve(distros),
-    now: () => '2026-01-01T00:00:00.000Z',
+    now: () => new Date(Date.parse('2026-01-01T00:00:00.000Z') + sleeps * clockStep).toISOString(),
     newId: () => `id-${String(++ids)}`,
     cwd: '/work',
     rules: { caseInsensitive: false },
@@ -132,6 +138,7 @@ export function testContext({
     cleanups: () => cleanups,
     sleep: () => {
       sleeps++;
+      onSleep?.(sleeps, ctx);
       return Promise.resolve();
     },
     stopRequested: () => sleeps >= watchRefreshes,

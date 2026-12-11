@@ -9,7 +9,7 @@ import {
   startCommand,
 } from './commands/instances.js';
 import { projectCommand, PROJECT_USAGE } from './commands/project.js';
-import { seenCommand, sessionsCommand, SESSIONS_USAGE } from './commands/sessions.js';
+import { seenCommand, sessionsCommand, SESSIONS_USAGE, watchCommand } from './commands/sessions.js';
 import { ticketCommand, TICKET_USAGE } from './commands/ticket.js';
 import { CommandError, UsageError, type Context } from './context.js';
 
@@ -55,6 +55,9 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
         return 0;
       case 'sessions':
         await sessionsCommand(rest, ctx);
+        return 0;
+      case 'watch':
+        await watchCommand(rest, ctx);
         return 0;
       case 'seen':
         await seenCommand(rest, ctx);

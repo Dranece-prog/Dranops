@@ -35,3 +35,4 @@ export * from './app/instances.js';
 export * from './agent/events.js';
 export * from './domain/settings.js';
 export * from './app/prompts.js';
+export * from './app/alerts.js';

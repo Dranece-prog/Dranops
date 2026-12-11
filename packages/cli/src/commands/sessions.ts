@@ -1,7 +1,10 @@
 import { parseArgs } from 'node:util';
 
 import {
+  ALERT_DELAY_MS,
   followMoves,
+  nextAlerts,
+  type AlertMemory,
   hookState,
   type HookState,
   instancesSpec,
@@ -21,6 +24,7 @@ import { json, table } from '../format.js';
 export const SESSIONS_USAGE = [
   'dranops sessions [--all] [--json] [--watch]',
   'dranops seen <session-id-prefix>|--all',
+  'dranops watch [--bell]',
 ];
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -194,4 +198,45 @@ export async function seenCommand(args: readonly string[], ctx: Context): Promis
   const seen = await loadOrFail(ctx.store, seenSpec);
   await ctx.store.save(seenSpec, markSeen(seen, ids, ctx.now()));
   ctx.io.out(`Marked ${String(ids.length)} session(s) as seen.`);
+}
+
+/** Local wall-clock time, HH:MM:SS. */
+function clock(iso: string): string {
+  return new Date(iso).toTimeString().slice(0, 8);
+}
+
+/** Who an alert is about: the ticket, else the project, else the session. */
+function subject(row: SessionRow): string {
+  const who = [row.instance?.ticket?.id ?? row.project?.key, row.facts.sessionId.slice(0, 8)];
+  const title = row.facts.title ? ` ${truncate(row.facts.title, 60)}` : '';
+  return `${who.filter((w) => w !== undefined).join(' ')}${title}`;
+}
+
+/** Prints a line each time a session needs the user or has an unread answer. */
+export async function watchCommand(args: readonly string[], ctx: Context): Promise<void> {
+  const { values } = parseArgs({
+    args: [...args],
+    options: { bell: { type: 'boolean', default: false } },
+  });
+  await ctx.hooks.cleanup();
+  ctx.io.out(
+    `Watching sessions: a line when one needs you or has an unread answer for ${String(ALERT_DELAY_MS / 1000)} s. Ctrl+C to stop.`,
+  );
+  let memory: AlertMemory | undefined;
+  while (!ctx.stopRequested()) {
+    const now = ctx.now();
+    const rows = await rowsNow(ctx, false);
+    const watched = rows.map((r) => ({
+      key: r.instance?.id ?? r.facts.sessionId,
+      status: r.status,
+      item: r,
+    }));
+    const result = nextAlerts(memory, watched, now);
+    memory = result.memory;
+    for (const alert of result.alerts) {
+      const line = `${clock(now)}  ${statusText(alert.status)}  ${subject(alert.item)}`;
+      ctx.io.out(values.bell ? `${line}\x07` : line);
+    }
+    await ctx.sleep(1000);
+  }
 }
