@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+
+import { HOST } from '../domain/environment.js';
+import type { SessionFacts } from './session.js';
+import { sessionStatus } from './status.js';
+
+const NOW = '2026-01-01T12:00:00.000Z';
+const ago = (seconds: number): string => new Date(Date.parse(NOW) - seconds * 1000).toISOString();
+
+function facts(extra: Partial<SessionFacts>): SessionFacts {
+  return { sessionId: 's', environment: HOST, alive: true, midTurn: false, ...extra };
+}
+
+describe('sessionStatus (transcript only)', () => {
+  it.each<[string, Partial<SessionFacts>, string | undefined, object]>([
+    [
+      '1. process gone → ended',
+      { alive: false, midTurn: true, lastActivityAt: ago(5) },
+      undefined,
+      { status: 'ended', since: ago(5) },
+    ],
+    [
+      '2. API failure → blocked',
+      { failure: { reason: 'overloaded', at: ago(30) } },
+      undefined,
+      { status: 'blocked', since: ago(30), detail: 'overloaded' },
+    ],
+    [
+      '3. open question tool → needs-you:question',
+      { midTurn: true, pendingQuestion: { tool: 'AskUserQuestion', since: ago(40) } },
+      undefined,
+      { status: 'needs-you:question', since: ago(40), detail: 'AskUserQuestion' },
+    ],
+    [
+      '4. mid-turn with a recent write → working',
+      { midTurn: true, lastActivityAt: ago(60) },
+      undefined,
+      { status: 'working' },
+    ],
+    [
+      '5. mid-turn, silent more than 15 min → needs-you:interrupted',
+      { midTurn: true, lastActivityAt: ago(16 * 60) },
+      undefined,
+      { status: 'needs-you:interrupted', since: ago(16 * 60) },
+    ],
+    [
+      '6. answer newer than the last look → unread',
+      { lastAnswerAt: ago(120) },
+      ago(600),
+      { status: 'unread', since: ago(120) },
+    ],
+    [
+      '7. otherwise → idle',
+      { lastAnswerAt: ago(600) },
+      ago(120),
+      { status: 'idle', since: ago(600) },
+    ],
+  ])('%s', (_name, input, seenAt, expected) => {
+    expect(sessionStatus(facts(input), seenAt, NOW)).toEqual(expected);
+  });
+
+  it('lets "working" expire after 90 s without a write', () => {
+    const quiet = facts({ midTurn: true, lastActivityAt: ago(91), lastAnswerAt: ago(3000) });
+    expect(sessionStatus(quiet, ago(1000), NOW).status).toBe('idle');
+  });
+
+  it('keeps a silent session working while a tool call runs, up to 15 min', () => {
+    const building = facts({
+      midTurn: true,
+      lastActivityAt: ago(300),
+      runningTool: { tool: 'Bash', since: ago(300) },
+    });
+    expect(sessionStatus(building, undefined, NOW)).toEqual({ status: 'working', detail: 'Bash' });
+    const stuck = {
+      ...building,
+      lastActivityAt: ago(1000),
+      runningTool: { tool: 'Bash', since: ago(1000) },
+    };
+    expect(sessionStatus(stuck, undefined, NOW).status).toBe('needs-you:interrupted');
+  });
+
+  it('treats a finished turn as unread when never seen, not as waiting', () => {
+    expect(sessionStatus(facts({ lastAnswerAt: ago(10) }), undefined, NOW).status).toBe('unread');
+  });
+
+  it('says needs-you at once when the user stopped the turn', () => {
+    const stopped = facts({ interruptedAt: ago(5), lastActivityAt: ago(5) });
+    expect(sessionStatus(stopped, undefined, NOW)).toEqual({
+      status: 'needs-you:interrupted',
+      since: ago(5),
+    });
+  });
+
+  it('checks the process before anything else', () => {
+    const gone = facts({ alive: false, failure: { reason: 'x', at: ago(1) } });
+    expect(sessionStatus(gone, undefined, NOW).status).toBe('ended');
+  });
+
+  it('does not end a session whose process cannot be checked', () => {
+    expect(sessionStatus(facts({ alive: 'unknown' }), undefined, NOW).status).toBe('idle');
+  });
+});

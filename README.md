@@ -1,6 +1,8 @@
 # Dranops
 
-> **Status: early.** This repository is a skeleton. There are no features yet.
+> **Status: early.** Version 1 is a command line: projects, local tickets and a
+> read-only view of agent sessions. There is no user interface yet. The plan is in
+> [docs/plan](docs/plan/README.md).
 
 ## Problem
 
@@ -34,14 +36,32 @@ npm run build
 node packages/cli/dist/bin.js --help
 ```
 
+## Usage
+
+`dranops` below stands for `node packages/cli/dist/bin.js`.
+
+```sh
+dranops project add <folder>                  # a Windows, macOS or Linux folder
+dranops project add --wsl <distro> <path>     # a folder inside WSL
+dranops ticket add --project <KEY> --title "Do something"
+dranops sessions --watch                      # agent sessions and what needs you
+dranops seen <session-id-prefix>              # mark an answer as read
+```
+
+`dranops --help` lists every command. Sessions are read from the agent CLI's
+local files; Dranops never writes to them. Data is stored in `~/.dranops`, or in
+`DRANOPS_DATA_DIR`.
+
 ## Layout
 
-| Path            | Contents                                   |
-| --------------- | ------------------------------------------ |
-| `packages/core` | Pure TypeScript logic, no I/O framework    |
-| `packages/cli`  | Command-line entry point (`dranops`)       |
-| `scripts`       | Repository tooling (forbidden-terms check) |
-| `docs/adr`      | Architecture decision records              |
+| Path                    | Contents                                   |
+| ----------------------- | ------------------------------------------ |
+| `packages/core`         | Pure TypeScript logic, no I/O framework    |
+| `packages/node`         | Files, processes, git and WSL access       |
+| `packages/agent-claude` | Reads the agent CLI's local files          |
+| `packages/cli`          | Command-line entry point (`dranops`)       |
+| `scripts`               | Repository tooling (forbidden-terms check) |
+| `docs/adr`              | Architecture decision records              |
 
 A desktop app may later live under `apps/desktop`.
 

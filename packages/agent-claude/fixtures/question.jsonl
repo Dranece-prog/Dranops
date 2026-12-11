@@ -1,0 +1,2 @@
+{"type":"user","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T11:00:00.000Z","uuid":"u1","message":{"role":"user","content":[{"type":"text","text":"Pick a name for the module"}]}}
+{"type":"assistant","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T11:00:04.000Z","uuid":"a1","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"toolu_q","name":"AskUserQuestion","input":{"questions":[]}}]}}

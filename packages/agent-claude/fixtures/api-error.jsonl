@@ -1,0 +1,2 @@
+{"type":"user","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T12:00:00.000Z","uuid":"u1","message":{"role":"user","content":"Run the tests"}}
+{"type":"assistant","sessionId":"00000000-0000-4000-8000-000000000001","cwd":"C:\\work\\project-a","gitBranch":"main","timestamp":"2026-01-01T12:00:02.000Z","uuid":"a1","isApiErrorMessage":true,"error":"overloaded","message":{"role":"assistant","content":[{"type":"text","text":"API Error"}]}}

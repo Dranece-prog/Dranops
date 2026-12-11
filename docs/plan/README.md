@@ -103,7 +103,7 @@ These hold in every version. A change to one of them needs an ADR.
 | Job               | What an agent is asked to do on a ticket: the full chain, or a limited scope (analyse, test, review...).      |
 | Workflow          | The ordered steps of a job. Each step is automatic or human.                                                  |
 | Workflow template | A saved workflow (steps, modes, agents, models), global or per project, applied when configuring an instance. |
-| Environment       | Where a project lives and a command runs: Windows (native) or a WSL distribution.                             |
+| Environment       | Where a project lives and a command runs: the host system (`host`) or a WSL distribution (`wsl:<distro>`).    |
 | Gate              | A human step: the workflow stops and a card waits for the user's decision.                                    |
 | Instance          | One running unit of work: an agent session, its terminals and its git isolation. Survives restarts.           |
 | Session           | One conversation of the agent CLI, identified by its session id.                                              |

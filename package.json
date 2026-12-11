@@ -10,6 +10,8 @@
   },
   "workspaces": [
     "packages/core",
+    "packages/node",
+    "packages/agent-claude",
     "packages/cli"
   ],
   "scripts": {

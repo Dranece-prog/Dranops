@@ -1,0 +1,53 @@
+import type { AgentAdapter, CollectionSpec, Environment, PathRules, Result } from '@dranops/core';
+
+export interface Io {
+  readonly out: (line: string) => void;
+  readonly err: (line: string) => void;
+}
+
+export interface Store {
+  load<T>(spec: CollectionSpec<T>): Promise<Result<T[]>>;
+  save<T>(spec: CollectionSpec<T>, items: readonly T[]): Promise<void>;
+}
+
+export interface Git {
+  root(dir: string): Promise<string | undefined>;
+  baseBranch(root: string): Promise<string | undefined>;
+}
+
+/** Everything a command touches outside pure logic; replaced by fakes in tests. */
+export interface Context {
+  readonly io: Io;
+  readonly store: Store;
+  /** Git where the project lives: on the host, or inside its WSL distribution. */
+  readonly git: (environment: Environment) => Git;
+  /** Names of the running WSL distributions; empty where WSL does not exist. */
+  readonly runningDistros: () => Promise<readonly string[]>;
+  readonly now: () => string;
+  readonly newId: () => string;
+  readonly cwd: string;
+  readonly rules: PathRules;
+  /** Resolves a user-given path against `cwd`; undefined when it is not an existing folder. */
+  readonly existingFolder: (p: string) => Promise<string | undefined>;
+  readonly agent: AgentAdapter;
+  readonly sleep: (ms: number) => Promise<void>;
+  /** True once the user asked to stop a long-running command (Ctrl+C). */
+  readonly stopRequested: () => boolean;
+}
+
+/** Raised by commands for a refusal the user should read; becomes exit code 1. */
+export class CommandError extends Error {}
+
+/** Raised for wrong usage; becomes exit code 2 with the usage text. */
+export class UsageError extends Error {}
+
+export async function loadOrFail<T>(store: Store, spec: CollectionSpec<T>): Promise<T[]> {
+  const result = await store.load(spec);
+  if (!result.ok) throw new CommandError(result.error);
+  return result.value;
+}
+
+export function unwrap<T>(result: Result<T>): T {
+  if (!result.ok) throw new CommandError(result.error);
+  return result.value;
+}

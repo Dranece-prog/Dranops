@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+
+import type { SessionFacts } from '../agent/session.js';
+import { HOST, wsl } from '../domain/environment.js';
+import type { Project } from '../domain/project.js';
+import { markSeen, matchSessions, projectForCwd, sessionRows } from './sessions.js';
+
+const rules = { caseInsensitive: true };
+const NOW = '2026-01-01T12:00:00.000Z';
+
+function project(key: string, path: string, environment = HOST): Project {
+  return { id: key, key, name: key.toLowerCase(), environment, path, createdAt: NOW };
+}
+
+const outer = project('MONO', 'C:\\work\\mono');
+const inner = project('PKG', 'C:\\work\\mono\\packages\\pkg');
+const linux = project('LIN', '/home/user/app', wsl('Ubuntu'));
+
+describe('projectForCwd', () => {
+  it('picks the deepest project containing the folder', () => {
+    expect(projectForCwd([outer, inner], HOST, 'C:\\work\\mono\\packages\\pkg\\src', rules)).toBe(
+      inner,
+    );
+    expect(projectForCwd([outer, inner], HOST, 'C:\\work\\mono\\docs', rules)).toBe(outer);
+  });
+
+  it('ignores letter case on a case-insensitive host', () => {
+    expect(projectForCwd([outer], HOST, 'c:\\WORK\\Mono', rules)).toBe(outer);
+  });
+
+  it('does not match a sibling folder sharing a prefix', () => {
+    expect(projectForCwd([outer], HOST, 'C:\\work\\monolith', rules)).toBeUndefined();
+  });
+
+  it('matches a Windows session on a WSL project, whatever UNC form it recorded', () => {
+    for (const cwd of [
+      '\\\\wsl.localhost\\Ubuntu\\home\\user\\app\\src',
+      '\\\\wsl$\\ubuntu\\home\\user\\app',
+      '//wsl.localhost/Ubuntu/home/user/app/',
+    ]) {
+      expect(projectForCwd([linux], HOST, cwd, rules)).toBe(linux);
+    }
+    // Linux paths keep their letter case.
+    const otherCase = '\\\\wsl.localhost\\Ubuntu\\home\\user\\App';
+    expect(projectForCwd([linux], HOST, otherCase, rules)).toBeUndefined();
+  });
+
+  it('only matches projects of the same environment', () => {
+    expect(projectForCwd([linux], HOST, '/home/user/app', rules)).toBeUndefined();
+    expect(projectForCwd([linux], wsl('Ubuntu'), '/home/user/app/src', rules)).toBe(linux);
+  });
+});
+
+function facts(sessionId: string, extra: Partial<SessionFacts> = {}): SessionFacts {
+  return { sessionId, environment: HOST, alive: true, midTurn: false, ...extra };
+}
+
+describe('sessionRows', () => {
+  it('puts what needs the user first, the oldest wait first, and attaches projects', () => {
+    const rows = sessionRows(
+      [
+        facts('idle-1', { cwd: 'C:\\work\\mono', lastAnswerAt: '2026-01-01T09:00:00.000Z' }),
+        facts('q-new', {
+          pendingQuestion: { tool: 'AskUserQuestion', since: '2026-01-01T11:00:00.000Z' },
+        }),
+        facts('ended', { alive: false }),
+        facts('q-old', {
+          pendingQuestion: { tool: 'AskUserQuestion', since: '2026-01-01T10:00:00.000Z' },
+        }),
+      ],
+      [outer],
+      [{ sessionId: 'idle-1', seenAt: '2026-01-01T09:30:00.000Z' }],
+      NOW,
+      rules,
+    );
+    expect(rows.map((r) => [r.facts.sessionId, r.status.status, r.project?.key])).toEqual([
+      ['q-old', 'needs-you:question', undefined],
+      ['q-new', 'needs-you:question', undefined],
+      ['idle-1', 'idle', 'MONO'],
+      ['ended', 'ended', undefined],
+    ]);
+  });
+});
+
+describe('seen marks', () => {
+  it('replaces an older mark', () => {
+    const seen = markSeen([{ sessionId: 'a', seenAt: 'old' }], ['a', 'b'], 'new');
+    expect(seen).toEqual([
+      { sessionId: 'a', seenAt: 'new' },
+      { sessionId: 'b', seenAt: 'new' },
+    ]);
+  });
+
+  it('matches session ids by a prefix of at least 4 characters', () => {
+    const all = [facts('abcd1234'), facts('abce5678')];
+    expect(matchSessions(all, 'ABCD').map((f) => f.sessionId)).toEqual(['abcd1234']);
+    expect(matchSessions(all, 'abc')).toEqual([]);
+  });
+});

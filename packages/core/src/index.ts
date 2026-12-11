@@ -1,8 +1,6 @@
 /**
- * @dranops/core — pure logic, no I/O.
- *
- * Skeleton only: this module exposes project metadata and a single formatting
- * helper so that the CLI and tests have something real to exercise.
+ * @dranops/core — pure logic, no I/O. Inputs (file contents, listings, time) are
+ * passed in; decisions come out.
  */
 
 export const PROJECT_NAME = 'dranops';
@@ -17,3 +15,17 @@ export interface StatusInfo {
 export function formatStatus(info: StatusInfo): string {
   return `${info.name} ${info.version} (${info.stage})`;
 }
+
+export * from './result.js';
+export * from './domain/environment.js';
+export * from './domain/project.js';
+export * from './domain/ticket.js';
+export * from './store/collection.js';
+export * from './store/collections.js';
+export * from './app/projects.js';
+export * from './app/tickets.js';
+export * from './agent/session.js';
+export * from './agent/adapter.js';
+export * from './agent/status.js';
+export * from './app/sessions.js';
+export * from './domain/wsl-path.js';
