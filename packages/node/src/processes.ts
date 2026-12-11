@@ -99,6 +99,8 @@ export function windowsStartTimes(run: Runner = execRunner): StartTimes {
     // Exit code is 1 when a pid is gone; the lines printed for the others still count.
     const out = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
       acceptFailure: true,
+      // A cold PowerShell can take seconds; past this, existence alone decides.
+      timeoutMs: 15_000,
     });
     return parseStartLines(out ?? '');
   };

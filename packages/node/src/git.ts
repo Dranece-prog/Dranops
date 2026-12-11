@@ -6,6 +6,8 @@ export interface RunOptions {
   readonly acceptFailure?: boolean;
   /** How stdout is encoded; wsl.exe writes its own messages in UTF-16. */
   readonly encoding?: 'utf8' | 'utf16le';
+  /** Kill the program and fail after this many milliseconds. */
+  readonly timeoutMs?: number;
 }
 
 /** Runs a program and resolves with its stdout, or undefined when it fails. */
@@ -17,9 +19,14 @@ export type Runner = (
 
 export const execRunner: Runner = (program, args, options) =>
   new Promise((resolve) => {
-    execFile(program, [...args], { windowsHide: true, encoding: 'buffer' }, (error, stdout) => {
-      // A program that could not start at all has no exit code: always a failure.
-      const started = typeof error?.code === 'number';
+    const settings = {
+      windowsHide: true,
+      encoding: 'buffer' as const,
+      timeout: options?.timeoutMs ?? 0,
+    };
+    execFile(program, [...args], settings, (error, stdout) => {
+      // A program that could not start, or was killed on timeout, has no exit code: a failure.
+      const started = typeof error?.code === 'number' && error.killed !== true;
       const text = stdout.toString(options?.encoding ?? 'utf8');
       resolve(!error || (options?.acceptFailure && started) ? text : undefined);
     });

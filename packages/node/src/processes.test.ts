@@ -89,5 +89,5 @@ describe('hostProcesses', () => {
     // A start time that is certainly wrong is refused where the platform can read it.
     const [wrong] = await table.check([{ pid: process.pid, start: 1n }]);
     expect(wrong).toBe(process.platform === 'darwin');
-  });
+  }, 30_000);
 });
