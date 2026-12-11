@@ -16,7 +16,7 @@ export default tseslint.config(
       globals: { ...globals.node },
       parserOptions: {
         projectService: {
-          allowDefaultProject: ['*.js', '*.ts', 'scripts/*.mjs'],
+          allowDefaultProject: ['*.js', '*.ts', 'scripts/*.mjs', 'packages/hooks/*.mjs'],
         },
         tsconfigRootDir: import.meta.dirname,
       },

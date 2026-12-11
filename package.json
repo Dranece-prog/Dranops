@@ -12,13 +12,14 @@
     "packages/core",
     "packages/node",
     "packages/agent-claude",
+    "packages/hooks",
     "packages/cli"
   ],
   "scripts": {
     "typecheck": "npm run typecheck --workspaces",
     "lint": "eslint .",
     "test": "vitest run",
-    "build": "npm run build --workspaces",
+    "build": "npm run build --workspaces --if-present",
     "format": "node scripts/prettier-tracked.mjs --write",
     "format:check": "node scripts/prettier-tracked.mjs --check",
     "check:forbidden": "node scripts/check-forbidden-terms.mjs"
