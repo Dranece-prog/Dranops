@@ -5,6 +5,7 @@ import {
   latestSubagentWrite,
   readLiveSessions,
   recentTranscripts,
+  type LiveSessionFile,
 } from './discovery.js';
 import { readAppended } from './line-reader.js';
 import {
@@ -90,11 +91,19 @@ export class ClaudeAdapter implements AgentAdapter {
     const result: SessionFacts[] = [];
     for (const home of this.homes) {
       const seen = new Set<string>();
+      // A conversation resumed in a second terminal while the first is still open
+      // has two session files: report it once, alive if any of its processes is.
+      const byId = new Map<string, LiveSessionFile[]>();
       for (const live of await readLiveSessions(home.dir)) {
-        seen.add(live.sessionId);
-        const file = await findTranscript(home.dir, live.sessionId, live.cwd);
-        const alive = await home.processes.isAlive(live.pid);
-        result.push(await this.facts(home, live.sessionId, file, alive, live.cwd));
+        byId.set(live.sessionId, [...(byId.get(live.sessionId) ?? []), live]);
+      }
+      for (const [sessionId, files] of byId) {
+        seen.add(sessionId);
+        const states = await Promise.all(files.map((f) => home.processes.isAlive(f.pid)));
+        const alive = states.includes(true) ? true : states.includes('unknown') ? 'unknown' : false;
+        const cwd = files[0]?.cwd;
+        const file = await findTranscript(home.dir, sessionId, cwd);
+        result.push(await this.facts(home, sessionId, file, alive, cwd));
       }
       if (options.endedSince !== undefined) {
         const since = Date.parse(options.endedSince);
