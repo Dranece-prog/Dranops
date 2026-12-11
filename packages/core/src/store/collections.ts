@@ -1,4 +1,5 @@
 import { parseEnvironment } from '../domain/environment.js';
+import type { Instance } from '../domain/instance.js';
 import { PROJECT_KEY_PATTERN, type Project } from '../domain/project.js';
 import { TICKET_CODE_PATTERN, type Ticket } from '../domain/ticket.js';
 import {
@@ -66,4 +67,26 @@ export const seenSpec: CollectionSpec<SeenMark> = {
   version: 1,
   migrations: {},
   validate: validator<SeenMark>(object({ sessionId: isNonEmptyString, seenAt: isNonEmptyString })),
+};
+
+export const instancesSpec: CollectionSpec<Instance> = {
+  name: 'instances',
+  version: 1,
+  migrations: {},
+  validate: validator<Instance>(
+    object(
+      {
+        id: isNonEmptyString,
+        projectIds: arrayOf(isNonEmptyString),
+        ticket: object({ source: isOneOf(['local']), id: matches(TICKET_CODE_PATTERN) }),
+        sessionIds: arrayOf(isNonEmptyString),
+        environment: isEnvironment,
+        cwd: isNonEmptyString,
+        state: isOneOf(['active', 'sleeping', 'archived']),
+        createdAt: isNonEmptyString,
+        lastSeenAt: isNonEmptyString,
+      },
+      ['ticket'],
+    ),
+  ),
 };
