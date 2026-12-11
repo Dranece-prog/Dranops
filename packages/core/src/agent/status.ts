@@ -7,7 +7,10 @@ export type SessionStatus =
   | 'needs-you:interrupted'
   | 'working'
   | 'unread'
-  | 'idle';
+  | 'idle'
+  // Instances put aside by the user; never derived from a session.
+  | 'sleeping'
+  | 'archived';
 
 export interface StatusResult {
   readonly status: SessionStatus;
@@ -83,7 +86,9 @@ export const STATUS_ORDER: readonly SessionStatus[] = [
   'unread',
   'working',
   'idle',
+  'sleeping',
   'ended',
+  'archived',
 ];
 
 /** Distinct shapes, so status never depends on colour alone. */
@@ -95,4 +100,6 @@ export const STATUS_GLYPH: Readonly<Record<SessionStatus, string>> = {
   working: '>',
   idle: '-',
   ended: '.',
+  sleeping: 'z',
+  archived: '#',
 };

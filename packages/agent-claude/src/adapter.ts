@@ -1,5 +1,11 @@
 import { promises as fsp } from 'node:fs';
-import type { AgentAdapter, Environment, ProcessTable, SessionFacts } from '@dranops/core';
+import type {
+  AgentAdapter,
+  Environment,
+  ProcessTable,
+  SessionFacts,
+  SnapshotOptions,
+} from '@dranops/core';
 
 import {
   findTranscript,
@@ -97,7 +103,7 @@ export class ClaudeAdapter implements AgentAdapter {
     };
   }
 
-  async snapshot(options: { readonly endedSince?: string } = {}): Promise<SessionFacts[]> {
+  async snapshot(options: SnapshotOptions = {}): Promise<SessionFacts[]> {
     const result: SessionFacts[] = [];
     const homes = typeof this.homes === 'function' ? await this.homes() : this.homes;
     for (const home of homes) {
@@ -135,6 +141,12 @@ export class ClaudeAdapter implements AgentAdapter {
           if (seen.has(t.sessionId)) continue;
           result.push(await this.facts(home, t.sessionId, t.file, false));
         }
+      }
+      // Sessions asked for by id are reported however old they are.
+      for (const sessionId of options.include ?? []) {
+        if (result.some((f) => f.sessionId === sessionId)) continue;
+        const file = await findTranscript(home.dir, sessionId);
+        if (file) result.push(await this.facts(home, sessionId, file, false));
       }
     }
     return result;

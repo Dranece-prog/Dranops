@@ -31,3 +31,4 @@ export * from './app/sessions.js';
 export * from './domain/wsl-path.js';
 export * from './domain/instance.js';
 export * from './agent/launch.js';
+export * from './app/instances.js';
