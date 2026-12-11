@@ -1,0 +1,155 @@
+# Dranops development plan
+
+This folder holds the development plan, one file per version. Each version is
+small enough to be validated on its own and leaves the application usable. Later
+versions build on what earlier ones proved; nothing is implemented "all at once".
+
+The plan is a working document: when a validation phase shows that an
+assumption was wrong, the plan is amended in the same pull request as the fix,
+and the change is explained in the version file's **Revisions** section.
+
+## Vision
+
+Dranops lets one person work on **several projects in parallel**, and on
+**several tickets per project in parallel**, by delegating the work to AI coding
+agents and keeping a clear overview of what needs a human.
+
+- **Projects, tickets and ticket tracking** are first-class concepts. Tickets come
+  from Dranops itself (local tickets) or from external services (GitHub issues
+  first, then other trackers through adapters).
+- **Resolution is reliable, cheap and as automatic as possible.** Each ticket runs
+  through a workflow of steps (analysis, plan, implementation, tests, reviews,
+  delivery). Each step is either **automatic** or **human**. The first step, an
+  analysis, proposes which steps are needed and which are automatic, based on the
+  ticket's complexity and goal. The user can switch any step between automatic
+  and human at any time.
+- **Scope can be limited.** By default an agent runs the whole chain. The user can
+  restrict a job to one part (only test, only review), including on a ticket
+  inherited from another job.
+- **The user knows when to act.** An overview shows every project, ticket and
+  agent; the user is notified when a ticket needs them, and only then.
+- **Agents are specialised.** Project agents, agents for a part of a large project,
+  and transverse skill agents. The user launches a **project-manager agent** that
+  delegates to specialised sub-agents. Several tickets of one feature can be
+  grouped under a **master agent** that coordinates them and talks to the user. An
+  **orchestrator** manages the application as a whole and may delegate analysis or
+  research, but never implements anything.
+- **Not everything is a ticket.** An agent can be launched without a ticket, and
+  even without a project, like opening the agent CLI in a terminal.
+- **A ticket can span several projects**; its agent then works in several
+  repositories.
+- **Support mode.** An agent assists the user with a support request: it guides the
+  diagnosis, proposes commands, and the user runs them in a side-by-side SSH
+  terminal with one click. Results go back to the agent through a **secret
+  filter**, which the user can turn off.
+- **Nothing is lost.** Agent instances survive closing or crashing the application
+  and come back as they were. Instances can be put to sleep and archived.
+- **Services.** Named command lines (an SSH tunnel, a development server) that run
+  at startup or on one click, each in its own terminal, with a health indicator.
+
+## Principles
+
+These hold in every version. A change to one of them needs an ADR.
+
+1. **No model API.** Dranops launches the agent CLI as a child process and reads
+   its local files. It needs no API key and never borrows a token. Costs shown are
+   API-price equivalents, a load indicator, not a bill.
+2. **The user authorises every action.** An action happens either because the
+   user clicked, or because it belongs to a step the user has left (or set) to
+   automatic. Anything an agent asks Dranops to do through its tools becomes a
+   card the user approves, unless the current step is automatic **and** the action
+   is in that step's allowed list. Commands on a remote machine always need a click.
+3. **No implicit network.** No background fetch, no telemetry. Synchronising a
+   ticket source happens on a click or on a schedule the user set.
+4. **Status is read, not guessed.** Session status comes from facts (hook events,
+   process state, transcript records), with transcript-only derivation as a
+   fallback.
+5. **Failures are visible.** Every click ends in a visible result or a message that
+   says why not. Every background service checks that it is reachable and shows it.
+   Every safeguard (a cap, a timeout, a refusal) has a test proving it triggers.
+6. **One agent boundary.** Everything specific to the agent CLI (where it writes,
+   how to launch it, what its hooks send) lives behind one adapter. The rest of the
+   code consumes neutral types.
+7. **Pure decisions, tested.** Every decision rule lives in a pure module (no
+   Electron, no DOM, no direct disk access: inputs are passed in) and has tests.
+8. **English everywhere.** Code, identifiers, comments, tests, fixtures and
+   documents are in English. The user interface goes through `t()` from its first
+   string.
+9. **Cross-platform, Windows first.** Windows is the first fully supported
+   platform. macOS and Linux stay green in CI at every version and are finalised in
+   v11. Platform-specific code sits behind small interfaces (clipboard, secret
+   storage, IPC endpoint, shortcuts).
+
+## Glossary
+
+| Term            | Meaning                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------- |
+| Project         | A local repository (or several) with its settings: base branch, conventions, default agents, services.        |
+| Ticket          | A unit of work from a source (local, GitHub, other trackers). May target several projects.                    |
+| Ticket source   | An adapter that lists, reads and optionally updates tickets of one service.                                   |
+| Job             | What an agent is asked to do on a ticket: the full chain, or a limited scope (analyse, test, review...).      |
+| Workflow        | The ordered steps of a job. Each step is automatic or human.                                                  |
+| Gate            | A human step: the workflow stops and a card waits for the user's decision.                                    |
+| Instance        | One running unit of work: an agent session, its terminals and its git isolation. Survives restarts.           |
+| Session         | One conversation of the agent CLI, identified by its session id.                                              |
+| Agent           | A definition (prompt, tools, model) the agent CLI can run. Scoped to a project, a part of one, or a skill.    |
+| Role            | The place of an agent in the hierarchy: orchestrator, master, project manager, specialist.                    |
+| Support session | An instance dedicated to a support request, with an SSH terminal and a secret filter.                         |
+| Service         | A named command line run in a terminal at startup or on click, with a health check.                           |
+| Card            | A proposal waiting for the user (an action, a gate, a command). The only way an agent triggers a side effect. |
+
+## Versions
+
+| Version       | Theme                            | Usable result                                                                    |
+| ------------- | -------------------------------- | -------------------------------------------------------------------------------- |
+| [v1](v1.md)   | Domain core and session observer | CLI that manages projects and local tickets and lists agent sessions with status |
+| [v2](v2.md)   | Launching and exact status       | CLI that launches tracked agent sessions with hooks; exact "needs you" status    |
+| [v3](v3.md)   | Desktop shell                    | Windows desktop app showing the overview, with notifications                     |
+| [v4](v4.md)   | Terminals and instances          | Agents run in embedded terminals; instances survive restarts; sleep and archive  |
+| [v5](v5.md)   | Tickets and dispatch             | GitHub issues, multi-project tickets, dispatch card, git preflight, worktrees    |
+| [v6](v6.md)   | Agents and tools                 | Agent registry, roles, tool server; sessions without ticket or project           |
+| [v7](v7.md)   | Ticket workflow                  | Analysis-driven steps, automatic or human, gates, limited scopes                 |
+| [v8](v8.md)   | Services                         | Startup and one-click services with health checks                                |
+| [v9](v9.md)   | Support mode                     | Guided diagnosis, side-by-side SSH, one-click commands, secret filter            |
+| [v10](v10.md) | Insight and comfort              | Quotas, cost, journal, command palette, layout tree, more ticket sources         |
+| [v11](v11.md) | Cross-platform release           | Signed packages for Windows, macOS and Linux; end-to-end demo                    |
+
+The order is deliberate. Observation and status come first (v1, v2) because
+everything else depends on knowing reliably what a session is doing. The desktop
+app (v3) arrives on a core that is already tested. Terminals (v4) come before
+tickets (v5) so that dispatching has somewhere to run. Tools and roles (v6) come
+before the workflow (v7) because the workflow is driven by agents reporting
+through those tools.
+
+## How a version is developed
+
+Every version follows the same rhythm. The commit history should show it.
+
+1. **Spikes first.** Each version lists the assumptions it depends on
+   ("Verifications"). They are checked on a real machine before building on them,
+   and the result is written down, including when the assumption is wrong. A wrong
+   assumption changes the plan, not the facts.
+2. **Phases.** A version is split into phases. Each phase delivers working,
+   tested code. Tests are written with the code they cover, in the same commit or
+   just before it (`test:` then `feat:`).
+3. **Phase check.** At the end of each phase: `typecheck`, `lint`, `test` and
+   `build` pass locally and in CI.
+4. **Validation phase.** At the end of a version, the user exercises the result on
+   Windows following the version's validation checklist. Findings become issues;
+   each defect gets a failing test first, then the fix (`test:` then `fix:`).
+   Going back to an earlier phase is expected, not a failure.
+5. **Validation report.** `docs/validation/vN.md` records what was checked, on
+   which platform, what was seen on screen, and what could **not** be verified.
+6. **Close.** The version is tagged (`vN.0.0`) only when CI is green on all three
+   platforms and the validation report is written.
+
+## Definition of done (every version)
+
+- `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` pass locally.
+- CI is green on Windows, macOS and Linux.
+- Every new decision rule has tests; every fixed defect has the test that would
+  have caught it.
+- No user-visible string bypasses `t()` (from v3 on).
+- Fixtures are fabricated and contain no real names, paths or contents.
+- `docs/validation/vN.md` exists and states what was not verified.
+- `docs/AI-LOG.md` has an entry for every AI mistake caught during the version.
