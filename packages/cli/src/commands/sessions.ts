@@ -220,7 +220,7 @@ export async function watchCommand(args: readonly string[], ctx: Context): Promi
   });
   await ctx.hooks.cleanup();
   ctx.io.out(
-    `Watching sessions: a line when one needs you or has an unread answer for ${String(ALERT_DELAY_MS / 1000)} s. Ctrl+C to stop.`,
+    `Watching sessions. A line appears when one needs you or has an unread answer for ${String(ALERT_DELAY_MS / 1000)} s. Ctrl+C to stop.`,
   );
   let memory: AlertMemory | undefined;
   while (!ctx.stopRequested()) {
