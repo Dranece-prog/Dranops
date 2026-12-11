@@ -36,6 +36,15 @@ describe('transcript state', () => {
     expect(pendingQuestion(state)).toBeUndefined();
   });
 
+  it('stays mid-turn after a compaction whose summary carries an older time', () => {
+    // Seen on a real session: the summary record written after compact_boundary
+    // is a user record dated before the last real prompt.
+    const state = read('compacted');
+    expect(state.lastPromptAt).toBe('2026-01-01T10:10:00.000Z');
+    expect(isMidTurn(state)).toBe(true);
+    expect(state.compactions).toBe(1);
+  });
+
   it('sees an unanswered question tool while the turn is open', () => {
     const state = read('question');
     expect(isMidTurn(state)).toBe(true);
