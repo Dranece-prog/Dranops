@@ -1,0 +1,13 @@
+/** What Dranops asks an agent CLI to do when it starts or resumes a session. */
+export interface LaunchRequest {
+  /** `start` creates a session with this id; `resume` reopens it. */
+  readonly mode: 'start' | 'resume';
+  readonly sessionId: string;
+  /** Per-session settings file, when Dranops adds hooks to the session. */
+  readonly settingsFile?: string;
+  readonly model?: string;
+  readonly agent?: string;
+  /** Extra folders the session may work in (the other projects of a ticket). */
+  readonly extraDirs?: readonly string[];
+  readonly prompt?: string;
+}

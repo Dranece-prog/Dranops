@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+
+import { agentArguments } from './command-line.js';
+
+const ID = '00000000-0000-4000-8000-000000000001';
+
+describe('agentArguments', () => {
+  it('starts a session with an assigned id and nothing else', () => {
+    expect(agentArguments({ mode: 'start', sessionId: ID })).toEqual(['--session-id', ID]);
+  });
+
+  it('resumes a session by its id', () => {
+    expect(agentArguments({ mode: 'resume', sessionId: ID, settingsFile: 's.json' })).toEqual([
+      '--resume',
+      ID,
+      '--settings',
+      's.json',
+    ]);
+  });
+
+  it('keeps paths with spaces as single arguments and puts variadic ones last', () => {
+    const args = agentArguments({
+      mode: 'start',
+      sessionId: ID,
+      settingsFile: 'C:\\Users\\a b\\.dranops\\session-settings.json',
+      model: 'sonnet',
+      agent: 'reviewer',
+      extraDirs: ['C:\\work\\other project', 'C:\\work\\third'],
+      prompt: '-- check the "quoted" part',
+    });
+    expect(args).toEqual([
+      '--session-id',
+      ID,
+      '--settings',
+      'C:\\Users\\a b\\.dranops\\session-settings.json',
+      '--model',
+      'sonnet',
+      '--agent',
+      'reviewer',
+      '--add-dir',
+      'C:\\work\\other project',
+      'C:\\work\\third',
+      '--',
+      '-- check the "quoted" part',
+    ]);
+  });
+
+  it('leaves out an empty list of extra folders', () => {
+    expect(agentArguments({ mode: 'start', sessionId: ID, extraDirs: [] })).not.toContain(
+      '--add-dir',
+    );
+  });
+});
