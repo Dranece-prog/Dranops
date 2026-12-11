@@ -11,8 +11,10 @@ model provider.
 
 ## Hard rules
 
-- Clean room: do not read, copy or reference any earlier project, repository
-  or document.
+- Clean room: never copy code from, name, or refer to any other project or
+  repository. Product requirements come from `docs/plan/` only.
+- English everywhere: code, identifiers, comments, tests, fixtures, documents
+  and commit messages.
 - No file, commit message, fixture or example may name a company, a colleague,
   an internal repository, a server or a private registry. Use neutral
   placeholders (`example.com`, `user`, `project-a`). All fixtures are
@@ -34,9 +36,17 @@ model provider.
 - Vitest (one real test per package minimum), ESLint (typescript-eslint),
   Prettier.
 
+## Development plan
+
+The product is built version by version following `docs/plan/README.md`. Each
+version has spikes, phases, a validation phase on Windows and a report in
+`docs/validation/vN.md`. When a validation shows the plan is wrong, amend the
+version file's **Revisions** section in the same change as the fix.
+
 ## Cross-platform
 
-Windows is the development machine; macOS and Linux must work too.
+Windows is the development machine and the first fully supported platform;
+macOS and Linux must stay green in CI at every version.
 
 - Use `os.homedir()` and `path.join` / `path.resolve`; never assume `/` as the
   separator.
@@ -66,8 +76,8 @@ npm run typecheck        # tsc --noEmit for each workspace
 npm run lint             # eslint .
 npm test                 # vitest run
 npm run build            # tsc build for each workspace
-npm run format           # prettier --write .
-npm run format:check     # prettier --check .
+npm run format           # prettier --write on git-tracked files
+npm run format:check     # prettier --check on git-tracked files
 npm run check:forbidden  # forbidden-terms scan
 ```
 
