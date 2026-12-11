@@ -127,8 +127,9 @@ export async function sessionsCommand(args: readonly string[], ctx: Context): Pr
   ctx.io.out('\x1b[2J');
   while (!ctx.stopRequested()) {
     const lines = await screen(ctx, values.all);
-    const footer = `\nRefreshing every 2 s — Ctrl+C to stop.`;
-    ctx.io.out(`\x1b[H${[...lines, footer].map((l) => `${l}\x1b[K`).join('\n')}\x1b[J`);
+    // Each screen line is its own entry, so each one gets cleared.
+    const frame = [...lines, '', 'Refreshing every 2 s — Ctrl+C to stop.'];
+    ctx.io.out(`\x1b[H${frame.map((l) => `${l}\x1b[K`).join('\n')}\x1b[J`);
     await ctx.sleep(2000);
   }
 }
