@@ -25,3 +25,4 @@ export * from './store/collections.js';
 export * from './app/projects.js';
 export * from './app/tickets.js';
 export * from './agent/session.js';
+export * from './agent/adapter.js';
