@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { agentArguments, sessionSettings, userStatusLine } from '@dranops/agent-claude';
 import { fail, ok, toMntPath, toWslUnc, type LaunchRequest } from '@dranops/core';
 import {
-  findAgentExecutable,
+  hostAgentProgram,
   runInTerminal,
   wslAgentCommand,
   wslEnvironment,
@@ -106,7 +106,11 @@ async function launchInWsl(
   const args = agentArguments({ ...request, settingsFile: fromWsl(settingsFile) });
   const command = wslAgentCommand({ distro, cwd: where.cwd, agent: tools.agent, args });
   const env = wslEnvironment(process.env, where.instanceId);
-  return runInTerminal(command.program, command.args, { cwd: os.homedir(), env });
+  return runInTerminal(command.program, command.args, {
+    cwd: os.homedir(),
+    env,
+    detached: request.nonInteractive === true,
+  });
 }
 
 /** Launches the agent CLI, on this machine or inside a distribution, with Dranops' hooks added. */
@@ -118,15 +122,7 @@ export function hostLaunch(dataFolder: string): Context['launch'] {
         if (where.wsl === undefined) return fail('No agent CLI given for the WSL distribution.');
         return ok(await launchInWsl(dataFolder, request, { ...where, environment }, where.wsl));
       }
-      const program =
-        process.env.DRANOPS_AGENT_PATH ??
-        (await findAgentExecutable('claude', [
-          'node_modules',
-          '@anthropic-ai',
-          'claude-code',
-          'bin',
-          'claude.exe',
-        ]));
+      const program = await hostAgentProgram();
       if (program === undefined) {
         return fail('The agent CLI "claude" is not on the PATH (or set DRANOPS_AGENT_PATH).');
       }
@@ -143,7 +139,13 @@ export function hostLaunch(dataFolder: string): Context['launch'] {
       });
       const env = { ...process.env, DRANOPS_INSTANCE: where.instanceId };
       const args = agentArguments({ ...request, settingsFile });
-      return ok(await runInTerminal(program, args, { cwd: where.cwd, env }));
+      return ok(
+        await runInTerminal(program, args, {
+          cwd: where.cwd,
+          env,
+          detached: request.nonInteractive === true,
+        }),
+      );
     } catch (error) {
       return fail(`Could not start the agent CLI: ${(error as Error).message}`);
     }

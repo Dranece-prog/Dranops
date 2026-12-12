@@ -15,10 +15,11 @@ import {
   sessionRows,
   STATUS_GLYPH,
   type SessionRow,
+  type StatusFile,
   type StatusResult,
 } from '@dranops/core';
 
-import { CommandError, loadOrFail, UsageError, type Context } from '../context.js';
+import { CommandError, loadOrFail, updateOrFail, UsageError, type Context } from '../context.js';
 import { json, table } from '../format.js';
 
 export const SESSIONS_USAGE = [
@@ -55,11 +56,26 @@ export function renderRows(rows: readonly SessionRow[], now: string): string[] {
   const withInstances = rows.some((r) => r.instance);
   const mine = (r: SessionRow): string[] =>
     withInstances ? [r.instance?.id.slice(0, 8) ?? '', r.instance?.ticket?.id ?? ''] : [];
+  // The branch of the instance's main folder, once one is known.
+  const branchOf = (r: SessionRow): string => r.instance?.folders?.[0]?.branch ?? '';
+  const withBranches = rows.some((r) => branchOf(r) !== '');
+  const withFigures = rows.some((r) => r.figures !== undefined);
+  const cost = (r: SessionRow): string => {
+    const usd = r.figures?.costUsd;
+    if (usd === undefined) return '';
+    return usd > 0 && usd < 0.01 ? '<$0.01' : `$${usd.toFixed(2)}`;
+  };
+  const context = (r: SessionRow): string =>
+    r.figures?.contextPercent === undefined
+      ? ''
+      : `${String(Math.round(r.figures.contextPercent))}%`;
   return table(
     [
       'STATUS',
       'PROJECT',
       ...(withInstances ? ['INSTANCE', 'TICKET'] : []),
+      ...(withBranches ? ['BRANCH'] : []),
+      ...(withFigures ? ['COST', 'CTX'] : []),
       'AGE',
       'SESSION',
       'TITLE',
@@ -68,6 +84,8 @@ export function renderRows(rows: readonly SessionRow[], now: string): string[] {
       statusText(r.status),
       r.project?.key ?? '',
       ...mine(r),
+      ...(withBranches ? [truncate(branchOf(r), 30)] : []),
+      ...(withFigures ? [cost(r), context(r)] : []),
       formatAge(r.status.since, now),
       r.facts.sessionId.slice(0, 8),
       truncate(r.facts.title ?? '', 60),
@@ -110,21 +128,30 @@ async function rowsNow(ctx: Context, all: boolean): Promise<SessionRow[]> {
     include: wanted,
     ...(all ? { endedSince: new Date(Date.parse(now) - DAY_MS).toISOString() } : {}),
   });
-  const instances = stored.map((i) => followMoves(i, facts, now));
-  if (instances.some((i, n) => i !== stored[n])) await ctx.store.save(instancesSpec, instances);
+  const moved = stored.some((i) => followMoves(i, facts, now) !== i);
+  const instances = moved
+    ? await updateOrFail(ctx.store, instancesSpec, (fresh) =>
+        fresh.map((i) => followMoves(i, facts, now)),
+      )
+    : stored;
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const seen = await loadOrFail(ctx.store, seenSpec);
   const hooks = new Map<string, HookState>();
+  const figures = new Map<string, StatusFile>();
   for (const f of facts) {
     const events = await ctx.hooks.events(f.sessionId);
     if (events.length > 0) hooks.set(f.sessionId, hookState(events));
+    const status = await ctx.hooks.status(f.sessionId);
+    if (status) figures.set(f.sessionId, status);
   }
-  return sessionRows(facts, projects, seen, now, ctx.rules, instances, hooks).filter((r) => {
-    if (all) return true;
-    // Instances stay listed once closed; other sessions leave the list.
-    if (r.status.status === 'archived') return false;
-    return r.status.status !== 'ended' || r.instance !== undefined;
-  });
+  return sessionRows(facts, projects, seen, now, ctx.rules, instances, hooks, figures).filter(
+    (r) => {
+      if (all) return true;
+      // Instances stay listed once closed; other sessions leave the list.
+      if (r.status.status === 'archived') return false;
+      return r.status.status !== 'ended' || r.instance !== undefined;
+    },
+  );
 }
 
 export async function sessionsCommand(args: readonly string[], ctx: Context): Promise<void> {
@@ -151,6 +178,8 @@ export async function sessionsCommand(args: readonly string[], ctx: Context): Pr
           instance: r.instance?.id,
           instanceState: r.instance?.state,
           ticket: r.instance?.ticket?.id,
+          costUsd: r.figures?.costUsd,
+          contextPercent: r.figures?.contextPercent,
         })),
       ),
     );
@@ -195,8 +224,7 @@ export async function seenCommand(args: readonly string[], ctx: Context): Promis
       );
     ids = matches.map((f) => f.sessionId);
   }
-  const seen = await loadOrFail(ctx.store, seenSpec);
-  await ctx.store.save(seenSpec, markSeen(seen, ids, ctx.now()));
+  await updateOrFail(ctx.store, seenSpec, (seen) => markSeen(seen, ids, ctx.now()));
   ctx.io.out(`Marked ${String(ids.length)} session(s) as seen.`);
 }
 

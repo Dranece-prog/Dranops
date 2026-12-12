@@ -21,6 +21,16 @@ describe('runInTerminal', () => {
     expect(process.listenerCount('SIGINT')).toBe(before);
   });
 
+  it('can run without the terminal: no input to wait for, no output to print', async () => {
+    // With the terminal's input a non-interactive agent CLI waits for it before going on.
+    const script = 'process.stdin.on("end", () => process.exit(7)); process.stdin.resume();';
+    const started = Date.now();
+    await expect(
+      runInTerminal(process.execPath, ['-e', script], { ...where, detached: true }),
+    ).resolves.toBe(7);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it('fails when the program cannot start', async () => {
     await expect(runInTerminal('dranops-no-such-program', [], where)).rejects.toThrow();
   });

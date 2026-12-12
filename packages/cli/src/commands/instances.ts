@@ -5,27 +5,41 @@ import {
   currentSessionId,
   findInstance,
   followMoves,
+  formatEnvironment,
+  hookVerification,
   HOST,
   instancesSpec,
   isRunning,
+  mainFolderHolder,
   onAgentSide,
   planStart,
+  preflight,
   toWslUnc,
   projectsSpec,
   ticketPrompt,
   ticketsSpec,
   transition,
+  verificationNote,
+  verifiedSpec,
+  worktreeRefusal,
+  worktreeSegments,
+  type BranchPlan,
   type Environment,
   type Instance,
   type InstanceAction,
+  type InstanceFolder,
   type LaunchRequest,
+  type Project,
   type SessionFacts,
+  type Ticket,
+  type WorktreePlan,
 } from '@dranops/core';
 
 import {
   CommandError,
   loadOrFail,
   unwrap,
+  updateOrFail,
   UsageError,
   type Context,
   type LaunchPlace,
@@ -35,33 +49,52 @@ import { loadSettings } from './config.js';
 
 export const INSTANCE_USAGE = [
   'dranops start [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
+  '              [--branch <name> | --no-branch]',
   'dranops resume <instance|ticket>',
   'dranops sleep <instance|ticket>',
-  'dranops archive <instance|ticket>',
-  'dranops forget <instance|ticket>',
+  'dranops archive <instance|ticket> [--force]',
+  'dranops forget <instance|ticket> [--force]',
 ];
 
-const short = (id: string): string => id.slice(0, 8);
+export const short = (id: string): string => id.slice(0, 8);
 
 function label(instance: Instance): string {
   const ticket = instance.ticket ? ` (${instance.ticket.id})` : '';
   return `${short(instance.id)}${ticket}`;
 }
 
-async function replace(ctx: Context, instance: Instance): Promise<void> {
-  const all = await loadOrFail(ctx.store, instancesSpec);
-  await ctx.store.save(
-    instancesSpec,
-    all.map((i) => (i.id === instance.id ? instance : i)),
+/**
+ * Changes one instance as it is stored now (another command may have touched it
+ * since it was read) and returns the result.
+ */
+async function change(
+  ctx: Context,
+  id: string,
+  apply: (current: Instance) => Instance,
+): Promise<Instance> {
+  let changed: Instance | undefined;
+  await updateOrFail(ctx.store, instancesSpec, (all) =>
+    all.map((i) => {
+      if (i.id !== id) return i;
+      changed = apply(i);
+      return changed;
+    }),
   );
+  if (!changed) throw new CommandError(`Instance ${short(id)} is gone.`);
+  return changed;
 }
 
 async function remove(ctx: Context, id: string): Promise<void> {
-  const all = await loadOrFail(ctx.store, instancesSpec);
-  await ctx.store.save(
-    instancesSpec,
-    all.filter((i) => i.id !== id),
-  );
+  await updateOrFail(ctx.store, instancesSpec, (all) => all.filter((i) => i.id !== id));
+}
+
+/** The instance after every move of its conversation these facts show. */
+function followed(instance: Instance, facts: readonly SessionFacts[], now: string): Instance {
+  for (let current = instance; ;) {
+    const next = followMoves(current, facts, now);
+    if (next === current) return current;
+    current = next;
+  }
 }
 
 /** Facts of an instance's sessions, following the conversation if it moved. */
@@ -81,6 +114,10 @@ async function sync(
 /** Said when the Windows agent CLI works on a WSL project. */
 export const UNC_GIT_NOTE =
   "Note: Windows git refuses a repository owned by a Linux user until it is listed in git's safe.directory; the WSL side has no such limit.";
+
+/** Said with it: seen with the agent CLI on Windows, see docs/validation/v3.md. */
+export const UNC_WRITE_NOTE =
+  'Note: the Windows agent CLI treats files inside a distribution as sensitive and does not change them unless you approve each change; the agent CLI of the distribution has no such limit.';
 
 /** Oldest Node.js the hook scripts run on. */
 export const MIN_HOOK_NODE = 18;
@@ -117,7 +154,11 @@ export function wslTools(
 }
 
 /** A folder as the host sees it: WSL folders through their UNC path. */
-async function folderExists(ctx: Context, environment: Environment, cwd: string): Promise<boolean> {
+export async function folderExists(
+  ctx: Context,
+  environment: Environment,
+  cwd: string,
+): Promise<boolean> {
   const seen =
     environment.kind === 'wsl' ? toWslUnc({ distro: environment.distro, linuxPath: cwd }) : cwd;
   return (await ctx.existingFolder(seen)) !== undefined;
@@ -149,6 +190,187 @@ async function launch(
   );
 }
 
+/** One project of a start: where its work goes and what git is asked to do there. */
+interface PreparedFolder {
+  readonly project: Project;
+  readonly worktree: boolean;
+  /** The project folder, or the worktree to create. */
+  readonly path: string;
+  readonly plan: BranchPlan;
+  /** The branch the project folder is on when nothing changes it. */
+  readonly current?: string;
+  /** The instance already working in the project folder. */
+  readonly holder?: Instance;
+}
+
+/** A path under a worktree root, with the root's own separator. */
+function underRoot(root: string, segments: readonly string[]): string {
+  const sep = root.includes('\\') ? '\\' : '/';
+  return [root.replace(/[\\/]+$/, ''), ...segments].join(sep);
+}
+
+/**
+ * Decides, for every project of a start, whether the instance works in the
+ * project folder or in a new worktree (when another instance already works
+ * there), and on which branch. Only reads: refusals come before any change.
+ * Nothing is fetched: `dranops fetch` refreshes origin on request.
+ */
+async function prepareFolders(
+  ctx: Context,
+  projects: readonly Project[],
+  instanceId: string,
+  ticket: Ticket | undefined,
+  options: { branch?: string | undefined; noBranch: boolean },
+): Promise<PreparedFolder[]> {
+  if (options.branch !== undefined && options.noBranch) {
+    throw new CommandError('Use either --branch or --no-branch, not both.');
+  }
+  const instances = await loadOrFail(ctx.store, instancesSpec);
+  const prepared: PreparedFolder[] = [];
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  const stay = { mode: 'stay' } as const;
+  for (const project of projects) {
+    const holder = mainFolderHolder(project, instances);
+    const inProjectFolder = { project, worktree: false, path: project.path, plan: stay };
+    if (options.noBranch) {
+      if (holder) warnings.push(`instance ${short(holder.id)} also works in ${project.path}.`);
+      prepared.push(inProjectFolder);
+      continue;
+    }
+    const inWorktree = holder !== undefined;
+    if (!inWorktree && ticket === undefined && options.branch === undefined) {
+      prepared.push(inProjectFolder);
+      continue;
+    }
+    const state = await ctx.git(project.environment).state(project.path);
+    if (state === undefined) {
+      if (inWorktree) {
+        throw new CommandError(
+          `git could not read ${project.path}: no worktree can be made, and instance ${short(holder.id)} works there.\nStart with --no-branch to work in the project folder as well.`,
+        );
+      }
+      warnings.push(`git could not read ${project.path}: staying on the current branch.`);
+      prepared.push(inProjectFolder);
+      continue;
+    }
+    const result = preflight(
+      state,
+      {
+        ...(ticket ? { code: ticket.ref.id, title: ticket.title } : {}),
+        ...(options.branch !== undefined ? { branch: options.branch } : {}),
+        worktree: inWorktree,
+      },
+      ctx.now(),
+    );
+    const prefix = projects.length > 1 ? `${project.key}: ` : '';
+    blockers.push(...result.blockers.map((b) => prefix + b));
+    warnings.push(...result.warnings.map((w) => prefix + w));
+    let path = project.path;
+    if (inWorktree) {
+      const root = await ctx.worktreeRoot(project.environment);
+      if (root === undefined) {
+        throw new CommandError(`Could not find where to put worktrees for ${project.key}.`);
+      }
+      path = underRoot(root, worktreeSegments(project.key, instanceId));
+    }
+    prepared.push({
+      project,
+      worktree: inWorktree,
+      path,
+      plan: result.plan,
+      ...(state.current !== undefined ? { current: state.current } : {}),
+      ...(holder ? { holder } : {}),
+    });
+  }
+  if (blockers.length > 0) {
+    throw new CommandError(
+      [...blockers, 'Or start on the current branch with --no-branch.'].join('\n'),
+    );
+  }
+  for (const warning of warnings) ctx.io.out(`Warning: ${warning}`);
+  return prepared;
+}
+
+const branchOf = (plan: BranchPlan): string | undefined =>
+  plan.mode === 'create' || plan.mode === 'join' ? plan.name : undefined;
+
+function describeBranch(plan: BranchPlan): string {
+  switch (plan.mode) {
+    case 'create':
+      return `on branch ${plan.name} (created from ${plan.from})`;
+    case 'join':
+      return `on branch ${plan.name}${plan.remoteOnly ? ' (from origin)' : ''}`;
+    case 'detached':
+      return `on no branch, at ${plan.from}`;
+    case 'stay':
+      return '';
+  }
+}
+
+/** Removes worktrees just made for a start that did not happen; they hold nothing yet. */
+async function dropWorktrees(ctx: Context, made: readonly PreparedFolder[]): Promise<void> {
+  for (const { project, path } of made) {
+    await ctx.git(project.environment).removeWorktree(project.path, path, true);
+  }
+}
+
+/** Does what `prepareFolders` decided; on a failure, the worktrees made so far are removed. */
+async function applyFolders(
+  ctx: Context,
+  prepared: readonly PreparedFolder[],
+): Promise<{ folders: InstanceFolder[]; made: PreparedFolder[] }> {
+  const folders: InstanceFolder[] = [];
+  const made: PreparedFolder[] = [];
+  try {
+    for (const p of prepared) {
+      const git = ctx.git(p.project.environment);
+      const { plan } = p;
+      if (p.worktree && plan.mode !== 'stay') {
+        unwrap(await git.addWorktree(p.project.path, p.path, plan));
+        made.push(p);
+        const holder = p.holder
+          ? `: instance ${short(p.holder.id)} works in ${p.project.path}`
+          : '';
+        ctx.io.out(`Worktree ${p.path} ${describeBranch(plan)}${holder}.`);
+      } else if (plan.mode === 'create' || plan.mode === 'join') {
+        unwrap(await git.switchTo(p.path, plan));
+        ctx.io.out(
+          `On branch ${plan.name}${plan.mode === 'create' ? ` (created from ${plan.from})` : plan.remoteOnly ? ' (from origin)' : ''}.`,
+        );
+      }
+      const branch = branchOf(plan) ?? (p.worktree ? undefined : p.current);
+      folders.push({
+        projectId: p.project.id,
+        path: p.path,
+        worktree: p.worktree,
+        ...(branch !== undefined ? { branch } : {}),
+      });
+    }
+  } catch (error) {
+    await dropWorktrees(ctx, made);
+    throw error;
+  }
+  return { folders, made };
+}
+
+/**
+ * Says when the agent CLI is not the version the hooks were verified with. The
+ * version is only looked up once something was verified on that side.
+ */
+async function updateNote(
+  ctx: Context,
+  environment: Environment,
+  wslAgent: string | undefined,
+): Promise<void> {
+  const records = await loadOrFail(ctx.store, verifiedSpec);
+  const side = formatEnvironment(environment);
+  if (hookVerification(side, '0', records).state === 'never') return;
+  const agent = await ctx.tools.agent(environment, wslAgent);
+  const note = verificationNote(side, agent?.version, records);
+  if (note !== undefined) ctx.io.out(note);
+}
+
 export async function startCommand(args: readonly string[], ctx: Context): Promise<void> {
   const { values } = parseArgs({
     args: [...args],
@@ -158,6 +380,8 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       prompt: { type: 'string' },
       agent: { type: 'string' },
       model: { type: 'string' },
+      branch: { type: 'string' },
+      'no-branch': { type: 'boolean', default: false },
     },
   });
   const projects = await loadOrFail(ctx.store, projectsSpec);
@@ -174,11 +398,62 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     side ??= found?.agent !== undefined ? 'wsl' : 'windows';
     if (side === 'wsl') wslTools(distro, found, home?.key);
   }
-  const place = onAgentSide(plan, side ?? 'windows');
   if (!(await folderExists(ctx, plan.environment, plan.cwd))) {
     throw new CommandError(`The folder is gone: ${plan.cwd}`);
   }
   const ticket = tickets.find((t) => t.ref.id === plan.ticket?.id);
+  for (const key of plan.leftOut ?? []) {
+    ctx.io.out(
+      `Warning: ${key} is not on the side this session runs on and is left out: start another instance with --ticket ${ticket?.ref.id ?? ''} --project ${key}.`,
+    );
+  }
+  const instanceId = ctx.newId();
+  const options = { branch: values.branch, noBranch: values['no-branch'] };
+  const inPlan = plan.projectIds
+    .map((id) => projects.find((p) => p.id === id))
+    .filter((p): p is Project => p !== undefined);
+  if (inPlan.length === 0 && options.branch !== undefined) {
+    throw new CommandError('--branch needs a project: give --project or --ticket.');
+  }
+  const prepared = await prepareFolders(ctx, inPlan, instanceId, ticket, options);
+  const { folders, made } = await applyFolders(ctx, prepared);
+  const [main, ...others] = folders;
+  const place = onAgentSide(
+    main ? { ...plan, cwd: main.path, extraDirs: others.map((f) => f.path) } : plan,
+    side ?? 'windows',
+  );
+  const now = ctx.now();
+  const instance: Instance = {
+    id: instanceId,
+    projectIds: plan.projectIds,
+    ...(plan.ticket ? { ticket: plan.ticket } : {}),
+    sessionIds: [ctx.newId()],
+    environment: place.environment,
+    cwd: place.cwd,
+    ...(folders.length > 0 ? { folders } : {}),
+    state: 'active',
+    createdAt: now,
+    lastSeenAt: now,
+  };
+  try {
+    // Saved before launching, so it is listed from the first second. Another start
+    // may have taken a project folder since it was checked.
+    await updateOrFail(ctx.store, instancesSpec, (all) => {
+      for (const p of prepared) {
+        const holder =
+          p.worktree || options.noBranch ? undefined : mainFolderHolder(p.project, all);
+        if (holder) {
+          throw new CommandError(
+            `Instance ${short(holder.id)} has just started in ${p.project.path}: start again to get a worktree.`,
+          );
+        }
+      }
+      return [...all, instance];
+    });
+  } catch (error) {
+    await dropWorktrees(ctx, made);
+    throw error;
+  }
   const { language } = await loadSettings(ctx);
   const prompt = ticket
     ? ticketPrompt(ticket, {
@@ -187,24 +462,11 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
         ...(values.prompt !== undefined ? { request: values.prompt } : {}),
       })
     : values.prompt;
-  const now = ctx.now();
-  const instance: Instance = {
-    id: ctx.newId(),
-    projectIds: plan.projectIds,
-    ...(plan.ticket ? { ticket: plan.ticket } : {}),
-    sessionIds: [ctx.newId()],
-    environment: place.environment,
-    cwd: place.cwd,
-    state: 'active',
-    createdAt: now,
-    lastSeenAt: now,
-  };
-  // Saved before launching, so it is listed from the first second.
-  const instances = await loadOrFail(ctx.store, instancesSpec);
-  await ctx.store.save(instancesSpec, [...instances, instance]);
   ctx.io.out(`Instance ${label(instance)} starting in ${instance.cwd}`);
+  await updateNote(ctx, place.environment, found?.agent);
   if (plan.environment.kind === 'wsl' && place.environment.kind === 'host') {
     ctx.io.out(UNC_GIT_NOTE);
+    ctx.io.out(UNC_WRITE_NOTE);
   }
   try {
     const request: LaunchRequest = {
@@ -217,28 +479,116 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     };
     await launch(ctx, instance, request, found);
   } catch (error) {
-    // Nothing started: leave no instance behind.
+    // Nothing started: leave no instance and no fresh worktree behind.
     await remove(ctx, instance.id);
+    await dropWorktrees(ctx, made);
     throw error;
   }
 }
 
-async function chosen(args: readonly string[], ctx: Context, name: string): Promise<Instance> {
-  const { positionals } = parseArgs({ args: [...args], allowPositionals: true, options: {} });
+async function chosen(
+  args: readonly string[],
+  ctx: Context,
+  name: string,
+): Promise<{ instance: Instance; force: boolean }> {
+  const withForce = name === 'archive' || name === 'forget';
+  const { values, positionals } = parseArgs({
+    args: [...args],
+    allowPositionals: true,
+    options: withForce ? { force: { type: 'boolean', default: false } } : {},
+  });
   const [ref] = positionals;
   if (ref === undefined) throw new UsageError(`${name} needs an instance or a ticket id`);
-  return unwrap(findInstance(await loadOrFail(ctx.store, instancesSpec), ref));
+  const instance = unwrap(findInstance(await loadOrFail(ctx.store, instancesSpec), ref));
+  return { instance, force: values.force === true };
+}
+
+/** The worktrees of an instance, with the project they belong to. */
+async function worktreesOf(
+  ctx: Context,
+  instance: Instance,
+): Promise<{ project: Project; folder: InstanceFolder }[]> {
+  const projects = await loadOrFail(ctx.store, projectsSpec);
+  const found: { project: Project; folder: InstanceFolder }[] = [];
+  for (const folder of instance.folders ?? []) {
+    const project = projects.find((p) => p.id === folder.projectId);
+    if (!folder.worktree) continue;
+    if (!project) {
+      ctx.io.out(
+        `Warning: the project of the worktree ${folder.path} is gone: the worktree is left as it is.`,
+      );
+      continue;
+    }
+    found.push({ project, folder });
+  }
+  return found;
+}
+
+/**
+ * Removes the worktrees of an instance put away for good. One holding
+ * uncommitted changes stops everything, unless forced: they would be lost.
+ * Their branches stay.
+ */
+async function removeWorktrees(ctx: Context, instance: Instance, force: boolean): Promise<void> {
+  const present: { project: Project; folder: InstanceFolder; changes: string[] }[] = [];
+  for (const { project, folder } of await worktreesOf(ctx, instance)) {
+    const changes = await ctx.git(project.environment).worktreeChanges(folder.path);
+    if (changes !== undefined) present.push({ project, folder, changes });
+  }
+  const refusal = worktreeRefusal(
+    present.map((p) => ({ path: p.folder.path, changes: p.changes })),
+  );
+  if (refusal !== undefined && !force) throw new CommandError(refusal);
+  for (const { project, folder } of present) {
+    unwrap(await ctx.git(project.environment).removeWorktree(project.path, folder.path, force));
+    const kept = folder.branch !== undefined ? ` (branch ${folder.branch} kept)` : '';
+    ctx.io.out(`Removed the worktree ${folder.path}${kept}.`);
+  }
+}
+
+/** Makes again the worktrees of an instance that were removed, on their branch. */
+async function restoreWorktrees(ctx: Context, instance: Instance): Promise<void> {
+  for (const { project, folder } of await worktreesOf(ctx, instance)) {
+    if (await folderExists(ctx, project.environment, folder.path)) continue;
+    const git = ctx.git(project.environment);
+    const plan: WorktreePlan =
+      folder.branch !== undefined
+        ? { mode: 'join', name: folder.branch, remoteOnly: false }
+        : { mode: 'detached', from: (await git.baseBranch(project.path)) ?? 'HEAD' };
+    unwrap(await git.addWorktree(project.path, folder.path, plan));
+    ctx.io.out(
+      folder.branch !== undefined
+        ? `Worktree ${folder.path} made again on branch ${folder.branch}.`
+        : `Worktree ${folder.path} made again, ${describeBranch(plan)}.`,
+    );
+  }
+}
+
+/** Says who else works in the project folders an instance goes back to. */
+async function warnSharedFolders(ctx: Context, instance: Instance): Promise<void> {
+  const projects = await loadOrFail(ctx.store, projectsSpec);
+  const instances = await loadOrFail(ctx.store, instancesSpec);
+  for (const folder of instance.folders ?? []) {
+    const project = projects.find((p) => p.id === folder.projectId);
+    if (folder.worktree || !project) continue;
+    const holder = mainFolderHolder(project, instances, instance.id);
+    if (holder) ctx.io.out(`Warning: instance ${short(holder.id)} also works in ${project.path}.`);
+  }
 }
 
 export async function resumeCommand(args: readonly string[], ctx: Context): Promise<void> {
-  const { instance, facts } = await sync(ctx, await chosen(args, ctx, 'resume'));
-  const resumed = unwrap(
-    transition(instance, 'resume', { running: isRunning(instance, facts), now: ctx.now() }),
-  );
-  if (!(await folderExists(ctx, resumed.environment, resumed.cwd))) {
-    throw new CommandError(`The folder is gone: ${resumed.cwd}`);
+  const { instance, facts } = await sync(ctx, (await chosen(args, ctx, 'resume')).instance);
+  const running = isRunning(instance, facts);
+  // Refused before anything is made again.
+  unwrap(transition(instance, 'resume', { running, now: ctx.now() }));
+  await restoreWorktrees(ctx, instance);
+  if (!(await folderExists(ctx, instance.environment, instance.cwd))) {
+    throw new CommandError(`The folder is gone: ${instance.cwd}`);
   }
-  await replace(ctx, resumed);
+  const resumed = await change(ctx, instance.id, (current) =>
+    unwrap(transition(followed(current, facts, ctx.now()), 'resume', { running, now: ctx.now() })),
+  );
+  await warnSharedFolders(ctx, resumed);
   const sessionId = currentSessionId(resumed) ?? '';
   // A session closed before its first message left nothing to resume.
   const mode = facts.some((f) => f.sessionId === sessionId) ? 'resume' : 'start';
@@ -251,17 +601,23 @@ export async function putAsideCommand(
   args: readonly string[],
   ctx: Context,
 ): Promise<void> {
-  const { instance, facts } = await sync(ctx, await chosen(args, ctx, action));
-  const moved = unwrap(
-    transition(instance, action, { running: isRunning(instance, facts), now: ctx.now() }),
+  const picked = await chosen(args, ctx, action);
+  const { instance, facts } = await sync(ctx, picked.instance);
+  const running = isRunning(instance, facts);
+  // Refused before any worktree is touched.
+  unwrap(transition(instance, action, { running, now: ctx.now() }));
+  if (action === 'archive') await removeWorktrees(ctx, instance, picked.force);
+  const moved = await change(ctx, instance.id, (current) =>
+    unwrap(transition(followed(current, facts, ctx.now()), action, { running, now: ctx.now() })),
   );
-  await replace(ctx, moved);
   ctx.io.out(`Instance ${label(moved)} is now ${moved.state}.`);
 }
 
 export async function forgetCommand(args: readonly string[], ctx: Context): Promise<void> {
-  const { instance, facts } = await sync(ctx, await chosen(args, ctx, 'forget'));
+  const picked = await chosen(args, ctx, 'forget');
+  const { instance, facts } = await sync(ctx, picked.instance);
   unwrap(canForget(instance, isRunning(instance, facts)));
+  await removeWorktrees(ctx, instance, picked.force);
   await remove(ctx, instance.id);
   ctx.io.out(`Forgot instance ${label(instance)}. The agent's own files are untouched.`);
 }

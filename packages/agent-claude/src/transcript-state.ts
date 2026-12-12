@@ -58,6 +58,22 @@ function isPrompt(record: Json): boolean {
   return contentItems(record).some((item) => item.type === 'text');
 }
 
+/**
+ * What a command the agent CLI answers itself (`/compact`, `/model`) writes
+ * when it is done: an ordinary user record, with no turn end after it.
+ */
+function isCommandOutput(record: Json): boolean {
+  if (record.isSidechain === true) return false;
+  const message = record.message;
+  if (!isObject(message)) return false;
+  const content = message.content;
+  const first = typeof content === 'string' ? content : str(contentItems(record)[0]?.text);
+  return (
+    first?.startsWith('<local-command-stdout>') === true ||
+    first?.startsWith('<local-command-stderr>') === true
+  );
+}
+
 /** The record the agent CLI writes when the user stops a turn (Escape). */
 function isInterruption(record: Json): boolean {
   if (record.isSidechain === true) return false;
@@ -130,6 +146,10 @@ export function applyRecord(state: TranscriptState, record: unknown): Transcript
       if (isInterruption(record) && at) {
         // Whatever was running is abandoned with the turn.
         return { ...next, interruptedAt: at, openTools: {} };
+      }
+      if (isCommandOutput(record) && at) {
+        // The command ended: no turn is open because of it.
+        return { ...next, lastTurnEndAt: later(next.lastTurnEndAt, at) };
       }
       if (isPrompt(record) && at) {
         next = {

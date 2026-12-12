@@ -36,3 +36,7 @@ export * from './agent/events.js';
 export * from './domain/settings.js';
 export * from './app/prompts.js';
 export * from './app/alerts.js';
+export * from './app/preflight.js';
+export * from './app/worktrees.js';
+export * from './app/doctor.js';
+export * from './agent/status-file.js';

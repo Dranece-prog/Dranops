@@ -9,6 +9,17 @@ import type { TicketRef } from './ticket.js';
  */
 export type InstanceState = 'active' | 'sleeping' | 'archived';
 
+/** A folder an instance works in. */
+export interface InstanceFolder {
+  readonly projectId: string;
+  /** In the project's own environment: a Linux path for a WSL project. */
+  readonly path: string;
+  /** A worktree Dranops created for the instance, rather than the project folder. */
+  readonly worktree: boolean;
+  /** The branch Dranops put it on, if any. */
+  readonly branch?: string;
+}
+
 /** One piece of work Dranops started: an agent conversation tied to projects and maybe a ticket. */
 export interface Instance {
   readonly id: string;
@@ -20,6 +31,8 @@ export interface Instance {
   /** Where the agent CLI runs and its working directory there. */
   readonly environment: Environment;
   readonly cwd: string;
+  /** Its folders, main project first; absent on instances recorded before v3. */
+  readonly folders?: readonly InstanceFolder[];
   readonly state: InstanceState;
   readonly createdAt: string;
   readonly lastSeenAt: string;

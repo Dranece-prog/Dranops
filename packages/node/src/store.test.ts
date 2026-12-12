@@ -127,3 +127,54 @@ describe('writeFileAtomic', () => {
     expect(attempts).toBe(1);
   });
 });
+
+describe('FileStore.update', () => {
+  const named = (id: string, key: string): Project => ({ ...project, id, key });
+
+  it('keeps the changes of writers that overlap', async () => {
+    const store = new FileStore(dir);
+    const add = (n: number) =>
+      store.update(projectsSpec, async (items) => {
+        // Give the other writers time to interleave if nothing stopped them.
+        await new Promise((resolve) => setTimeout(resolve, 3));
+        return [...items, named(`p${String(n)}`, `K${'ABCDEFGHIJ'.charAt(n)}`)];
+      });
+    await Promise.all(Array.from({ length: 10 }, (_, n) => add(n)));
+    const loaded = await store.load(projectsSpec);
+    expect(loaded.ok && loaded.value.map((p) => p.id).sort()).toEqual(
+      Array.from({ length: 10 }, (_, n) => `p${String(n)}`),
+    );
+    expect(readdirSync(dir)).toEqual(['projects.json']);
+  });
+
+  it('writes nothing when the change throws, and releases the lock', async () => {
+    const store = new FileStore(dir);
+    await store.save(projectsSpec, [project]);
+    await expect(
+      store.update(projectsSpec, () => {
+        throw new Error('refused');
+      }),
+    ).rejects.toThrow('refused');
+    await expect(store.load(projectsSpec)).resolves.toEqual({ ok: true, value: [project] });
+    expect(readdirSync(dir)).toEqual(['projects.json']);
+  });
+
+  it('does not rewrite the file when nothing changed', async () => {
+    const store = new FileStore(dir);
+    await store.save(projectsSpec, [project]);
+    const before = (await fsp.stat(store.pathOf(projectsSpec))).mtimeMs;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await store.update(projectsSpec, (items) => items);
+    expect((await fsp.stat(store.pathOf(projectsSpec))).mtimeMs).toBe(before);
+  });
+
+  it('reports a corrupt file and leaves it as it is', async () => {
+    const store = new FileStore(dir);
+    await fsp.writeFile(store.pathOf(projectsSpec), '{ not json');
+    await expect(store.update(projectsSpec, () => [])).resolves.toEqual({
+      ok: false,
+      error: 'projects: not valid JSON',
+    });
+    expect(await fsp.readFile(store.pathOf(projectsSpec), 'utf8')).toBe('{ not json');
+  });
+});

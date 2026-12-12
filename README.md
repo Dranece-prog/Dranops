@@ -46,6 +46,12 @@ dranops project add <folder>                  # a Windows, macOS or Linux folder
 dranops project add --wsl <distro> <path>     # a folder inside WSL
 dranops ticket add --project <KEY> --title "Do something"
 dranops start --ticket <KEY-n>                # agent session on a ticket, in this terminal
+                                              #   (on branch feat/<KEY-n>_<short-name>;
+                                              #   --branch <name> or --no-branch to choose)
+dranops fetch <project>                       # refresh origin (the only call that uses the network)
+dranops usage                                # plan quotas (5-hour and 7-day windows) and their resets
+dranops doctor [--verify]                    # agent CLI, git, Node.js on each side; --verify checks the hooks
+dranops worktree list                         # worktrees of instances, with branch, age and size
 dranops resume <instance|ticket>              # bring its conversation back
 dranops sleep|archive|forget <instance>       # put it aside, or drop it from Dranops
 dranops sessions --watch                      # agent sessions and what needs you
@@ -65,7 +71,11 @@ running and your own status line is still shown.
 
 For a project inside WSL, the session runs with the agent CLI of the
 distribution when it has one, otherwise with the Windows one;
-`dranops project set <KEY> --agent-side windows|wsl|auto` chooses.
+`dranops project set <KEY> --agent-side windows|wsl|auto` chooses. The Windows
+agent CLI does not change files inside a distribution without your approval, so
+the distribution's own agent CLI is the one to prefer. A ticket whose projects
+are on both sides needs one instance per side; `start` says which project it
+leaves out.
 
 ## Layout
 

@@ -1,7 +1,11 @@
 import type {
   AgentAdapter,
+  StatusFile,
+  SwitchPlan,
+  WorktreePlan,
   CollectionSpec,
   Environment,
+  GitState,
   HookEvent,
   LaunchRequest,
   PathRules,
@@ -15,12 +19,29 @@ export interface Io {
 
 export interface Store {
   load<T>(spec: CollectionSpec<T>): Promise<Result<T[]>>;
-  save<T>(spec: CollectionSpec<T>, items: readonly T[]): Promise<void>;
+  /**
+   * Changes a collection as one step no other process can interleave with:
+   * `change` gets the current items and returns the new ones (the same array to
+   * write nothing); if it throws, nothing is written.
+   */
+  update<T>(
+    spec: CollectionSpec<T>,
+    change: (items: T[]) => readonly T[] | Promise<readonly T[]>,
+  ): Promise<Result<readonly T[]>>;
 }
 
 export interface Git {
   root(dir: string): Promise<string | undefined>;
   baseBranch(root: string): Promise<string | undefined>;
+  /** What the preflight decides on; undefined when git cannot read the repository. */
+  state(root: string): Promise<GitState | undefined>;
+  switchTo(root: string, plan: SwitchPlan): Promise<Result<void>>;
+  /** The only call that uses the network; run on request only. */
+  fetch(root: string): Promise<Result<void>>;
+  addWorktree(root: string, place: string, plan: WorktreePlan): Promise<Result<void>>;
+  /** `git status --porcelain` lines of a worktree; undefined when it is gone. */
+  worktreeChanges(place: string): Promise<string[] | undefined>;
+  removeWorktree(root: string, place: string, force: boolean): Promise<Result<void>>;
 }
 
 /** What was found inside a WSL distribution to run sessions there. */
@@ -51,16 +72,43 @@ export interface Context {
   readonly newId: () => string;
   readonly cwd: string;
   readonly rules: PathRules;
+  /**
+   * Where the worktrees of a project in this environment go: `<data>/worktrees` on
+   * the host, `~/.dranops/worktrees` inside a distribution. Undefined when it
+   * cannot be known (a distribution that cannot be reached).
+   */
+  readonly worktreeRoot: (environment: Environment) => Promise<string | undefined>;
+  /** Bytes in a folder of that environment; undefined when it cannot be measured. */
+  readonly folderSize: (environment: Environment, folder: string) => Promise<number | undefined>;
   /** Resolves a user-given path against `cwd`; undefined when it is not an existing folder. */
   readonly existingFolder: (p: string) => Promise<string | undefined>;
   readonly agent: AgentAdapter;
   /** Runs the agent CLI in this terminal until the user leaves it. */
   readonly launch: (request: LaunchRequest, where: LaunchPlace) => Promise<Result<number>>;
+  /** What is installed where the agent CLI runs; each answer is undefined when not found. */
+  readonly tools: {
+    /** The agent CLI of this side, with its version when it could be read. */
+    readonly agent: (
+      environment: Environment,
+      wslAgent?: string,
+    ) => Promise<{ readonly path: string; readonly version?: string } | undefined>;
+    readonly git: (environment: Environment) => Promise<string | undefined>;
+    /** Version of the Node.js running Dranops, which runs the hooks on this machine. */
+    readonly hostNode: string;
+    /** An empty throw-away folder for a verification session. */
+    readonly scratchFolder: (
+      environment: Environment,
+    ) => Promise<{ readonly path: string; readonly remove: () => Promise<void> } | undefined>;
+  };
   /** Looks for the agent CLI and Node.js in a distribution; undefined when it cannot be reached. */
   readonly wslAgent: (distro: string) => Promise<WslAgentFound | undefined>;
   /** Files written by the hooks of the sessions Dranops started. */
   readonly hooks: {
     readonly events: (sessionId: string) => Promise<readonly HookEvent[]>;
+    /** Cost, context and quota figures the status line left for a session. */
+    readonly status: (sessionId: string) => Promise<StatusFile | undefined>;
+    /** The figures of every session that left some. */
+    readonly allStatus: () => Promise<readonly StatusFile[]>;
     /** Removes the files of sessions silent for a day. */
     readonly cleanup: () => Promise<void>;
   };
@@ -77,6 +125,16 @@ export class UsageError extends Error {}
 
 export async function loadOrFail<T>(store: Store, spec: CollectionSpec<T>): Promise<T[]> {
   const result = await store.load(spec);
+  if (!result.ok) throw new CommandError(result.error);
+  return result.value;
+}
+
+export async function updateOrFail<T>(
+  store: Store,
+  spec: CollectionSpec<T>,
+  change: (items: T[]) => readonly T[] | Promise<readonly T[]>,
+): Promise<readonly T[]> {
+  const result = await store.update(spec, change);
   if (!result.ok) throw new CommandError(result.error);
   return result.value;
 }

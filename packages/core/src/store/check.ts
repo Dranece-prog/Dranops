@@ -9,6 +9,8 @@ export const isString: Check = (v) => (typeof v === 'string' ? undefined : 'expe
 export const isNonEmptyString: Check = (v) =>
   typeof v === 'string' && v.trim() !== '' ? undefined : 'expected a non-empty string';
 
+export const isBoolean: Check = (v) => (typeof v === 'boolean' ? undefined : 'expected a boolean');
+
 export function isOneOf(values: readonly string[]): Check {
   return (v) =>
     typeof v === 'string' && values.includes(v)

@@ -1,7 +1,7 @@
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 
-import { parseEvents, type HookEvent } from '@dranops/core';
+import { parseEvents, parseStatusFile, type HookEvent, type StatusFile } from '@dranops/core';
 
 const SAFE_ID = /^[A-Za-z0-9-]+$/;
 
@@ -11,6 +11,33 @@ export async function readSessionEvents(dataDir: string, sessionId: string): Pro
   const file = path.join(dataDir, 'events', `${sessionId}.jsonl`);
   const text = await fsp.readFile(file, 'utf8').catch(() => '');
   return parseEvents(text);
+}
+
+/** Cost, context and quota figures of a session; none when Dranops did not start it. */
+export async function readSessionStatus(
+  dataDir: string,
+  sessionId: string,
+): Promise<StatusFile | undefined> {
+  if (!SAFE_ID.test(sessionId)) return undefined;
+  const text = await fsp
+    .readFile(path.join(dataDir, 'status', `${sessionId}.json`), 'utf8')
+    .catch(() => '');
+  return parseStatusFile(text);
+}
+
+/** The figures of every session that left a readable status file. */
+export async function readAllStatus(dataDir: string): Promise<StatusFile[]> {
+  const folder = path.join(dataDir, 'status');
+  const names = await fsp.readdir(folder).catch(() => [] as string[]);
+  const found: StatusFile[] = [];
+  for (const name of names) {
+    // Temporary files end in .tmp: a file being replaced is read as it was.
+    if (!name.endsWith('.json')) continue;
+    const text = await fsp.readFile(path.join(folder, name), 'utf8').catch(() => '');
+    const file = parseStatusFile(text);
+    if (file) found.push(file);
+  }
+  return found;
 }
 
 /** Removes event and status files nothing has written for `maxAgeMs`. */

@@ -1,4 +1,5 @@
 import { parseEnvironment } from '../domain/environment.js';
+import type { VerifiedVersion } from '../app/doctor.js';
 import type { Instance } from '../domain/instance.js';
 import { AGENT_SIDES, PROJECT_KEY_PATTERN, type Project } from '../domain/project.js';
 import { TICKET_CODE_PATTERN, type Ticket } from '../domain/ticket.js';
@@ -11,6 +12,7 @@ import {
   object,
   validator,
   type Check,
+  isBoolean,
 } from './check.js';
 import type { SeenMark } from '../app/sessions.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
@@ -87,9 +89,29 @@ export const instancesSpec: CollectionSpec<Instance> = {
         state: isOneOf(['active', 'sleeping', 'archived']),
         createdAt: isNonEmptyString,
         lastSeenAt: isNonEmptyString,
+        folders: arrayOf(
+          object(
+            {
+              projectId: isNonEmptyString,
+              path: isNonEmptyString,
+              worktree: isBoolean,
+              branch: isNonEmptyString,
+            },
+            ['branch'],
+          ),
+        ),
       },
-      ['ticket'],
+      ['ticket', 'folders'],
     ),
+  ),
+};
+
+export const verifiedSpec: CollectionSpec<VerifiedVersion> = {
+  name: 'verified',
+  version: 1,
+  migrations: {},
+  validate: validator<VerifiedVersion>(
+    object({ side: isNonEmptyString, version: isNonEmptyString, at: isNonEmptyString }),
   ),
 };
 

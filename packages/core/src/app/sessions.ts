@@ -1,5 +1,6 @@
 import type { HookState } from '../agent/events.js';
 import type { SessionFacts } from '../agent/session.js';
+import { isFresh, type StatusFile } from '../agent/status-file.js';
 import {
   STATUS_ORDER,
   sessionStatus,
@@ -51,6 +52,26 @@ export interface SessionRow {
   readonly project?: Project;
   /** Set when Dranops started this conversation. */
   readonly instance?: Instance;
+  /** What the status line reported, when Dranops started the session. */
+  readonly figures?: SessionFigures;
+}
+
+/** Cost of a session so far and, while it is being updated, how full its context is. */
+export interface SessionFigures {
+  readonly costUsd?: number;
+  readonly contextPercent?: number;
+}
+
+function figuresOf(file: StatusFile | undefined, now: string): SessionFigures | undefined {
+  if (!file) return undefined;
+  const figures = {
+    ...(file.costUsd !== undefined ? { costUsd: file.costUsd } : {}),
+    // The context of a session that stopped reporting says nothing about it now.
+    ...(file.contextPercent !== undefined && isFresh(file, now)
+      ? { contextPercent: file.contextPercent }
+      : {}),
+  };
+  return Object.keys(figures).length > 0 ? figures : undefined;
 }
 
 /**
@@ -66,6 +87,7 @@ export function sessionRows(
   rules: PathRules,
   instances: readonly Instance[] = [],
   hooks: ReadonlyMap<string, HookState> = new Map(),
+  statusFiles: ReadonlyMap<string, StatusFile> = new Map(),
 ): SessionRow[] {
   const seenAt = new Map(seen.map((s) => [s.sessionId, s.seenAt]));
   const rank = (s: SessionStatus) => STATUS_ORDER.indexOf(s);
@@ -77,11 +99,13 @@ export function sessionRows(
       instance && instance.state !== 'active' && !isRunning(instance, facts)
         ? { status: instance.state, since: instance.lastSeenAt }
         : undefined;
+    const figures = figuresOf(statusFiles.get(f.sessionId), now);
     return {
       facts: f,
       status: aside ?? sessionStatus(f, seenAt.get(f.sessionId), now, hooks.get(f.sessionId)),
       ...(project ? { project } : {}),
       ...(instance ? { instance } : {}),
+      ...(figures ? { figures } : {}),
     };
   };
 

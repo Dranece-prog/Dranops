@@ -1,0 +1,130 @@
+import { HOST, type SessionFacts, type StatusFile } from '@dranops/core';
+import { describe, expect, it } from 'vitest';
+
+import { run } from '../index.js';
+import { testContext, type TestContext } from '../testing.js';
+
+async function ok(ctx: TestContext, ...argv: string[]): Promise<string[]> {
+  ctx.lines.length = 0;
+  const code = await run(argv, ctx);
+  if (code !== 0) throw new Error(`exit ${String(code)}: ${ctx.errors.join(' / ')}`);
+  return [...ctx.lines];
+}
+
+const NOW = '2026-01-01T00:00:00.000Z';
+const NOW_S = Date.parse(NOW) / 1000;
+const ago = (seconds: number): string => new Date(Date.parse(NOW) - seconds * 1000).toISOString();
+
+const reading = (
+  session: string,
+  seconds: number,
+  extra: Partial<StatusFile> = {},
+): StatusFile => ({
+  session,
+  ts: ago(seconds),
+  ...extra,
+});
+
+describe('usage', () => {
+  it('shows each quota window with its reset and the age of the reading', async () => {
+    const ctx = testContext({
+      statusFiles: {
+        a: reading('a', 30, {
+          fiveHour: { used: 0, resetsAt: NOW_S + 3 * 3600 + 20 * 60 },
+          sevenDay: { used: 39, resetsAt: NOW_S + 2 * 86400 + 3 * 3600 },
+        }),
+      },
+    });
+    expect(await ok(ctx, 'usage')).toEqual([
+      '5-hour window  0% used, resets in 3h 20m (reading 30s ago)',
+      '7-day window   39% used, resets in 2d 3h (reading 30s ago)',
+    ]);
+  });
+
+  it('says when a reading is old, and when a window has reset since', async () => {
+    const ctx = testContext({
+      statusFiles: {
+        a: reading('a', 7200, {
+          fiveHour: { used: 80, resetsAt: NOW_S - 600 },
+          sevenDay: { used: 50, resetsAt: NOW_S + 5 * 3600 },
+        }),
+      },
+    });
+    expect(await ok(ctx, 'usage')).toEqual([
+      '5-hour window  reset since the last reading (2h ago): usage not known',
+      '7-day window   50% used, resets in 5h (reading 2h ago, may be out of date)',
+    ]);
+  });
+
+  it('takes each window from the newest reading, and copes with a missing reset time', async () => {
+    const ctx = testContext({
+      statusFiles: {
+        old: reading('old', 3600, {
+          fiveHour: { used: 90, resetsAt: NOW_S + 60 },
+          sevenDay: { used: 20 },
+        }),
+        new: reading('new', 60, { fiveHour: { used: 10, resetsAt: NOW_S + 45 * 60 } }),
+      },
+    });
+    expect(await ok(ctx, 'usage')).toEqual([
+      '5-hour window  10% used, resets in 45m (reading 1m ago)',
+      '7-day window   20% used (reading 1h ago, may be out of date)',
+    ]);
+  });
+
+  it('says where the figures come from when there are none', async () => {
+    const ctx = testContext({ statusFiles: { a: reading('a', 10, { costUsd: 1 }) } });
+    expect(await ok(ctx, 'usage')).toEqual([
+      'No usage figures yet. Quotas are read from sessions started with Dranops, while they run.',
+    ]);
+  });
+});
+
+describe('sessions: cost and context', () => {
+  const session = (id: string): SessionFacts => ({
+    sessionId: id,
+    environment: HOST,
+    alive: true,
+    midTurn: false,
+  });
+
+  it('adds COST and CTX columns once a session has figures', async () => {
+    const ctx = testContext({
+      sessions: [session('with-figures'), session('without')],
+      statusFiles: {
+        'with-figures': reading('with-figures', 20, { costUsd: 0.2067832, contextPercent: 12 }),
+      },
+    });
+    const [header, ...rows] = await ok(ctx, 'sessions');
+    expect(header).toMatch(/^STATUS\s+PROJECT\s+COST\s+CTX\s+AGE\s+SESSION/);
+    expect(rows.find((r) => r.includes('with-fig'))).toMatch(/\$0\.21\s+12%\s/);
+    expect(rows.find((r) => r.includes('without'))).not.toMatch(/\$/);
+  });
+
+  it('shows a cost below a cent as such, and no context once it stopped updating', async () => {
+    const ctx = testContext({
+      sessions: [session('quiet')],
+      statusFiles: { quiet: reading('quiet', 7200, { costUsd: 0.004, contextPercent: 55 }) },
+    });
+    const [, row] = await ok(ctx, 'sessions');
+    expect(row).toMatch(/<\$0\.01\s/);
+    expect(row).not.toMatch(/55%/);
+  });
+
+  it('has no such columns without figures', async () => {
+    const ctx = testContext({ sessions: [session('plain')] });
+    expect((await ok(ctx, 'sessions'))[0]).not.toMatch(/COST|CTX/);
+  });
+
+  it('gives the figures in --json', async () => {
+    const ctx = testContext({
+      sessions: [session('a')],
+      statusFiles: { a: reading('a', 20, { costUsd: 1.5, contextPercent: 30 }) },
+    });
+    const parsed = JSON.parse((await ok(ctx, 'sessions', '--json')).join('\n')) as Record<
+      string,
+      unknown
+    >[];
+    expect(parsed[0]).toMatchObject({ costUsd: 1.5, contextPercent: 30 });
+  });
+});

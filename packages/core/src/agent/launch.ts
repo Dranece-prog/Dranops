@@ -6,8 +6,12 @@ export interface LaunchRequest {
   /** Per-session settings file, when Dranops adds hooks to the session. */
   readonly settingsFile?: string;
   readonly model?: string;
+  /** Ask for the agent CLI's cheapest model, whatever its name; `model` wins. */
+  readonly cheapestModel?: boolean;
   readonly agent?: string;
   /** Extra folders the session may work in (the other projects of a ticket). */
   readonly extraDirs?: readonly string[];
   readonly prompt?: string;
+  /** Print the answer and exit instead of opening the interactive interface. */
+  readonly nonInteractive?: boolean;
 }

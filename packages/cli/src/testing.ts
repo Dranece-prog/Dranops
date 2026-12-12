@@ -4,12 +4,16 @@ import {
   fail,
   ok,
   formatEnvironment,
+  toWslUnc,
+  type WorktreePlan,
   type CollectionSpec,
   type Environment,
+  type GitState,
   type HookEvent,
   type LaunchRequest,
   type Result,
   type SessionFacts,
+  type StatusFile,
 } from '@dranops/core';
 
 import type { Context, Git, LaunchPlace, Store, WslAgentFound } from './context.js';
@@ -23,13 +27,43 @@ export class MemoryStore implements Store {
     return Promise.resolve(text === undefined ? ok([]) : decodeCollection(spec, text));
   }
 
-  save<T>(spec: CollectionSpec<T>, items: readonly T[]): Promise<void> {
-    this.files.set(spec.name, encodeCollection(spec, items));
-    return Promise.resolve();
+  async update<T>(
+    spec: CollectionSpec<T>,
+    change: (items: T[]) => readonly T[] | Promise<readonly T[]>,
+  ): Promise<Result<readonly T[]>> {
+    const loaded = await this.load(spec);
+    if (!loaded.ok) return loaded;
+    const next = await change(loaded.value);
+    if (next !== loaded.value) this.files.set(spec.name, encodeCollection(spec, next));
+    return ok(next);
+  }
+}
+
+/** A folder of an environment as the host sees it: WSL folders through their UNC path. */
+function seenFromHost(environment: Environment, folder: string): string {
+  return environment.kind === 'wsl'
+    ? toWslUnc({ distro: environment.distro, linuxPath: folder })
+    : folder;
+}
+
+function describePlan(plan: WorktreePlan): string {
+  switch (plan.mode) {
+    case 'create':
+      return `create ${plan.name} from ${plan.from}`;
+    case 'join':
+      return `join ${plan.name}${plan.remoteOnly ? ' (from origin)' : ''}`;
+    case 'detached':
+      return `detached at ${plan.from}`;
   }
 }
 
 export interface TestContext extends Context {
+  /** Branch changes, worktrees and fetches asked of the fake git, in order. */
+  readonly gitCalls: string[];
+  /** Worktree path → its `git status --porcelain` lines; clean when absent. */
+  readonly worktreeChanges: Map<string, string[]>;
+  /** Folder → size in bytes, for `worktree list`. */
+  readonly folderSizes: Map<string, number>;
   readonly lines: string[];
   readonly errors: string[];
   readonly store: MemoryStore;
@@ -37,6 +71,12 @@ export interface TestContext extends Context {
   sessions: SessionFacts[];
   /** Number of times old hook files were cleaned up. */
   readonly cleanups: () => number;
+  /** Throw-away folders removed so far. */
+  readonly scratchRemoved: () => string[];
+  /** Changes which WSL distributions are running. */
+  readonly setDistros: (running: readonly string[]) => void;
+  /** Pretends the agent CLI of a side was updated. */
+  readonly setAgentVersion: (environment: string, version: string) => void;
   /** Number of sleeps so far (one per watch refresh). */
   readonly sleeps: () => number;
   /** Launches asked of the agent CLI, in order. */
@@ -56,6 +96,10 @@ export interface TestSetup {
   readonly repos?: Readonly<Record<string, string>>;
   /** "<environment> <root>" → base branch. */
   readonly branches?: Readonly<Record<string, string>>;
+  /** "<environment> <root>" → what git says about that repository; none: unreadable. */
+  readonly gitStates?: Readonly<Record<string, GitState>>;
+  /** "<environment> <root>" → why a switch or a fetch there fails. */
+  readonly gitFailures?: Readonly<Record<string, string>>;
   /** Running WSL distributions. */
   readonly distros?: readonly string[];
   readonly sessions?: SessionFacts[];
@@ -67,6 +111,16 @@ export interface TestSetup {
   readonly onSleep?: (sleeps: number, ctx: TestContext) => void;
   /** What each distribution has to run sessions; unknown distributions cannot be reached. */
   readonly wslAgents?: Readonly<Record<string, WslAgentFound>>;
+  /** "<environment>" → the agent CLI found there. */
+  readonly agents?: Readonly<Record<string, { path: string; version?: string }>>;
+  /** "<environment>" → git's version. */
+  readonly gitVersions?: Readonly<Record<string, string>>;
+  /** Version of the Node.js running Dranops. */
+  readonly nodeVersion?: string;
+  /** Events a verification session writes, in order (all of them by default). */
+  readonly verifyEvents?: readonly string[];
+  /** Status-line figures per session id. */
+  readonly statusFiles?: Readonly<Record<string, StatusFile>>;
   /** Hook events per session id. */
   readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
@@ -80,6 +134,8 @@ export function testContext({
   folders = [],
   repos = {},
   branches = {},
+  gitStates = {},
+  gitFailures = {},
   sessions = [],
   watchRefreshes = 1,
   distros = [],
@@ -87,6 +143,11 @@ export function testContext({
   launchExit = 0,
   events = {},
   clockStep = 0,
+  statusFiles = {},
+  agents = {},
+  gitVersions = {},
+  nodeVersion = '22.4.0',
+  verifyEvents = ['SessionStart', 'UserPromptSubmit', 'Stop', 'SessionEnd'],
   wslAgents = {},
   onSleep,
 }: TestSetup = {}): TestContext {
@@ -95,19 +156,96 @@ export function testContext({
   let ids = 0;
   let sleeps = 0;
   let cleanups = 0;
+  let scratchMade = 0;
+  let runningNow = [...distros];
+  // Folders that exist, as the host sees them; worktrees come and go.
+  const known = new Set(folders);
   // Answers are keyed by "<environment> <path>", e.g. "host /work/api" or "wsl:Ubuntu /home/user/app".
   const git = (environment: Environment): Git => {
     const env = formatEnvironment(environment);
     return {
       root: (dir) => Promise.resolve(repos[`${env} ${dir}`]),
       baseBranch: (root) => Promise.resolve(branches[`${env} ${root}`]),
+      state: (root) => Promise.resolve(gitStates[`${env} ${root}`]),
+      switchTo: (root, plan) => {
+        const failure = gitFailures[`${env} ${root}`];
+        if (failure !== undefined) return Promise.resolve(fail(failure));
+        gitCalls.push(`${env} ${root}: ${describePlan(plan)}`);
+        return Promise.resolve(ok(undefined));
+      },
+      addWorktree: (root, place, plan) => {
+        const failure = gitFailures[`${env} ${root}`];
+        if (failure !== undefined) return Promise.resolve(fail(failure));
+        gitCalls.push(`${env} ${root}: worktree add ${place} ${describePlan(plan)}`);
+        known.add(seenFromHost(environment, place));
+        return Promise.resolve(ok(undefined));
+      },
+      worktreeChanges: (place) =>
+        Promise.resolve(
+          known.has(seenFromHost(environment, place))
+            ? [...(worktreeChanges.get(place) ?? [])]
+            : undefined,
+        ),
+      removeWorktree: (root, place, force) => {
+        gitCalls.push(`${env} ${root}: worktree remove ${place}${force ? ' --force' : ''}`);
+        known.delete(seenFromHost(environment, place));
+        return Promise.resolve(ok(undefined));
+      },
+      fetch: (root) => {
+        const failure = gitFailures[`${env} ${root}`];
+        if (failure !== undefined) return Promise.resolve(fail(failure));
+        gitCalls.push(`${env} ${root}: fetch`);
+        return Promise.resolve(ok(undefined));
+      },
     };
   };
+  const agentsNow = { ...agents };
+  const scratch: string[] = [];
+  const eventsNow: Record<string, readonly HookEvent[]> = { ...events };
+  const gitCalls: string[] = [];
+  const worktreeChanges = new Map<string, string[]>();
+  const folderSizes = new Map<string, number>();
   const launches: TestContext['launches'] = [];
   const ctx: TestContext = {
     launches,
+    gitCalls,
+    worktreeChanges,
+    folderSizes,
+    worktreeRoot: (environment) =>
+      Promise.resolve(
+        environment.kind === 'wsl' ? '/home/user/.dranops/worktrees' : '/data/worktrees',
+      ),
+    folderSize: (_environment, folder) => Promise.resolve(folderSizes.get(folder)),
+    scratchRemoved: () => [...scratch],
+    setAgentVersion: (environment, version) => {
+      const found = agentsNow[environment];
+      if (found) agentsNow[environment] = { ...found, version };
+    },
+    tools: {
+      agent: (environment) => Promise.resolve(agentsNow[formatEnvironment(environment)]),
+      git: (environment) => Promise.resolve(gitVersions[formatEnvironment(environment)]),
+      hostNode: nodeVersion,
+      scratchFolder: () => {
+        const path = `/tmp/scratch-${String(++scratchMade)}`;
+        return Promise.resolve({
+          path,
+          remove: () => {
+            scratch.push(path);
+            return Promise.resolve();
+          },
+        });
+      },
+    },
     launch: (request, where) => {
       if (launchError !== undefined) return Promise.resolve(fail(launchError));
+      if (request.nonInteractive === true) {
+        // A verification session leaves its events behind, like the real hooks.
+        eventsNow[request.sessionId] = verifyEvents.map((event) => ({
+          event,
+          ts: '2026-01-01T00:00:00.000Z',
+          instance: where.instanceId,
+        }));
+      }
       launches.push({
         request,
         cwd: where.cwd,
@@ -125,12 +263,15 @@ export function testContext({
     io: { out: (l) => lines.push(l), err: (l) => errors.push(l) },
     store: new MemoryStore(),
     git,
-    runningDistros: () => Promise.resolve(distros),
+    setDistros: (running) => {
+      runningNow = [...running];
+    },
+    runningDistros: () => Promise.resolve(runningNow),
     now: () => new Date(Date.parse('2026-01-01T00:00:00.000Z') + sleeps * clockStep).toISOString(),
     newId: () => `id-${String(++ids)}`,
     cwd: '/work',
     rules: { caseInsensitive: false },
-    existingFolder: (p) => Promise.resolve(folders.includes(p) ? p : undefined),
+    existingFolder: (p) => Promise.resolve(known.has(p) ? p : undefined),
     agent: {
       // Like the real adapter: ended sessions only when asked for.
       snapshot: (options) =>
@@ -144,7 +285,9 @@ export function testContext({
         ),
     },
     hooks: {
-      events: (id) => Promise.resolve(events[id] ?? []),
+      events: (id) => Promise.resolve(eventsNow[id] ?? []),
+      status: (id) => Promise.resolve(statusFiles[id]),
+      allStatus: () => Promise.resolve(Object.values(statusFiles)),
       cleanup: () => {
         cleanups++;
         return Promise.resolve();

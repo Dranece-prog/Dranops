@@ -13,7 +13,14 @@ import {
   type TicketChanges,
 } from '@dranops/core';
 
-import { CommandError, loadOrFail, unwrap, UsageError, type Context } from '../context.js';
+import {
+  CommandError,
+  loadOrFail,
+  unwrap,
+  updateOrFail,
+  UsageError,
+  type Context,
+} from '../context.js';
 import { json, table } from '../format.js';
 
 export const TICKET_USAGE = [
@@ -57,28 +64,39 @@ export async function ticketCommand(args: readonly string[], ctx: Context): Prom
     return ticket;
   };
   const save = async (changes: TicketChanges, message: (t: Ticket) => string): Promise<void> => {
-    const updated = unwrap(editTicket(target(), projects, changes, ctx.now()));
-    await ctx.store.save(ticketsSpec, replaceTicket(tickets, updated));
-    ctx.io.out(message(updated));
+    const { ref } = target();
+    let updated: Ticket | undefined;
+    await updateOrFail(ctx.store, ticketsSpec, (fresh) => {
+      const current = fresh.find((t) => t.ref.id === ref.id);
+      if (!current) throw new CommandError(`No ticket "${ref.id}".`);
+      updated = unwrap(editTicket(current, projects, changes, ctx.now()));
+      return replaceTicket(fresh, updated);
+    });
+    if (updated) ctx.io.out(message(updated));
   };
 
   switch (sub) {
     case 'add': {
       if (values.title === undefined) throw new UsageError('ticket add needs --title');
-      const ticket = unwrap(
-        addTicket(
-          tickets,
-          projects,
-          {
-            projectRefs: values.project ?? [],
-            title: values.title,
-            ...(values.body !== undefined ? { body: values.body } : {}),
-          },
-          ctx.now(),
-        ),
-      );
-      await ctx.store.save(ticketsSpec, [...tickets, ticket]);
-      ctx.io.out(`Created ${ticket.ref.id}: ${ticket.title}`);
+      const { title, body } = values;
+      let ticket: Ticket | undefined;
+      // The number is chosen under the lock: two additions never get the same one.
+      await updateOrFail(ctx.store, ticketsSpec, (fresh) => {
+        ticket = unwrap(
+          addTicket(
+            fresh,
+            projects,
+            {
+              projectRefs: values.project ?? [],
+              title,
+              ...(body !== undefined ? { body } : {}),
+            },
+            ctx.now(),
+          ),
+        );
+        return [...fresh, ticket];
+      });
+      if (ticket) ctx.io.out(`Created ${ticket.ref.id}: ${ticket.title}`);
       return;
     }
     case 'list': {

@@ -30,8 +30,11 @@ model provider.
 ## Stack
 
 - Node >= 20, ESM, TypeScript (`strict`, `noUncheckedIndexedAccess`).
-- npm workspaces: `packages/core` (pure TS, no I/O framework) and
-  `packages/cli`. Room is left for `apps/desktop`; no Electron or UI yet.
+- npm workspaces: `packages/core` (pure TS, no I/O framework),
+  `packages/node` (files, processes, git, WSL), `packages/agent-claude` (the
+  only place that knows the agent CLI), `packages/hooks` (plain `.mjs` scripts
+  the agent CLI runs) and `packages/cli`. Room is left for `apps/desktop`; no
+  Electron or UI yet.
 - Workspace packages expose a `dranops-source` export condition pointing at
   `src/`; type-checking and Vitest use it, so neither needs a prior build.
   `tsconfig.build.json` turns it off so builds read compiled `dist/`.

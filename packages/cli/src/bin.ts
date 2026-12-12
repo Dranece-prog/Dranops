@@ -10,6 +10,12 @@ import {
   FileStore,
   hostGit,
   findWslAgent,
+  folderSize,
+  hostAgentVersion,
+  readAllStatus,
+  readSessionStatus,
+  hostGitVersion,
+  hostScratchFolder,
   hostProcesses,
   readSessionEvents,
   removeOldSessionFiles,
@@ -17,7 +23,11 @@ import {
   runningDistros,
   wslGit,
   wslHome,
+  wslAgentVersion,
+  wslFolderSize,
+  wslGitVersion,
   wslProcesses,
+  wslScratchFolder,
 } from '@dranops/node';
 
 import { agentHomes } from './homes.js';
@@ -49,6 +59,14 @@ process.exitCode = await run(process.argv.slice(2), {
   cwd,
   // Windows and default macOS file systems ignore letter case.
   rules: { caseInsensitive: process.platform === 'win32' || process.platform === 'darwin' },
+  worktreeRoot: async (environment) => {
+    if (environment.kind === 'host') return path.join(dataDir, 'worktrees');
+    // On the distribution's own file system: never through a Windows drive.
+    const home = await wslHome(environment.distro);
+    return home === undefined ? undefined : `${home}/.dranops/worktrees`;
+  },
+  folderSize: (environment, folder) =>
+    environment.kind === 'wsl' ? wslFolderSize(environment.distro, folder) : folderSize(folder),
   existingFolder: async (p) => {
     const full = path.resolve(cwd, p);
     const stat = await fsp.stat(full).catch(() => undefined);
@@ -63,9 +81,24 @@ process.exitCode = await run(process.argv.slice(2), {
     ),
   ),
   launch: hostLaunch(dataDir),
+  tools: {
+    agent: (environment, wslAgent) =>
+      environment.kind === 'wsl'
+        ? wslAgent === undefined
+          ? Promise.resolve(undefined)
+          : wslAgentVersion(environment.distro, wslAgent)
+        : hostAgentVersion(),
+    git: (environment) =>
+      environment.kind === 'wsl' ? wslGitVersion(environment.distro) : hostGitVersion(),
+    hostNode: process.versions.node,
+    scratchFolder: (environment) =>
+      environment.kind === 'wsl' ? wslScratchFolder(environment.distro) : hostScratchFolder(),
+  },
   wslAgent: (distro) => (withWsl ? findWslAgent(distro) : Promise.resolve(undefined)),
   hooks: {
     events: (id) => readSessionEvents(dataDir, id),
+    status: (id) => readSessionStatus(dataDir, id),
+    allStatus: () => readAllStatus(dataDir),
     cleanup: () => removeOldSessionFiles(dataDir, Date.now(), 24 * 3600 * 1000),
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

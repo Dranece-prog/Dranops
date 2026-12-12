@@ -8,6 +8,8 @@ export interface HookEvent {
   readonly notification?: string;
   readonly background?: number;
   readonly reason?: string;
+  /** The Dranops instance the session belongs to, when it was started by Dranops. */
+  readonly instance?: string;
 }
 
 const optionalText = (v: unknown): v is string | undefined =>
@@ -23,7 +25,7 @@ function parseEvent(line: string): HookEvent | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const e = value as Record<string, unknown>;
   if (typeof e.event !== 'string' || typeof e.ts !== 'string') return undefined;
-  const texts = [e.tool, e.toolUseId, e.promptId, e.notification, e.reason];
+  const texts = [e.tool, e.toolUseId, e.promptId, e.notification, e.reason, e.instance];
   if (!texts.every(optionalText)) return undefined;
   return value as HookEvent;
 }
