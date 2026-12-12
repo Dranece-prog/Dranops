@@ -82,6 +82,18 @@ describe('instance list', () => {
     );
   });
 
+  it('lists what needs the user by the oldest wait first, whatever the reason', () => {
+    const shown = list([
+      view('p', 'needs-you:permission', { ticketId: 'WEB-3', since: '2026-01-01T09:59:00.000Z' }),
+      view('n', 'needs-you:permission', { ticketId: 'WEB-4' }),
+      view('q', 'needs-you:question', { ticketId: 'API-1', since: '2026-01-01T09:00:00.000Z' }),
+      view('u', 'unread', { ticketId: 'WEB-2', since: '2026-01-01T09:30:00.000Z' }),
+    ]);
+    expect(shown).toBe(
+      'Needs you (4) ? question API-1 1h * unread WEB-2 30m p permission WEB-3 1m p permission WEB-4',
+    );
+  });
+
   it('says when there is nothing, in the chosen language', () => {
     expect(list([])).toBe('No agent sessions.');
     expect(list([], translator('fr'))).toBe('Aucune session d’agent.');
