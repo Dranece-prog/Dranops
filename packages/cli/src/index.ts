@@ -12,6 +12,7 @@ import {
 import { fetchCommand, projectCommand, PROJECT_USAGE } from './commands/project.js';
 import { seenCommand, sessionsCommand, SESSIONS_USAGE, watchCommand } from './commands/sessions.js';
 import { ticketCommand, TICKET_USAGE } from './commands/ticket.js';
+import { usageCommand, USAGE_USAGE } from './commands/usage.js';
 import { worktreeCommand, WORKTREE_USAGE } from './commands/worktrees.js';
 import { CommandError, UsageError, type Context } from './context.js';
 
@@ -29,6 +30,7 @@ const HELP = [
   ...WORKTREE_USAGE.map((l) => `  ${l}`),
   ...CONFIG_USAGE.map((l) => `  ${l}`),
   ...DOCTOR_USAGE.map((l) => `  ${l}`),
+  ...USAGE_USAGE.map((l) => `  ${l}`),
   '',
   'Options:',
   '  -v, --version  Print the version',
@@ -81,6 +83,9 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
         return 0;
       case 'worktree':
         await worktreeCommand(rest, ctx);
+        return 0;
+      case 'usage':
+        await usageCommand(rest, ctx);
         return 0;
       case 'doctor':
         await doctorCommand(rest, ctx);

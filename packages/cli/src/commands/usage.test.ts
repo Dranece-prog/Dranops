@@ -68,7 +68,7 @@ describe('usage', () => {
     });
     expect(await ok(ctx, 'usage')).toEqual([
       '5-hour window  10% used, resets in 45m (reading 1m ago)',
-      '7-day window   20% used (reading 1h ago)',
+      '7-day window   20% used (reading 1h ago, may be out of date)',
     ]);
   });
 

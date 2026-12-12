@@ -12,6 +12,8 @@ import {
   findWslAgent,
   folderSize,
   hostAgentVersion,
+  readAllStatus,
+  readSessionStatus,
   hostGitVersion,
   hostScratchFolder,
   hostProcesses,
@@ -95,6 +97,8 @@ process.exitCode = await run(process.argv.slice(2), {
   wslAgent: (distro) => (withWsl ? findWslAgent(distro) : Promise.resolve(undefined)),
   hooks: {
     events: (id) => readSessionEvents(dataDir, id),
+    status: (id) => readSessionStatus(dataDir, id),
+    allStatus: () => readAllStatus(dataDir),
     cleanup: () => removeOldSessionFiles(dataDir, Date.now(), 24 * 3600 * 1000),
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
