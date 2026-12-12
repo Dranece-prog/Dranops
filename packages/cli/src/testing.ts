@@ -13,6 +13,7 @@ import {
   type LaunchRequest,
   type Result,
   type SessionFacts,
+  type StatusFile,
 } from '@dranops/core';
 
 import type { Context, Git, LaunchPlace, Store, WslAgentFound } from './context.js';
@@ -118,6 +119,8 @@ export interface TestSetup {
   readonly nodeVersion?: string;
   /** Events a verification session writes, in order (all of them by default). */
   readonly verifyEvents?: readonly string[];
+  /** Status-line figures per session id. */
+  readonly statusFiles?: Readonly<Record<string, StatusFile>>;
   /** Hook events per session id. */
   readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
@@ -140,6 +143,7 @@ export function testContext({
   launchExit = 0,
   events = {},
   clockStep = 0,
+  statusFiles = {},
   agents = {},
   gitVersions = {},
   nodeVersion = '22.4.0',
@@ -282,6 +286,8 @@ export function testContext({
     },
     hooks: {
       events: (id) => Promise.resolve(eventsNow[id] ?? []),
+      status: (id) => Promise.resolve(statusFiles[id]),
+      allStatus: () => Promise.resolve(Object.values(statusFiles)),
       cleanup: () => {
         cleanups++;
         return Promise.resolve();

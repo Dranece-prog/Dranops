@@ -4,7 +4,12 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { readSessionEvents, removeOldSessionFiles } from './session-files.js';
+import {
+  readAllStatus,
+  readSessionEvents,
+  readSessionStatus,
+  removeOldSessionFiles,
+} from './session-files.js';
 
 let data: string;
 beforeEach(() => {
@@ -51,5 +56,36 @@ describe('removeOldSessionFiles', () => {
 
   it('does nothing when the folders do not exist', async () => {
     await expect(removeOldSessionFiles(data, Date.now(), 1)).resolves.toBeUndefined();
+  });
+});
+
+describe('status files', () => {
+  const file = (session: string, extra = '') =>
+    `{"session":"${session}","ts":"2026-01-01T00:00:00.000Z"${extra}}`;
+
+  it('reads the figures of a session, and none for a missing, half-written or unsafe one', async () => {
+    mkdirSync(path.join(data, 'status'));
+    writeFileSync(path.join(data, 'status', 'abc-1.json'), file('abc-1', ',"costUsd":0.5'));
+    writeFileSync(path.join(data, 'status', 'half.json'), '{"session":"half","ts":"2026-01');
+    expect(await readSessionStatus(data, 'abc-1')).toEqual({
+      session: 'abc-1',
+      ts: '2026-01-01T00:00:00.000Z',
+      costUsd: 0.5,
+    });
+    expect(await readSessionStatus(data, 'half')).toBeUndefined();
+    expect(await readSessionStatus(data, 'other')).toBeUndefined();
+    expect(await readSessionStatus(data, '../status/abc-1')).toBeUndefined();
+  });
+
+  it('reads every session that left figures, skipping what is not one', async () => {
+    expect(await readAllStatus(data)).toEqual([]);
+    mkdirSync(path.join(data, 'status'));
+    writeFileSync(path.join(data, 'status', 'a.json'), file('a'));
+    writeFileSync(path.join(data, 'status', 'b.json'), file('b'));
+    writeFileSync(path.join(data, 'status', 'broken.json'), 'not json');
+    writeFileSync(path.join(data, 'status', 'b.json.123.tmp'), file('tmp'));
+    mkdirSync(path.join(data, 'status', 'folder.json'));
+    const all = await readAllStatus(data);
+    expect(all.map((s) => s.session).sort()).toEqual(['a', 'b']);
   });
 });

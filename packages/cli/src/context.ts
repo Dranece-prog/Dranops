@@ -1,5 +1,6 @@
 import type {
   AgentAdapter,
+  StatusFile,
   SwitchPlan,
   WorktreePlan,
   CollectionSpec,
@@ -104,6 +105,10 @@ export interface Context {
   /** Files written by the hooks of the sessions Dranops started. */
   readonly hooks: {
     readonly events: (sessionId: string) => Promise<readonly HookEvent[]>;
+    /** Cost, context and quota figures the status line left for a session. */
+    readonly status: (sessionId: string) => Promise<StatusFile | undefined>;
+    /** The figures of every session that left some. */
+    readonly allStatus: () => Promise<readonly StatusFile[]>;
     /** Removes the files of sessions silent for a day. */
     readonly cleanup: () => Promise<void>;
   };

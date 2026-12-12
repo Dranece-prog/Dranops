@@ -136,3 +136,53 @@ describe('seen marks', () => {
     expect(matchSessions(all, 'abc')).toEqual([]);
   });
 });
+
+describe('session figures', () => {
+  const NOW = '2026-01-01T00:00:00.000Z';
+  const rules = { caseInsensitive: false };
+  const session = (id: string): SessionFacts => ({
+    sessionId: id,
+    environment: HOST,
+    alive: true,
+    midTurn: false,
+  });
+  const reading = (id: string, seconds: number, costUsd = 0.5, contextPercent = 40) => ({
+    session: id,
+    ts: new Date(Date.parse(NOW) - seconds * 1000).toISOString(),
+    costUsd,
+    contextPercent,
+  });
+
+  it('attach the cost and the context of a recent reading', () => {
+    const [row] = sessionRows(
+      [session('a')],
+      [],
+      [],
+      NOW,
+      rules,
+      [],
+      new Map(),
+      new Map([['a', reading('a', 30)]]),
+    );
+    expect(row?.figures).toEqual({ costUsd: 0.5, contextPercent: 40 });
+  });
+
+  it('keep the cost but not a context that is no longer being updated', () => {
+    const [row] = sessionRows(
+      [session('a')],
+      [],
+      [],
+      NOW,
+      rules,
+      [],
+      new Map(),
+      new Map([['a', reading('a', 3600)]]),
+    );
+    expect(row?.figures).toEqual({ costUsd: 0.5 });
+  });
+
+  it('are absent for a session Dranops did not start', () => {
+    const [row] = sessionRows([session('a')], [], [], NOW, rules);
+    expect(row?.figures).toBeUndefined();
+  });
+});
