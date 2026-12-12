@@ -4,6 +4,7 @@ import {
   fail,
   ok,
   formatEnvironment,
+  toWslUnc,
   type WorktreePlan,
   type CollectionSpec,
   type Environment,
@@ -37,6 +38,13 @@ export class MemoryStore implements Store {
   }
 }
 
+/** A folder of an environment as the host sees it: WSL folders through their UNC path. */
+function seenFromHost(environment: Environment, folder: string): string {
+  return environment.kind === 'wsl'
+    ? toWslUnc({ distro: environment.distro, linuxPath: folder })
+    : folder;
+}
+
 function describePlan(plan: WorktreePlan): string {
   switch (plan.mode) {
     case 'create':
@@ -49,8 +57,12 @@ function describePlan(plan: WorktreePlan): string {
 }
 
 export interface TestContext extends Context {
-  /** Branch changes and fetches asked of the fake git, in order. */
+  /** Branch changes, worktrees and fetches asked of the fake git, in order. */
   readonly gitCalls: string[];
+  /** Worktree path → its `git status --porcelain` lines; clean when absent. */
+  readonly worktreeChanges: Map<string, string[]>;
+  /** Folder → size in bytes, for `worktree list`. */
+  readonly folderSizes: Map<string, number>;
   readonly lines: string[];
   readonly errors: string[];
   readonly store: MemoryStore;
@@ -122,6 +134,8 @@ export function testContext({
   let ids = 0;
   let sleeps = 0;
   let cleanups = 0;
+  // Folders that exist, as the host sees them; worktrees come and go.
+  const known = new Set(folders);
   // Answers are keyed by "<environment> <path>", e.g. "host /work/api" or "wsl:Ubuntu /home/user/app".
   const git = (environment: Environment): Git => {
     const env = formatEnvironment(environment);
@@ -135,6 +149,24 @@ export function testContext({
         gitCalls.push(`${env} ${root}: ${describePlan(plan)}`);
         return Promise.resolve(ok(undefined));
       },
+      addWorktree: (root, place, plan) => {
+        const failure = gitFailures[`${env} ${root}`];
+        if (failure !== undefined) return Promise.resolve(fail(failure));
+        gitCalls.push(`${env} ${root}: worktree add ${place} ${describePlan(plan)}`);
+        known.add(seenFromHost(environment, place));
+        return Promise.resolve(ok(undefined));
+      },
+      worktreeChanges: (place) =>
+        Promise.resolve(
+          known.has(seenFromHost(environment, place))
+            ? [...(worktreeChanges.get(place) ?? [])]
+            : undefined,
+        ),
+      removeWorktree: (root, place, force) => {
+        gitCalls.push(`${env} ${root}: worktree remove ${place}${force ? ' --force' : ''}`);
+        known.delete(seenFromHost(environment, place));
+        return Promise.resolve(ok(undefined));
+      },
       fetch: (root) => {
         const failure = gitFailures[`${env} ${root}`];
         if (failure !== undefined) return Promise.resolve(fail(failure));
@@ -144,10 +176,19 @@ export function testContext({
     };
   };
   const gitCalls: string[] = [];
+  const worktreeChanges = new Map<string, string[]>();
+  const folderSizes = new Map<string, number>();
   const launches: TestContext['launches'] = [];
   const ctx: TestContext = {
     launches,
     gitCalls,
+    worktreeChanges,
+    folderSizes,
+    worktreeRoot: (environment) =>
+      Promise.resolve(
+        environment.kind === 'wsl' ? '/home/user/.dranops/worktrees' : '/data/worktrees',
+      ),
+    folderSize: (_environment, folder) => Promise.resolve(folderSizes.get(folder)),
     launch: (request, where) => {
       if (launchError !== undefined) return Promise.resolve(fail(launchError));
       launches.push({
@@ -172,7 +213,7 @@ export function testContext({
     newId: () => `id-${String(++ids)}`,
     cwd: '/work',
     rules: { caseInsensitive: false },
-    existingFolder: (p) => Promise.resolve(folders.includes(p) ? p : undefined),
+    existingFolder: (p) => Promise.resolve(known.has(p) ? p : undefined),
     agent: {
       // Like the real adapter: ended sessions only when asked for.
       snapshot: (options) =>

@@ -1,6 +1,7 @@
 import type {
   AgentAdapter,
   SwitchPlan,
+  WorktreePlan,
   CollectionSpec,
   Environment,
   GitState,
@@ -36,6 +37,10 @@ export interface Git {
   switchTo(root: string, plan: SwitchPlan): Promise<Result<void>>;
   /** The only call that uses the network; run on request only. */
   fetch(root: string): Promise<Result<void>>;
+  addWorktree(root: string, place: string, plan: WorktreePlan): Promise<Result<void>>;
+  /** `git status --porcelain` lines of a worktree; undefined when it is gone. */
+  worktreeChanges(place: string): Promise<string[] | undefined>;
+  removeWorktree(root: string, place: string, force: boolean): Promise<Result<void>>;
 }
 
 /** What was found inside a WSL distribution to run sessions there. */
@@ -66,6 +71,14 @@ export interface Context {
   readonly newId: () => string;
   readonly cwd: string;
   readonly rules: PathRules;
+  /**
+   * Where the worktrees of a project in this environment go: `<data>/worktrees` on
+   * the host, `~/.dranops/worktrees` inside a distribution. Undefined when it
+   * cannot be known (a distribution that cannot be reached).
+   */
+  readonly worktreeRoot: (environment: Environment) => Promise<string | undefined>;
+  /** Bytes in a folder of that environment; undefined when it cannot be measured. */
+  readonly folderSize: (environment: Environment, folder: string) => Promise<number | undefined>;
   /** Resolves a user-given path against `cwd`; undefined when it is not an existing folder. */
   readonly existingFolder: (p: string) => Promise<string | undefined>;
   readonly agent: AgentAdapter;
