@@ -1,9 +1,9 @@
 # Dranops
 
-> **Status: early.** Version 2 is a command line: projects, local tickets, agent
-> sessions started and tracked by Dranops, and a view of every agent session with
-> what needs you. There is no user interface yet. The plan is in
-> [docs/plan](docs/plan/README.md).
+> **Status: early.** A command line (projects, local tickets, agent sessions
+> started and tracked by Dranops, each on its own branch) and a first desktop app
+> for Windows that shows every session with what needs you and notifies you. The
+> plan is in [docs/plan](docs/plan/README.md).
 
 ## Problem
 
@@ -77,6 +77,22 @@ the distribution's own agent CLI is the one to prefer. A ticket whose projects
 are on both sides needs one instance per side; `start` says which project it
 leaves out.
 
+## Desktop app
+
+```sh
+npm run demo                              # fabricated data, starts no agent
+npm run start -w @dranops/desktop         # your projects and sessions
+npm run package -w @dranops/desktop       # Windows installer in apps/desktop/release
+```
+
+The window shows projects, tickets and every agent session, grouped by what
+they need from you, with the detail of the one you select (status, reason,
+branch, cost, context, last answer). It notifies you when a session waits for
+you and the window is not looking at it. Ctrl+Shift+J goes to the session
+waiting the longest. "Open in terminal" (Windows) resumes a session in Windows
+Terminal, or in a console window; it needs Node.js on the PATH. The language
+follows `dranops config language`. The installer is not signed.
+
 ## Layout
 
 | Path                    | Contents                                   |
@@ -86,10 +102,9 @@ leaves out.
 | `packages/agent-claude` | Reads the agent CLI's local files          |
 | `packages/hooks`        | Scripts the agent CLI runs for its events  |
 | `packages/cli`          | Command-line entry point (`dranops`)       |
+| `apps/desktop`          | Desktop app (Electron, React)              |
 | `scripts`               | Repository tooling (forbidden-terms check) |
 | `docs/adr`              | Architecture decision records              |
-
-A desktop app may later live under `apps/desktop`.
 
 ## Scripts
 
@@ -104,6 +119,8 @@ Run from the repository root:
 | `npm run format`          | Format tracked files with Prettier                 |
 | `npm run format:check`    | Check formatting of tracked files                  |
 | `npm run check:forbidden` | Scan files and commit messages for forbidden terms |
+| `npm run demo`            | Build and start the desktop app in demo mode       |
+| `npm run e2e`             | Build the desktop app and run its Playwright tests |
 
 ## Contributing
 
