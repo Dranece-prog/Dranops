@@ -142,6 +142,52 @@ describe('a second instance on a project', () => {
     expect(await instances(ctx)).toHaveLength(1);
   });
 
+  it('points a refused start to the instance that already works on the ticket', async () => {
+    const ctx = await twoTickets({
+      gitStates: {
+        'host /work/api': {
+          ...clean,
+          current: 'feat/API-1_rate-limit',
+          branches: [
+            ...clean.branches,
+            { name: 'feat/API-1_rate-limit', local: true, remote: false },
+          ],
+        },
+      },
+    });
+    await ok(ctx, 'start', '--ticket', 'API-1');
+    const [first] = await instances(ctx);
+    await ok(ctx, 'sleep', short(first?.id));
+    expect((await refused(ctx, 'start', '--ticket', 'API-1')).split('\n')).toEqual([
+      'feat/API-1_rate-limit is checked out in the project folder: git cannot check it out twice. Choose another with --branch <name>.',
+      `Instance ${short(first?.id)} already works on API-1: continue it with dranops resume API-1.`,
+      'Or start on the current branch with --no-branch.',
+    ]);
+  });
+
+  it('names the instance to resume when the ticket has had several', async () => {
+    const ctx = await twoTickets({
+      gitStates: {
+        'host /work/api': {
+          ...clean,
+          current: 'feat/API-1_rate-limit',
+          branches: [
+            ...clean.branches,
+            { name: 'feat/API-1_rate-limit', local: true, remote: false },
+          ],
+        },
+      },
+    });
+    await ok(ctx, 'start', '--ticket', 'API-1');
+    const [first] = await instances(ctx);
+    await ok(ctx, 'archive', short(first?.id));
+    await ok(ctx, 'start', '--ticket', 'API-1', '--no-branch');
+    const second = (await instances(ctx))[1];
+    expect(await refused(ctx, 'start', '--ticket', 'API-1')).toContain(
+      `Instance ${short(second?.id)} already works on API-1: continue it with dranops resume ${short(second?.id)}.`,
+    );
+  });
+
   it('cannot make a worktree when git cannot read the repository', async () => {
     const ctx = await twoTickets({ gitStates: {} });
     await ok(ctx, 'start', '--ticket', 'API-1');
