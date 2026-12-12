@@ -5,6 +5,9 @@ import type { LaunchRequest } from '@dranops/core';
  * `--add-dir` takes several values, so it comes after every other option, and
  * `--` ends the options before the prompt.
  */
+/** The cheapest model of the agent CLI, for sessions whose answer does not matter. */
+const CHEAPEST_MODEL = 'haiku';
+
 export function agentArguments(request: LaunchRequest): string[] {
   const args: string[] = [
     ...(request.nonInteractive === true ? ['-p'] : []),
@@ -12,7 +15,8 @@ export function agentArguments(request: LaunchRequest): string[] {
     request.sessionId,
   ];
   if (request.settingsFile !== undefined) args.push('--settings', request.settingsFile);
-  if (request.model !== undefined) args.push('--model', request.model);
+  const model = request.model ?? (request.cheapestModel === true ? CHEAPEST_MODEL : undefined);
+  if (model !== undefined) args.push('--model', model);
   if (request.agent !== undefined) args.push('--agent', request.agent);
   if (request.extraDirs !== undefined && request.extraDirs.length > 0) {
     args.push('--add-dir', ...request.extraDirs);

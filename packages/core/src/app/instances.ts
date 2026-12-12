@@ -16,6 +16,11 @@ export interface StartPlan {
   readonly cwd: string;
   /** Folders of the ticket's other projects, in the same environment. */
   readonly extraDirs: readonly string[];
+  /**
+   * Keys of the ticket's projects on the other side (Windows against a
+   * distribution, or two distributions): one session cannot work in both.
+   */
+  readonly leftOut?: readonly string[];
 }
 
 /**
@@ -55,15 +60,16 @@ export function planStart(
     return ok({ projectIds: [], environment: here.environment, cwd: here.cwd, extraDirs: [] });
   }
   const environment = main.environment;
-  const others = ticketProjects.filter(
-    (p) => p.id !== main.id && sameEnvironment(p.environment, environment),
-  );
+  const rest = ticketProjects.filter((p) => p.id !== main.id);
+  const others = rest.filter((p) => sameEnvironment(p.environment, environment));
+  const leftOut = rest.filter((p) => !others.includes(p)).map((p) => p.key);
   return ok({
     projectIds: [main.id, ...others.map((p) => p.id)],
     ...(ticket ? { ticket: ticket.ref } : {}),
     environment,
     cwd: main.path,
     extraDirs: others.map((p) => p.path),
+    ...(leftOut.length > 0 ? { leftOut } : {}),
   });
 }
 

@@ -27,7 +27,7 @@ import {
   type Context,
 } from '../context.js';
 import { json, table } from '../format.js';
-import { UNC_GIT_NOTE } from './instances.js';
+import { UNC_GIT_NOTE, UNC_WRITE_NOTE } from './instances.js';
 
 export const PROJECT_USAGE = [
   'dranops project add <folder> [--name <name>] [--key <KEY>]',
@@ -209,7 +209,10 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
         }),
       );
       ctx.io.out(`${project.key}: agent side ${side ?? 'auto'}.`);
-      if (side === 'windows') ctx.io.out(UNC_GIT_NOTE);
+      if (side === 'windows') {
+        ctx.io.out(UNC_GIT_NOTE);
+        ctx.io.out(UNC_WRITE_NOTE);
+      }
       return;
     }
     case 'remove': {

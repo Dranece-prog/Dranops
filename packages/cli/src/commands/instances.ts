@@ -115,6 +115,10 @@ async function sync(
 export const UNC_GIT_NOTE =
   "Note: Windows git refuses a repository owned by a Linux user until it is listed in git's safe.directory; the WSL side has no such limit.";
 
+/** Said with it: seen with the agent CLI on Windows, see docs/validation/v3.md. */
+export const UNC_WRITE_NOTE =
+  'Note: the Windows agent CLI treats files inside a distribution as sensitive and does not change them unless you approve each change; the agent CLI of the distribution has no such limit.';
+
 /** Oldest Node.js the hook scripts run on. */
 export const MIN_HOOK_NODE = 18;
 
@@ -398,6 +402,11 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     throw new CommandError(`The folder is gone: ${plan.cwd}`);
   }
   const ticket = tickets.find((t) => t.ref.id === plan.ticket?.id);
+  for (const key of plan.leftOut ?? []) {
+    ctx.io.out(
+      `Warning: ${key} is not on the side this session runs on and is left out: start another instance with --ticket ${ticket?.ref.id ?? ''} --project ${key}.`,
+    );
+  }
   const instanceId = ctx.newId();
   const options = { branch: values.branch, noBranch: values['no-branch'] };
   const inPlan = plan.projectIds
@@ -457,6 +466,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   await updateNote(ctx, place.environment, found?.agent);
   if (plan.environment.kind === 'wsl' && place.environment.kind === 'host') {
     ctx.io.out(UNC_GIT_NOTE);
+    ctx.io.out(UNC_WRITE_NOTE);
   }
   try {
     const request: LaunchRequest = {

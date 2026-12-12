@@ -166,7 +166,7 @@ async function verify(ctx: Context, inspection: Inspection): Promise<string | un
       {
         mode: 'start',
         sessionId,
-        model: 'haiku',
+        cheapestModel: true,
         nonInteractive: true,
         prompt: VERIFY_PROMPT,
       },
