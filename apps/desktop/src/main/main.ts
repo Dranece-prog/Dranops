@@ -26,6 +26,9 @@ const pseudo = process.env.DRANOPS_PSEUDO_TEXT === '1';
 
 // Windows shows notifications under this id; without it, under Electron's.
 app.setAppUserModelId(APP_ID);
+// Tests run with a profile of their own, so they never meet a running app.
+const profile = process.env.DRANOPS_USER_DATA;
+if (profile !== undefined && profile !== '') app.setPath('userData', profile);
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
