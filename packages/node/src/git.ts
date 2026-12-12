@@ -7,6 +7,7 @@ import {
   ok,
   type BranchInfo,
   type SwitchPlan,
+  type WorktreePlan,
   type GitState,
   type Result,
 } from '@dranops/core';
@@ -60,6 +61,12 @@ export interface GitProbe {
   switchTo(root: string, plan: SwitchPlan): Promise<Result<void>>;
   /** Fetches origin. The only call here that uses the network; never run implicitly. */
   fetch(root: string): Promise<Result<void>>;
+  /** Creates a worktree of the repository at `place`, with its leading folders. */
+  addWorktree(root: string, place: string, plan: WorktreePlan): Promise<Result<void>>;
+  /** `git status --porcelain` lines of a worktree; undefined when it is gone. */
+  worktreeChanges(place: string): Promise<string[] | undefined>;
+  /** Removes a worktree; without `force` git refuses one with changes. */
+  removeWorktree(root: string, place: string, force: boolean): Promise<Result<void>>;
 }
 
 const lines = (text: string): string[] =>
@@ -82,6 +89,19 @@ export function parseStatus(out: string): { tracked: number; untracked: number }
 
 /** What `for-each-ref` is asked to print: the ref, a tab, and how far behind its upstream it is. */
 export const REFS_FORMAT = '%(refname)%09%(upstream:track,nobracket)';
+
+/** `git worktree list --porcelain` → every worktree, the project folder first. */
+export function parseWorktrees(out: string): { path: string; branch?: string }[] {
+  const found: { path: string; branch?: string }[] = [];
+  for (const line of out.split(/\r?\n/)) {
+    if (line.startsWith('worktree ')) found.push({ path: line.slice('worktree '.length) });
+    const last = found.at(-1);
+    if (last && line.startsWith('branch refs/heads/')) {
+      last.branch = line.slice('branch refs/heads/'.length);
+    }
+  }
+  return found;
+}
 
 interface Entry {
   local: boolean;
@@ -138,6 +158,9 @@ interface Side {
 
 const firstLine = (text: string): string => lines(text)[0] ?? '';
 
+/** git prints "Preparing worktree…" before the reason it stops. */
+const lastLine = (text: string): string => lines(text).at(-1) ?? '';
+
 function gitProbe(side: Side): GitProbe {
   const git = (args: readonly string[], options?: GitCall) => side.git(args, options);
   const baseBranch: GitProbe['baseBranch'] = async (root) => {
@@ -171,7 +194,7 @@ function gitProbe(side: Side): GitProbe {
     },
     baseBranch,
     async state(root) {
-      const [head, status, refs, remotes, gitPaths, base] = await Promise.all([
+      const [head, status, refs, remotes, gitPaths, base, trees] = await Promise.all([
         git(['-C', root, 'symbolic-ref', '--quiet', '--short', 'HEAD']),
         git(['-C', root, 'status', '--porcelain=v1']),
         git([
@@ -194,6 +217,7 @@ function gitProbe(side: Side): GitProbe {
           'logs/refs/remotes/origin/HEAD',
         ]),
         baseBranch(root),
+        git(['-C', root, 'worktree', 'list', '--porcelain']),
       ]);
       if (status === undefined || refs === undefined) return undefined;
       const times = await side.mtimes(lines(gitPaths ?? '').map((p) => side.resolve(root, p)));
@@ -204,6 +228,10 @@ function gitProbe(side: Side): GitProbe {
         ...(base !== undefined ? { baseBranch: base } : {}),
         hasRemote: lines(remotes ?? '').includes('origin'),
         branches: parseRefs(refs),
+        // The first one is the project folder itself.
+        worktrees: parseWorktrees(trees ?? '')
+          .slice(1)
+          .map((w) => ({ ...w, path: side.normaliseRoot(w.path) })),
         ...(times.length > 0 ? { fetchedAt: new Date(Math.max(...times)).toISOString() } : {}),
       };
     },
@@ -222,6 +250,45 @@ function gitProbe(side: Side): GitProbe {
       });
       return out === undefined
         ? fail(`Could not switch to ${plan.name}: ${firstLine(why) || 'git refused'}`)
+        : ok(undefined);
+    },
+    async addWorktree(root, place, plan) {
+      const args =
+        plan.mode === 'create'
+          ? ['-b', plan.name, place, plan.from]
+          : plan.mode === 'detached'
+            ? ['--detach', place, plan.from]
+            : plan.remoteOnly
+              ? ['--track', '-b', plan.name, place, `origin/${plan.name}`]
+              : [place, plan.name];
+      let why = '';
+      const out = await git(['-C', root, 'worktree', 'add', ...args], {
+        onError: (stderr) => {
+          why = stderr;
+        },
+      });
+      return out === undefined
+        ? fail(`Could not create the worktree ${place}: ${lastLine(why) || 'git refused'}`)
+        : ok(undefined);
+    },
+    async worktreeChanges(place) {
+      const out = await git(['-C', place, 'status', '--porcelain=v1']);
+      return out === undefined ? undefined : lines(out);
+    },
+    async removeWorktree(root, place, force) {
+      let why = '';
+      const out = await git(
+        ['-C', root, 'worktree', 'remove', ...(force ? ['--force'] : []), place],
+        {
+          onError: (stderr) => {
+            why = stderr;
+          },
+        },
+      );
+      // Forget worktrees whose folder is already gone, so their branch is free again.
+      await git(['-C', root, 'worktree', 'prune']);
+      return out === undefined
+        ? fail(`Could not remove the worktree ${place}: ${lastLine(why) || 'git refused'}`)
         : ok(undefined);
     },
     async fetch(root) {
