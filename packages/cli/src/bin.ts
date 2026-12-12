@@ -10,6 +10,7 @@ import {
   FileStore,
   hostGit,
   findWslAgent,
+  folderSize,
   hostProcesses,
   readSessionEvents,
   removeOldSessionFiles,
@@ -17,6 +18,7 @@ import {
   runningDistros,
   wslGit,
   wslHome,
+  wslFolderSize,
   wslProcesses,
 } from '@dranops/node';
 
@@ -49,6 +51,14 @@ process.exitCode = await run(process.argv.slice(2), {
   cwd,
   // Windows and default macOS file systems ignore letter case.
   rules: { caseInsensitive: process.platform === 'win32' || process.platform === 'darwin' },
+  worktreeRoot: async (environment) => {
+    if (environment.kind === 'host') return path.join(dataDir, 'worktrees');
+    // On the distribution's own file system: never through a Windows drive.
+    const home = await wslHome(environment.distro);
+    return home === undefined ? undefined : `${home}/.dranops/worktrees`;
+  },
+  folderSize: (environment, folder) =>
+    environment.kind === 'wsl' ? wslFolderSize(environment.distro, folder) : folderSize(folder),
   existingFolder: async (p) => {
     const full = path.resolve(cwd, p);
     const stat = await fsp.stat(full).catch(() => undefined);

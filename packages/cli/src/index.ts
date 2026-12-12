@@ -11,6 +11,7 @@ import {
 import { fetchCommand, projectCommand, PROJECT_USAGE } from './commands/project.js';
 import { seenCommand, sessionsCommand, SESSIONS_USAGE, watchCommand } from './commands/sessions.js';
 import { ticketCommand, TICKET_USAGE } from './commands/ticket.js';
+import { worktreeCommand, WORKTREE_USAGE } from './commands/worktrees.js';
 import { CommandError, UsageError, type Context } from './context.js';
 
 export type { Context, Git, Io, Store } from './context.js';
@@ -24,6 +25,7 @@ const HELP = [
   ...TICKET_USAGE.map((l) => `  ${l}`),
   ...SESSIONS_USAGE.map((l) => `  ${l}`),
   ...INSTANCE_USAGE.map((l) => `  ${l}`),
+  ...WORKTREE_USAGE.map((l) => `  ${l}`),
   ...CONFIG_USAGE.map((l) => `  ${l}`),
   '',
   'Options:',
@@ -74,6 +76,9 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
       case 'sleep':
       case 'archive':
         await putAsideCommand(command, rest, ctx);
+        return 0;
+      case 'worktree':
+        await worktreeCommand(rest, ctx);
         return 0;
       case 'config':
         await configCommand(rest, ctx);

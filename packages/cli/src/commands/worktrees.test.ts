@@ -246,7 +246,7 @@ describe('worktree list', () => {
     ctx.folderSizes.set(place, 3 * 1024 * 1024);
     expect(await ok(ctx, 'worktree', 'list')).toEqual([
       'INSTANCE  TICKET  PROJECT  BRANCH                  STATE   AGE  SIZE    PATH',
-      `${short(second?.id)}  API-2   API      feat/API-2_second-task  active  0s   3.0 MB  ${place}`,
+      `${short(second?.id).padEnd(8)}  API-2   API      feat/API-2_second-task  active  0s   3.0 MB  ${place}`,
     ]);
   });
 
@@ -296,6 +296,15 @@ describe('a worktree of a WSL project', () => {
       `wsl:Ubuntu /home/user/app: worktree add ${place} detached at main`,
     );
     expect(ctx.launches[1]?.cwd).toBe(place);
+  });
+});
+
+describe('--branch outside a project', () => {
+  it('is refused rather than ignored', async () => {
+    const ctx = await twoTickets();
+    expect(await refused(ctx, 'start', '--branch', 'x')).toBe(
+      '--branch needs a project: give --project or --ticket.',
+    );
   });
 });
 

@@ -8,3 +8,4 @@ export * from './executable.js';
 export * from './run-in-terminal.js';
 export * from './session-files.js';
 export * from './lock.js';
+export * from './folder-size.js';

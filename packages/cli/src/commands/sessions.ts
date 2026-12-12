@@ -55,11 +55,15 @@ export function renderRows(rows: readonly SessionRow[], now: string): string[] {
   const withInstances = rows.some((r) => r.instance);
   const mine = (r: SessionRow): string[] =>
     withInstances ? [r.instance?.id.slice(0, 8) ?? '', r.instance?.ticket?.id ?? ''] : [];
+  // The branch of the instance's main folder, once one is known.
+  const branchOf = (r: SessionRow): string => r.instance?.folders?.[0]?.branch ?? '';
+  const withBranches = rows.some((r) => branchOf(r) !== '');
   return table(
     [
       'STATUS',
       'PROJECT',
       ...(withInstances ? ['INSTANCE', 'TICKET'] : []),
+      ...(withBranches ? ['BRANCH'] : []),
       'AGE',
       'SESSION',
       'TITLE',
@@ -68,6 +72,7 @@ export function renderRows(rows: readonly SessionRow[], now: string): string[] {
       statusText(r.status),
       r.project?.key ?? '',
       ...mine(r),
+      ...(withBranches ? [truncate(branchOf(r), 30)] : []),
       formatAge(r.status.since, now),
       r.facts.sessionId.slice(0, 8),
       truncate(r.facts.title ?? '', 60),
