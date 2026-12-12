@@ -58,7 +58,10 @@ export function parseStatusFile(content: string): StatusFile | undefined {
   const ts = text(value.ts);
   if (session === undefined || ts === undefined || Number.isNaN(Date.parse(ts))) return undefined;
   const cost = finite(value.costUsd);
-  const context = percent(value.contextPercent);
+  // 0% is what the status line says right after a compaction, until the next
+  // answer; a live session is never really there (its own prompt weighs more).
+  const reported = percent(value.contextPercent);
+  const context = reported === 0 ? undefined : reported;
   const instance = text(value.instance);
   const model = text(value.model);
   const fiveHour = quota(value.fiveHour);
