@@ -161,7 +161,12 @@ describe('preflight for a worktree', () => {
 
   it('starts a worktree with no branch detached on the base branch', () => {
     expect(preflight(state, worktree, NOW).plan).toEqual({ mode: 'detached', from: 'main' });
-    const { baseBranch: _unused, ...noBase } = state;
+    const noBase: GitState = {
+      tracked: state.tracked,
+      untracked: state.untracked,
+      hasRemote: false,
+      branches: state.branches,
+    };
     expect(preflight(noBase, worktree, NOW).plan).toEqual({
       mode: 'detached',
       from: 'HEAD',

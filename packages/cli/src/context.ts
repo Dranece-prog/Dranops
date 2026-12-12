@@ -1,6 +1,6 @@
 import type {
   AgentAdapter,
-  BranchPlan,
+  SwitchPlan,
   CollectionSpec,
   Environment,
   GitState,
@@ -33,7 +33,7 @@ export interface Git {
   baseBranch(root: string): Promise<string | undefined>;
   /** What the preflight decides on; undefined when git cannot read the repository. */
   state(root: string): Promise<GitState | undefined>;
-  switchTo(root: string, plan: Exclude<BranchPlan, { mode: 'stay' }>): Promise<Result<void>>;
+  switchTo(root: string, plan: SwitchPlan): Promise<Result<void>>;
   /** The only call that uses the network; run on request only. */
   fetch(root: string): Promise<Result<void>>;
 }

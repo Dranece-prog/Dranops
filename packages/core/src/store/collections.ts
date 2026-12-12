@@ -11,6 +11,7 @@ import {
   object,
   validator,
   type Check,
+  isBoolean,
 } from './check.js';
 import type { SeenMark } from '../app/sessions.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
@@ -87,8 +88,19 @@ export const instancesSpec: CollectionSpec<Instance> = {
         state: isOneOf(['active', 'sleeping', 'archived']),
         createdAt: isNonEmptyString,
         lastSeenAt: isNonEmptyString,
+        folders: arrayOf(
+          object(
+            {
+              projectId: isNonEmptyString,
+              path: isNonEmptyString,
+              worktree: isBoolean,
+              branch: isNonEmptyString,
+            },
+            ['branch'],
+          ),
+        ),
       },
-      ['ticket'],
+      ['ticket', 'folders'],
     ),
   ),
 };

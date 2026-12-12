@@ -6,7 +6,7 @@ import {
   fail,
   ok,
   type BranchInfo,
-  type BranchPlan,
+  type SwitchPlan,
   type GitState,
   type Result,
 } from '@dranops/core';
@@ -57,7 +57,7 @@ export interface GitProbe {
   /** Everything the preflight decides on; undefined when git cannot read the repository. */
   state(root: string): Promise<GitState | undefined>;
   /** Creates or joins a branch and switches to it. */
-  switchTo(root: string, plan: Exclude<BranchPlan, { mode: 'stay' }>): Promise<Result<void>>;
+  switchTo(root: string, plan: SwitchPlan): Promise<Result<void>>;
   /** Fetches origin. The only call here that uses the network; never run implicitly. */
   fetch(root: string): Promise<Result<void>>;
 }

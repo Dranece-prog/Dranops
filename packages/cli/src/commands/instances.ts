@@ -207,7 +207,8 @@ async function prepareBranch(
   }
   for (const warning of result.warnings) ctx.io.out(`Warning: ${warning}`);
   const { plan } = result;
-  if (plan.mode === 'stay') return;
+  // A detached plan is only made for a worktree.
+  if (plan.mode === 'stay' || plan.mode === 'detached') return;
   const switched = await git.switchTo(place.cwd, plan);
   if (!switched.ok) throw new CommandError(switched.error);
   ctx.io.out(

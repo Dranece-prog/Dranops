@@ -19,6 +19,8 @@ export interface GitState {
   readonly branches: readonly BranchInfo[];
   /** When origin was last fetched into this repository; undefined when never. */
   readonly fetchedAt?: string;
+  /** The repository's other worktrees (not the project folder), with their branch. */
+  readonly worktrees?: readonly { readonly path: string; readonly branch?: string }[];
 }
 
 export const BRANCH_TYPES = ['feat', 'fix', 'chore', 'docs', 'refactor', 'test'] as const;
@@ -76,7 +78,15 @@ export function ticketBranches(code: string, branches: readonly BranchInfo[]): B
 export type BranchPlan =
   | { readonly mode: 'stay' }
   | { readonly mode: 'create'; readonly name: string; readonly from: string }
-  | { readonly mode: 'join'; readonly name: string; readonly remoteOnly: boolean };
+  | { readonly mode: 'join'; readonly name: string; readonly remoteOnly: boolean }
+  /** A worktree on no branch, at `from`: only for a worktree. */
+  | { readonly mode: 'detached'; readonly from: string };
+
+/** What can be done in a new worktree. */
+export type WorktreePlan = Exclude<BranchPlan, { mode: 'stay' }>;
+
+/** What can be done in the project folder. */
+export type SwitchPlan = Extract<BranchPlan, { mode: 'create' | 'join' }>;
 
 export interface PreflightRequest {
   readonly code?: string;
@@ -85,6 +95,11 @@ export interface PreflightRequest {
   /** A branch chosen by the user: joined if it exists, created if not. */
   readonly branch?: string;
   readonly noBranch?: boolean;
+  /**
+   * The work goes to a new worktree: the project folder is not touched, so its
+   * uncommitted changes do not matter, and there is always something to create.
+   */
+  readonly worktree?: boolean;
 }
 
 export interface Preflight {
@@ -111,7 +126,14 @@ export function preflight(state: GitState, request: PreflightRequest, nowIso: st
   const refuse = (...blockers: string[]): Preflight => ({ plan: stay, blockers, warnings: [] });
   if (request.noBranch === true) return { plan: stay, blockers: [], warnings: [] };
   const { branch, code } = request;
-  if (branch === undefined && code === undefined) return { plan: stay, blockers: [], warnings: [] };
+  const inWorktree = request.worktree === true;
+  if (branch === undefined && code === undefined) {
+    // A worktree is made all the same, on no branch, where new work starts.
+    const plan: BranchPlan = inWorktree
+      ? { mode: 'detached', from: state.baseBranch ?? 'HEAD' }
+      : stay;
+    return { plan, blockers: [], warnings: [] };
+  }
 
   let wanted: { name: string; found?: BranchInfo } | undefined;
   if (branch !== undefined) {
@@ -139,7 +161,17 @@ export function preflight(state: GitState, request: PreflightRequest, nowIso: st
     state.branches.find((b) => b.name === name)?.behind ?? 0;
   let plan: BranchPlan;
   let target = wanted.name;
-  if (wanted.name === state.current) {
+  // git checks a branch out in one place only.
+  const holder =
+    inWorktree && wanted.name === state.current
+      ? 'the project folder'
+      : state.worktrees?.find((w) => w.branch === wanted.name)?.path;
+  if (holder !== undefined) {
+    return refuse(
+      `${wanted.name} is checked out in ${holder}: git cannot check it out twice. Choose another with --branch <name>.`,
+    );
+  }
+  if (!inWorktree && wanted.name === state.current) {
     plan = stay;
   } else if (wanted.found) {
     plan = { mode: 'join', name: wanted.name, remoteOnly: !wanted.found.local };
@@ -153,7 +185,8 @@ export function preflight(state: GitState, request: PreflightRequest, nowIso: st
     target = state.baseBranch;
   }
 
-  if (plan.mode !== 'stay') {
+  // A worktree leaves the project folder as it is.
+  if (plan.mode !== 'stay' && !inWorktree) {
     if (state.tracked > 0) {
       blockers.push(
         `The working tree has ${plural(state.tracked, 'uncommitted change')}: commit or stash them first.`,

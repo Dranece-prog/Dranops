@@ -4,7 +4,7 @@ import {
   fail,
   ok,
   formatEnvironment,
-  type BranchPlan,
+  type WorktreePlan,
   type CollectionSpec,
   type Environment,
   type GitState,
@@ -37,10 +37,15 @@ export class MemoryStore implements Store {
   }
 }
 
-function describePlan(plan: Exclude<BranchPlan, { mode: 'stay' }>): string {
-  return plan.mode === 'create'
-    ? `create ${plan.name} from ${plan.from}`
-    : `join ${plan.name}${plan.remoteOnly ? ' (from origin)' : ''}`;
+function describePlan(plan: WorktreePlan): string {
+  switch (plan.mode) {
+    case 'create':
+      return `create ${plan.name} from ${plan.from}`;
+    case 'join':
+      return `join ${plan.name}${plan.remoteOnly ? ' (from origin)' : ''}`;
+    case 'detached':
+      return `detached at ${plan.from}`;
+  }
 }
 
 export interface TestContext extends Context {
