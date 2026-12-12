@@ -19,8 +19,12 @@ import type { Context, LaunchPlace } from './context.js';
 const read = (file: string): Promise<string | undefined> =>
   fsp.readFile(file, 'utf8').catch(() => undefined);
 
-const script = (name: string): string =>
-  fileURLToPath(import.meta.resolve(`@dranops/hooks/${name}`));
+/** A hook script: beside a bundled command line (DRANOPS_HOOKS_DIR), else the package's. */
+const script = (name: string): string => {
+  const folder = process.env.DRANOPS_HOOKS_DIR;
+  if (folder !== undefined && folder !== '') return path.join(folder, name);
+  return fileURLToPath(import.meta.resolve(`@dranops/hooks/${name}`));
+};
 
 /** Git for Windows' bash, which the agent CLI uses to run commands there. */
 async function gitBash(): Promise<string | undefined> {
