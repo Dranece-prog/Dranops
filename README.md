@@ -49,6 +49,7 @@ dranops start --ticket <KEY-n>                # agent session on a ticket, in th
                                               #   (on branch feat/<KEY-n>_<short-name>;
                                               #   --branch <name> or --no-branch to choose)
 dranops fetch <project>                       # refresh origin (the only call that uses the network)
+dranops usage                                # plan quotas (5-hour and 7-day windows) and their resets
 dranops doctor [--verify]                    # agent CLI, git, Node.js on each side; --verify checks the hooks
 dranops worktree list                         # worktrees of instances, with branch, age and size
 dranops resume <instance|ticket>              # bring its conversation back
