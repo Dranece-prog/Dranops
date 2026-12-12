@@ -210,6 +210,20 @@ function underRoot(root: string, segments: readonly string[]): string {
 }
 
 /**
+ * The instance still on a ticket, to resume rather than start again. The
+ * ticket id names it when no other instance, even archived, had the ticket.
+ */
+function resumeHint(ticket: Ticket, instances: readonly Instance[]): string | undefined {
+  const id = ticket.ref.id;
+  const onTicket = instances.filter((i) => i.ticket?.id === id);
+  const current = onTicket.filter((i) => i.state !== 'archived');
+  const [only] = current;
+  if (only === undefined || current.length > 1) return undefined;
+  const ref = onTicket.length === 1 ? id : short(only.id);
+  return `Instance ${short(only.id)} already works on ${id}: continue it with dranops resume ${ref}.`;
+}
+
+/**
  * Decides, for every project of a start, whether the instance works in the
  * project folder or in a new worktree (when another instance already works
  * there), and on which branch. Only reads: refusals come before any change.
@@ -284,8 +298,13 @@ async function prepareFolders(
     });
   }
   if (blockers.length > 0) {
+    const hint = ticket ? resumeHint(ticket, instances) : undefined;
     throw new CommandError(
-      [...blockers, 'Or start on the current branch with --no-branch.'].join('\n'),
+      [
+        ...blockers,
+        ...(hint !== undefined ? [hint] : []),
+        'Or start on the current branch with --no-branch.',
+      ].join('\n'),
     );
   }
   for (const warning of warnings) ctx.io.out(`Warning: ${warning}`);
