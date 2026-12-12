@@ -70,6 +70,10 @@ export interface TestContext extends Context {
   sessions: SessionFacts[];
   /** Number of times old hook files were cleaned up. */
   readonly cleanups: () => number;
+  /** Throw-away folders removed so far. */
+  readonly scratchRemoved: () => string[];
+  /** Pretends the agent CLI of a side was updated. */
+  readonly setAgentVersion: (environment: string, version: string) => void;
   /** Number of sleeps so far (one per watch refresh). */
   readonly sleeps: () => number;
   /** Launches asked of the agent CLI, in order. */
@@ -104,6 +108,14 @@ export interface TestSetup {
   readonly onSleep?: (sleeps: number, ctx: TestContext) => void;
   /** What each distribution has to run sessions; unknown distributions cannot be reached. */
   readonly wslAgents?: Readonly<Record<string, WslAgentFound>>;
+  /** "<environment>" → the agent CLI found there. */
+  readonly agents?: Readonly<Record<string, { path: string; version?: string }>>;
+  /** "<environment>" → git's version. */
+  readonly gitVersions?: Readonly<Record<string, string>>;
+  /** Version of the Node.js running Dranops. */
+  readonly nodeVersion?: string;
+  /** Events a verification session writes, in order (all of them by default). */
+  readonly verifyEvents?: readonly string[];
   /** Hook events per session id. */
   readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
@@ -126,6 +138,10 @@ export function testContext({
   launchExit = 0,
   events = {},
   clockStep = 0,
+  agents = {},
+  gitVersions = {},
+  nodeVersion = '22.4.0',
+  verifyEvents = ['SessionStart', 'UserPromptSubmit', 'Stop', 'SessionEnd'],
   wslAgents = {},
   onSleep,
 }: TestSetup = {}): TestContext {
@@ -134,6 +150,7 @@ export function testContext({
   let ids = 0;
   let sleeps = 0;
   let cleanups = 0;
+  let scratchMade = 0;
   // Folders that exist, as the host sees them; worktrees come and go.
   const known = new Set(folders);
   // Answers are keyed by "<environment> <path>", e.g. "host /work/api" or "wsl:Ubuntu /home/user/app".
@@ -175,6 +192,9 @@ export function testContext({
       },
     };
   };
+  const agentsNow = { ...agents };
+  const scratch: string[] = [];
+  const eventsNow: Record<string, readonly HookEvent[]> = { ...events };
   const gitCalls: string[] = [];
   const worktreeChanges = new Map<string, string[]>();
   const folderSizes = new Map<string, number>();
@@ -189,8 +209,37 @@ export function testContext({
         environment.kind === 'wsl' ? '/home/user/.dranops/worktrees' : '/data/worktrees',
       ),
     folderSize: (_environment, folder) => Promise.resolve(folderSizes.get(folder)),
+    scratchRemoved: () => [...scratch],
+    setAgentVersion: (environment, version) => {
+      const found = agentsNow[environment];
+      if (found) agentsNow[environment] = { ...found, version };
+    },
+    tools: {
+      agent: (environment) => Promise.resolve(agentsNow[formatEnvironment(environment)]),
+      git: (environment) => Promise.resolve(gitVersions[formatEnvironment(environment)]),
+      hostNode: nodeVersion,
+      scratchFolder: (environment) => {
+        const path = `/tmp/scratch-${String(++scratchMade)}`;
+        void environment;
+        return Promise.resolve({
+          path,
+          remove: () => {
+            scratch.push(path);
+            return Promise.resolve();
+          },
+        });
+      },
+    },
     launch: (request, where) => {
       if (launchError !== undefined) return Promise.resolve(fail(launchError));
+      if (request.nonInteractive === true) {
+        // A verification session leaves its events behind, like the real hooks.
+        eventsNow[request.sessionId] = verifyEvents.map((event) => ({
+          event,
+          ts: '2026-01-01T00:00:00.000Z',
+          instance: where.instanceId,
+        }));
+      }
       launches.push({
         request,
         cwd: where.cwd,
@@ -227,7 +276,7 @@ export function testContext({
         ),
     },
     hooks: {
-      events: (id) => Promise.resolve(events[id] ?? []),
+      events: (id) => Promise.resolve(eventsNow[id] ?? []),
       cleanup: () => {
         cleanups++;
         return Promise.resolve();

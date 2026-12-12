@@ -51,3 +51,28 @@ describe('agentArguments', () => {
     );
   });
 });
+
+describe('agentArguments, non-interactive', () => {
+  it('prints the answer and exits, with the prompt last', () => {
+    expect(
+      agentArguments({
+        mode: 'start',
+        sessionId: ID,
+        settingsFile: 's.json',
+        model: 'haiku',
+        nonInteractive: true,
+        prompt: 'Reply with ok',
+      }),
+    ).toEqual([
+      '-p',
+      '--session-id',
+      ID,
+      '--settings',
+      's.json',
+      '--model',
+      'haiku',
+      '--',
+      'Reply with ok',
+    ]);
+  });
+});

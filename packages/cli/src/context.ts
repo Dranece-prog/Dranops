@@ -84,6 +84,21 @@ export interface Context {
   readonly agent: AgentAdapter;
   /** Runs the agent CLI in this terminal until the user leaves it. */
   readonly launch: (request: LaunchRequest, where: LaunchPlace) => Promise<Result<number>>;
+  /** What is installed where the agent CLI runs; each answer is undefined when not found. */
+  readonly tools: {
+    /** The agent CLI of this side, with its version when it could be read. */
+    readonly agent: (
+      environment: Environment,
+      wslAgent?: string,
+    ) => Promise<{ readonly path: string; readonly version?: string } | undefined>;
+    readonly git: (environment: Environment) => Promise<string | undefined>;
+    /** Version of the Node.js running Dranops, which runs the hooks on this machine. */
+    readonly hostNode: string;
+    /** An empty throw-away folder for a verification session. */
+    readonly scratchFolder: (
+      environment: Environment,
+    ) => Promise<{ readonly path: string; readonly remove: () => Promise<void> } | undefined>;
+  };
   /** Looks for the agent CLI and Node.js in a distribution; undefined when it cannot be reached. */
   readonly wslAgent: (distro: string) => Promise<WslAgentFound | undefined>;
   /** Files written by the hooks of the sessions Dranops started. */

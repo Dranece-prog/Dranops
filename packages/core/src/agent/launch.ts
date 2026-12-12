@@ -10,4 +10,6 @@ export interface LaunchRequest {
   /** Extra folders the session may work in (the other projects of a ticket). */
   readonly extraDirs?: readonly string[];
   readonly prompt?: string;
+  /** Print the answer and exit instead of opening the interactive interface. */
+  readonly nonInteractive?: boolean;
 }
