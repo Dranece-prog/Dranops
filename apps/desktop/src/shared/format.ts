@@ -48,10 +48,15 @@ export function groupOf(status: SessionStatus): Group {
 export function grouped(
   instances: readonly InstanceView[],
 ): { group: Group; instances: InstanceView[] }[] {
-  return GROUPS.map((group) => ({
-    group,
-    instances: instances.filter((i) => groupOf(i.status) === group),
-  })).filter((g) => g.instances.length > 0);
+  return GROUPS.map((group) => {
+    const members = instances.filter((i) => groupOf(i.status) === group);
+    // What needs the user comes oldest wait first, whatever the reason; an
+    // unknown start goes last. Sort is stable: other groups keep their order.
+    if (group === 'needs-you') {
+      members.sort((a, b) => (a.since ?? '\uffff').localeCompare(b.since ?? '\uffff'));
+    }
+    return { group, instances: members };
+  }).filter((g) => g.instances.length > 0);
 }
 
 /** Why an instance has its status, in words; undefined when the status says it all. */
