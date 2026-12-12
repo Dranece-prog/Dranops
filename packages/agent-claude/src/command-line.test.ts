@@ -52,6 +52,23 @@ describe('agentArguments', () => {
   });
 });
 
+describe('agentArguments, cheapest model', () => {
+  it('names the cheapest model itself, so callers need not know it', () => {
+    expect(agentArguments({ mode: 'start', sessionId: ID, cheapestModel: true })).toEqual([
+      '--session-id',
+      ID,
+      '--model',
+      'haiku',
+    ]);
+  });
+
+  it('lets an explicit model win', () => {
+    expect(
+      agentArguments({ mode: 'start', sessionId: ID, cheapestModel: true, model: 'sonnet' }),
+    ).toContain('sonnet');
+  });
+});
+
 describe('agentArguments, non-interactive', () => {
   it('prints the answer and exits, with the prompt last', () => {
     expect(

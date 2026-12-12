@@ -41,8 +41,15 @@ describe('planStart', () => {
         environment: HOST,
         cwd: '/work/a',
         extraDirs: ['/work/b'],
+        leftOut: ['LIN'],
       },
     });
+  });
+
+  it('leaves nothing out when every project of the ticket is on one side', () => {
+    const sameSide = [ticket('APP-3', ['a', 'b'])];
+    const plan = planStart({ ticket: 'APP-3' }, projects, sameSide, here);
+    expect(plan.ok && 'leftOut' in plan.value).toBe(false);
   });
 
   it('starts a ticket in another of its projects when asked', () => {

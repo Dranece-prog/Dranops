@@ -130,7 +130,7 @@ describe('doctor --verify', () => {
     expect(lines).toContain('Hooks verified on host with agent CLI 2.1.345.');
     expect(ctx.launches).toHaveLength(1);
     expect(ctx.launches[0]).toMatchObject({
-      request: { mode: 'start', nonInteractive: true, model: 'haiku' },
+      request: { mode: 'start', nonInteractive: true, cheapestModel: true },
       cwd: '/tmp/scratch-1',
       environment: { kind: 'host' },
     });

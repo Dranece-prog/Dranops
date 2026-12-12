@@ -221,8 +221,28 @@ describe('start on a WSL project', () => {
     const ctx = await wslProject();
     const lines = (await ok(ctx, 'start', '--ticket', 'MYAPP-1')).filter(notWarning);
     expect(lines[1]).toMatch(/^Note: Windows git refuses a repository owned by a Linux user/);
+    expect(lines[2]).toBe(
+      'Note: the Windows agent CLI treats files inside a distribution as sensitive and does not change them unless you approve each change; the agent CLI of the distribution has no such limit.',
+    );
     expect(ctx.launches).toMatchObject([{ environment: HOST, cwd: ROOT }]);
     expect(ctx.launches[0]?.wsl).toBeUndefined();
+  });
+
+  it('says which projects of the ticket are left out, being on the other side', async () => {
+    const ctx = testContext({
+      distros: ['Ubuntu'],
+      folders: [ROOT, '/work', '/work/api'],
+      wslAgents: { Ubuntu: TOOLS },
+    });
+    await ok(ctx, 'project', 'add', '/work/api');
+    await ok(ctx, 'project', 'add', '--wsl', 'Ubuntu', '/home/user/my app');
+    await ok(ctx, 'ticket', 'add', '--project', 'API', '--project', 'MYAPP', '--title', 'Both');
+    const lines = await ok(ctx, 'start', '--ticket', 'API-1', '--no-branch');
+    expect(lines).toContain(
+      'Warning: MYAPP is not on the side this session runs on and is left out: start another instance with --ticket API-1 --project MYAPP.',
+    );
+    expect(ctx.launches).toHaveLength(1);
+    expect(ctx.launches[0]?.request.extraDirs).toBeUndefined();
   });
 
   it('follows the side the project chose', async () => {
