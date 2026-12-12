@@ -20,7 +20,12 @@ export interface TranscriptState {
   readonly compactions: number;
   /** The user stopped the current turn; cleared by their next prompt. */
   readonly interruptedAt?: string;
+  /** Text of the latest answer of the session itself (its end, when long). */
+  readonly lastAnswer?: string;
 }
+
+/** Longest answer text kept: enough for a detail view, bounded in memory. */
+export const LAST_ANSWER_MAX = 4000;
 
 export const EMPTY_TRANSCRIPT: TranscriptState = { openTools: {}, compactions: 0 };
 
@@ -171,6 +176,12 @@ export function applyRecord(state: TranscriptState, record: unknown): Transcript
         if (item.type === 'tool_use' && id && name && at) openTools[id] = { name, at };
       }
       next = { ...withoutFailure(next), openTools };
+      const text = contentItems(record)
+        .filter((item) => item.type === 'text')
+        .map((item) => str(item.text) ?? '')
+        .join('\n')
+        .trim();
+      if (text !== '') next = { ...next, lastAnswer: text.slice(-LAST_ANSWER_MAX) };
       const message = record.message;
       if (isObject(message) && message.stop_reason === 'end_turn' && at) {
         next = { ...next, lastTurnEndAt: later(next.lastTurnEndAt, at) };
