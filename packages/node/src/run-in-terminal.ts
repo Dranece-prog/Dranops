@@ -7,7 +7,12 @@ import { spawn } from 'node:child_process';
 export function runInTerminal(
   program: string,
   args: readonly string[],
-  options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+  options: {
+    readonly cwd: string;
+    readonly env: NodeJS.ProcessEnv;
+    /** Not the user's terminal: no input, and the output is dropped (a non-interactive run). */
+    readonly detached?: boolean;
+  },
 ): Promise<number> {
   const ignore = (): void => undefined;
   const previous = process.listeners('SIGINT');
@@ -18,7 +23,12 @@ export function runInTerminal(
     for (const listener of previous) process.on('SIGINT', listener);
   };
   return new Promise((resolve, reject) => {
-    const child = spawn(program, [...args], { ...options, stdio: 'inherit' });
+    const { cwd, env, detached } = options;
+    const child = spawn(program, [...args], {
+      cwd,
+      env,
+      stdio: detached === true ? 'ignore' : 'inherit',
+    });
     child.once('error', (error) => {
       restore();
       reject(error);

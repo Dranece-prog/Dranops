@@ -106,7 +106,11 @@ async function launchInWsl(
   const args = agentArguments({ ...request, settingsFile: fromWsl(settingsFile) });
   const command = wslAgentCommand({ distro, cwd: where.cwd, agent: tools.agent, args });
   const env = wslEnvironment(process.env, where.instanceId);
-  return runInTerminal(command.program, command.args, { cwd: os.homedir(), env });
+  return runInTerminal(command.program, command.args, {
+    cwd: os.homedir(),
+    env,
+    detached: request.nonInteractive === true,
+  });
 }
 
 /** Launches the agent CLI, on this machine or inside a distribution, with Dranops' hooks added. */
@@ -135,7 +139,13 @@ export function hostLaunch(dataFolder: string): Context['launch'] {
       });
       const env = { ...process.env, DRANOPS_INSTANCE: where.instanceId };
       const args = agentArguments({ ...request, settingsFile });
-      return ok(await runInTerminal(program, args, { cwd: where.cwd, env }));
+      return ok(
+        await runInTerminal(program, args, {
+          cwd: where.cwd,
+          env,
+          detached: request.nonInteractive === true,
+        }),
+      );
     } catch (error) {
       return fail(`Could not start the agent CLI: ${(error as Error).message}`);
     }
