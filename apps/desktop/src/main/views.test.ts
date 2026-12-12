@@ -8,8 +8,9 @@ import {
 } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
-import type { InstanceView } from '../shared/contract.js';
+import type { InstanceView, Overview } from '../shared/contract.js';
 import {
+  failedOverview,
   instanceView,
   listedRows,
   longestWait,
@@ -163,5 +164,39 @@ describe('stoppedDistroNotes', () => {
         ['Debian'],
       ),
     ).toEqual([{ key: 'note.distro-stopped', params: { distro: 'ubuntu' } }]);
+  });
+});
+
+describe('failedOverview', () => {
+  const flags = { now: NOW, demo: false, pseudo: false };
+
+  it('keeps the figures of the last pass that worked, and says why this one failed', () => {
+    const previous: Overview = {
+      ...flags,
+      now: '2026-01-01T09:59:58.000Z',
+      language: 'fr',
+      projects: [{ id: 'p1', key: 'WEB', name: 'web', environment: 'host', path: 'C:\\work\\web' }],
+      tickets: [],
+      instances: [{ key: 'a', sessionId: 's-a', environment: 'host', status: 'working' }],
+      quotas: [],
+      notes: [],
+    };
+    expect(failedOverview(previous, 'projects.json is not valid JSON', flags)).toEqual({
+      ...previous,
+      error: { key: 'error.pass', params: { reason: 'projects.json is not valid JSON' } },
+    });
+  });
+
+  it('shows an empty overview with the reason when no pass ever worked', () => {
+    expect(failedOverview(undefined, 'the store is locked', flags)).toEqual({
+      ...flags,
+      language: 'en',
+      projects: [],
+      tickets: [],
+      instances: [],
+      quotas: [],
+      notes: [],
+      error: { key: 'error.pass', params: { reason: 'the store is locked' } },
+    });
   });
 });
