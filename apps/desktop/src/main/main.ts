@@ -13,19 +13,19 @@ import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
 import { demoSource } from './demo-source.js';
+import { appUserModelId } from './identity.js';
 import { handleAll, push } from './ipc.js';
 import { realSource } from './real-source.js';
 import { passScheduler } from './scheduler.js';
 import type { Source } from './source.js';
 import { longestWait } from './views.js';
 
-const APP_ID = 'org.dranops.desktop';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const demo = process.argv.includes('--demo') || process.env.DRANOPS_DEMO === '1';
 const pseudo = process.env.DRANOPS_PSEUDO_TEXT === '1';
 
-// Windows shows notifications under this id; without it, under Electron's.
-app.setAppUserModelId(APP_ID);
+// Without the right id, Windows drops the notifications without a word.
+app.setAppUserModelId(appUserModelId(app.isPackaged, process.execPath));
 // Tests run with a profile of their own, so they never meet a running app.
 const profile = process.env.DRANOPS_USER_DATA;
 if (profile !== undefined && profile !== '') app.setPath('userData', profile);
