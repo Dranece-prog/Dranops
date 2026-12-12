@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -38,7 +38,8 @@ function commit(cwd: string, file: string, text: string): void {
 }
 
 beforeAll(() => {
-  base = mkdtempSync(path.join(os.tmpdir(), 'dranops-git-'));
+  // The name git reports: no symbolic link (macOS) and no short name (Windows).
+  base = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'dranops-git-')));
   remote = path.join(base, 'remote.git');
   seed = path.join(base, 'seed');
   clone = path.join(base, 'my clone');
