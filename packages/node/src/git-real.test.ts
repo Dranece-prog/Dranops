@@ -156,3 +156,53 @@ describe('hostGit on real repositories', () => {
     expect(!result.ok && result.error).toMatch(/^Could not fetch: fatal:/);
   });
 });
+
+describe('worktrees on real repositories', () => {
+  const probe = hostGit();
+
+  it('creates a worktree in a folder with spaces, sees it, refuses to remove it dirty, then removes it', async () => {
+    const root = (await probe.root(clone)) ?? '';
+    await probe.switchTo(root, { mode: 'join', name: 'main', remoteOnly: false });
+    const place = path.join(base, 'work trees', 'API', 'aaaa1111');
+    await expect(
+      probe.addWorktree(root, place, { mode: 'create', name: 'feat/API-9_tree', from: 'main' }),
+    ).resolves.toEqual({ ok: true, value: undefined });
+    expect((await probe.root(place)) ?? '').toBe(path.resolve(place));
+    const state = await probe.state(root);
+    expect(state?.worktrees).toEqual([{ path: path.resolve(place), branch: 'feat/API-9_tree' }]);
+    // The project folder's branch is the one git refuses to check out a second time.
+    const twice = await probe.addWorktree(root, path.join(base, 'other'), {
+      mode: 'join',
+      name: 'feat/API-9_tree',
+      remoteOnly: false,
+    });
+    expect(twice.ok).toBe(false);
+
+    await expect(probe.worktreeChanges(place)).resolves.toEqual([]);
+    writeFileSync(path.join(place, 'draft.txt'), 'not committed\n');
+    await expect(probe.worktreeChanges(place)).resolves.toEqual(['?? draft.txt']);
+    const refused = await probe.removeWorktree(root, place, false);
+    expect(refused.ok).toBe(false);
+    await expect(probe.removeWorktree(root, place, true)).resolves.toEqual({
+      ok: true,
+      value: undefined,
+    });
+    expect((await probe.state(root))?.worktrees).toEqual([]);
+    await expect(probe.worktreeChanges(place)).resolves.toBeUndefined();
+  });
+
+  it('starts a detached worktree and re-adds one on its branch after removal', async () => {
+    const root = (await probe.root(clone)) ?? '';
+    const place = path.join(base, 'wt-detached');
+    await probe.addWorktree(root, place, { mode: 'detached', from: 'main' });
+    expect((await probe.state(root))?.worktrees).toEqual([{ path: path.resolve(place) }]);
+    await probe.removeWorktree(root, place, false);
+    const again = await probe.addWorktree(root, place, {
+      mode: 'join',
+      name: 'feat/API-9_tree',
+      remoteOnly: false,
+    });
+    expect(again).toEqual({ ok: true, value: undefined });
+    await probe.removeWorktree(root, place, false);
+  });
+});

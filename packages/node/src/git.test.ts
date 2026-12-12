@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { hostGit, parseRefs, parseStatus, wslGit, type Runner } from './git.js';
+import { hostGit, parseRefs, parseStatus, parseWorktrees, wslGit, type Runner } from './git.js';
 
 /** A fake git answering from a table of `args joined by space` → stdout. */
 function fakeGit(answers: Record<string, string>): Runner {
@@ -81,6 +81,8 @@ describe('hostGit state', () => {
     [`-C r for-each-ref --format=${REFS_FORMAT} refs/heads refs/remotes/origin`]:
       'refs/heads/feat/API-1_x\tbehind 2\nrefs/heads/main\t\nrefs/remotes/origin/main\t\nrefs/remotes/origin/fix/API-2_y\t\n',
     '-C r remote': 'origin\n',
+    '-C r worktree list --porcelain':
+      'worktree C:/r\nHEAD 1\nbranch refs/heads/feat/API-1_x\n\nworktree C:/w/one\nHEAD 2\nbranch refs/heads/main\n',
     '-C r rev-parse --git-path FETCH_HEAD --git-path logs/refs/remotes/origin/HEAD':
       '.git/FETCH_HEAD\n.git/logs/refs/remotes/origin/HEAD\n',
     '-C r symbolic-ref --quiet --short refs/remotes/origin/HEAD': 'origin/main\n',
@@ -104,6 +106,7 @@ describe('hostGit state', () => {
         { name: 'fix/API-2_y', local: false, remote: true },
       ],
       fetchedAt: '2026-01-10T11:00:00.000Z',
+      worktrees: [{ path: path.resolve('C:/w/one'), branch: 'main' }],
     });
     expect(asked).toEqual([
       [
@@ -242,6 +245,70 @@ describe('wslGit state', () => {
         '/home/u/app/.git/FETCH_HEAD',
         '/home/u/app/.git/logs/refs/remotes/origin/HEAD',
       ],
+    ]);
+  });
+});
+
+describe('parseWorktrees', () => {
+  it('reads every worktree with its branch, the project folder first', () => {
+    const out = [
+      'worktree C:/work/api',
+      'HEAD 1111',
+      'branch refs/heads/main',
+      '',
+      'worktree C:/data/worktrees/API/aaaa',
+      'HEAD 2222',
+      'branch refs/heads/feat/API-2_x',
+      '',
+      'worktree C:/data/worktrees/API/bbbb',
+      'HEAD 3333',
+      'detached',
+      'prunable gitdir file points to non-existent location',
+      '',
+    ].join('\n');
+    expect(parseWorktrees(out)).toEqual([
+      { path: 'C:/work/api', branch: 'main' },
+      { path: 'C:/data/worktrees/API/aaaa', branch: 'feat/API-2_x' },
+      { path: 'C:/data/worktrees/API/bbbb' },
+    ]);
+  });
+});
+
+describe('worktree commands', () => {
+  function recording() {
+    const calls: string[] = [];
+    const run: Runner = (_program, args) => {
+      calls.push(args.join(' '));
+      return Promise.resolve('');
+    };
+    return { calls, run };
+  }
+
+  it('adds a worktree for each kind of plan', async () => {
+    const { calls, run } = recording();
+    const git = hostGit(run);
+    await git.addWorktree('r', 'w', { mode: 'create', name: 'feat/A-1_x', from: 'main' });
+    await git.addWorktree('r', 'w', { mode: 'join', name: 'feat/A-1_x', remoteOnly: false });
+    await git.addWorktree('r', 'w', { mode: 'join', name: 'fix/A-2', remoteOnly: true });
+    await git.addWorktree('r', 'w', { mode: 'detached', from: 'main' });
+    expect(calls).toEqual([
+      '-C r worktree add -b feat/A-1_x w main',
+      '-C r worktree add w feat/A-1_x',
+      '-C r worktree add --track -b fix/A-2 w origin/fix/A-2',
+      '-C r worktree add --detach w main',
+    ]);
+  });
+
+  it('removes a worktree, forced only when asked, then prunes', async () => {
+    const { calls, run } = recording();
+    const git = hostGit(run);
+    await git.removeWorktree('r', 'w', false);
+    await git.removeWorktree('r', 'w', true);
+    expect(calls).toEqual([
+      '-C r worktree remove w',
+      '-C r worktree prune',
+      '-C r worktree remove --force w',
+      '-C r worktree prune',
     ]);
   });
 });
