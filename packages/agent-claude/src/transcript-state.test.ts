@@ -45,6 +45,64 @@ describe('transcript state', () => {
     expect(state.compactions).toBe(1);
   });
 
+  describe('commands the agent CLI answers itself', () => {
+    const turn = [
+      {
+        type: 'user',
+        timestamp: '2026-01-01T10:00:00.000Z',
+        message: { role: 'user', content: 'hi' },
+      },
+      {
+        type: 'assistant',
+        timestamp: '2026-01-01T10:00:05.000Z',
+        message: {
+          role: 'assistant',
+          stop_reason: 'end_turn',
+          content: [{ type: 'text', text: 'ok' }],
+        },
+      },
+      { type: 'system', subtype: 'turn_duration', timestamp: '2026-01-01T10:00:05.100Z' },
+    ];
+    const user = (at: string, content: string) => ({
+      type: 'user',
+      timestamp: at,
+      message: { role: 'user', content },
+    });
+
+    it('is not mid-turn after /compact: its output closes the command', () => {
+      // Seen on a real session (agent CLI 2.1.337): the command and its output are
+      // two ordinary user records and no turn end follows them.
+      const state = applyRecords(EMPTY_TRANSCRIPT, [
+        ...turn,
+        user('2026-01-01T10:01:00.000Z', '<command-name>/compact</command-name>'),
+        user('2026-01-01T10:01:11.000Z', '<local-command-stdout>Compacted</local-command-stdout>'),
+      ]);
+      expect(isMidTurn(state)).toBe(false);
+    });
+
+    it('is still mid-turn while the command runs, and for a command that asks the model', () => {
+      const running = applyRecords(EMPTY_TRANSCRIPT, [
+        ...turn,
+        user('2026-01-01T10:01:00.000Z', '<command-name>/compact</command-name>'),
+      ]);
+      expect(isMidTurn(running)).toBe(true);
+      const custom = applyRecords(EMPTY_TRANSCRIPT, [
+        ...turn,
+        user('2026-01-01T10:01:00.000Z', '<command-name>/review</command-name>'),
+      ]);
+      expect(isMidTurn(custom)).toBe(true);
+    });
+
+    it('is mid-turn again at the next real prompt', () => {
+      const state = applyRecords(EMPTY_TRANSCRIPT, [
+        ...turn,
+        user('2026-01-01T10:01:00.000Z', '<local-command-stdout>Compacted</local-command-stdout>'),
+        user('2026-01-01T10:02:00.000Z', 'go on'),
+      ]);
+      expect(isMidTurn(state)).toBe(true);
+    });
+  });
+
   it('records an interruption by the user instead of a new prompt', () => {
     // The agent CLI writes the interruption as an ordinary user record.
     const state = read('interrupted');

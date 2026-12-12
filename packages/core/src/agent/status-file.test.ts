@@ -46,6 +46,14 @@ describe('parseStatusFile', () => {
     expect(parseStatusFile(text)).toBeUndefined();
   });
 
+  it('ignores a context of 0%: the status line says so right after a compaction', () => {
+    // Seen on a real session: 0 until the next answer, while /context said 7%.
+    expect(parseStatusFile(JSON.stringify({ ...full, contextPercent: 0 }))?.contextPercent).toBe(
+      undefined,
+    );
+    expect(parseStatusFile(JSON.stringify({ ...full, contextPercent: 1 }))?.contextPercent).toBe(1);
+  });
+
   it('drops a figure of the wrong kind or out of range and keeps the rest', () => {
     const odd = {
       ...full,
