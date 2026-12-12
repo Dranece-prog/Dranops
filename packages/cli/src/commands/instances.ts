@@ -5,6 +5,8 @@ import {
   currentSessionId,
   findInstance,
   followMoves,
+  formatEnvironment,
+  hookVerification,
   HOST,
   instancesSpec,
   isRunning,
@@ -17,6 +19,8 @@ import {
   ticketPrompt,
   ticketsSpec,
   transition,
+  verificationNote,
+  verifiedSpec,
   worktreeRefusal,
   worktreeSegments,
   type BranchPlan,
@@ -346,6 +350,23 @@ async function applyFolders(
   return { folders, made };
 }
 
+/**
+ * Says when the agent CLI is not the version the hooks were verified with. The
+ * version is only looked up once something was verified on that side.
+ */
+async function updateNote(
+  ctx: Context,
+  environment: Environment,
+  wslAgent: string | undefined,
+): Promise<void> {
+  const records = await loadOrFail(ctx.store, verifiedSpec);
+  const side = formatEnvironment(environment);
+  if (hookVerification(side, '0', records).state === 'never') return;
+  const agent = await ctx.tools.agent(environment, wslAgent);
+  const note = verificationNote(side, agent?.version, records);
+  if (note !== undefined) ctx.io.out(note);
+}
+
 export async function startCommand(args: readonly string[], ctx: Context): Promise<void> {
   const { values } = parseArgs({
     args: [...args],
@@ -433,6 +454,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       })
     : values.prompt;
   ctx.io.out(`Instance ${label(instance)} starting in ${instance.cwd}`);
+  await updateNote(ctx, place.environment, found?.agent);
   if (plan.environment.kind === 'wsl' && place.environment.kind === 'host') {
     ctx.io.out(UNC_GIT_NOTE);
   }

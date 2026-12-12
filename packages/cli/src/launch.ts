@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { agentArguments, sessionSettings, userStatusLine } from '@dranops/agent-claude';
 import { fail, ok, toMntPath, toWslUnc, type LaunchRequest } from '@dranops/core';
 import {
-  findAgentExecutable,
+  hostAgentProgram,
   runInTerminal,
   wslAgentCommand,
   wslEnvironment,
@@ -118,15 +118,7 @@ export function hostLaunch(dataFolder: string): Context['launch'] {
         if (where.wsl === undefined) return fail('No agent CLI given for the WSL distribution.');
         return ok(await launchInWsl(dataFolder, request, { ...where, environment }, where.wsl));
       }
-      const program =
-        process.env.DRANOPS_AGENT_PATH ??
-        (await findAgentExecutable('claude', [
-          'node_modules',
-          '@anthropic-ai',
-          'claude-code',
-          'bin',
-          'claude.exe',
-        ]));
+      const program = await hostAgentProgram();
       if (program === undefined) {
         return fail('The agent CLI "claude" is not on the PATH (or set DRANOPS_AGENT_PATH).');
       }

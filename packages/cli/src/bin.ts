@@ -11,6 +11,9 @@ import {
   hostGit,
   findWslAgent,
   folderSize,
+  hostAgentVersion,
+  hostGitVersion,
+  hostScratchFolder,
   hostProcesses,
   readSessionEvents,
   removeOldSessionFiles,
@@ -18,8 +21,11 @@ import {
   runningDistros,
   wslGit,
   wslHome,
+  wslAgentVersion,
   wslFolderSize,
+  wslGitVersion,
   wslProcesses,
+  wslScratchFolder,
 } from '@dranops/node';
 
 import { agentHomes } from './homes.js';
@@ -73,6 +79,19 @@ process.exitCode = await run(process.argv.slice(2), {
     ),
   ),
   launch: hostLaunch(dataDir),
+  tools: {
+    agent: (environment, wslAgent) =>
+      environment.kind === 'wsl'
+        ? wslAgent === undefined
+          ? Promise.resolve(undefined)
+          : wslAgentVersion(environment.distro, wslAgent)
+        : hostAgentVersion(),
+    git: (environment) =>
+      environment.kind === 'wsl' ? wslGitVersion(environment.distro) : hostGitVersion(),
+    hostNode: process.versions.node,
+    scratchFolder: (environment) =>
+      environment.kind === 'wsl' ? wslScratchFolder(environment.distro) : hostScratchFolder(),
+  },
   wslAgent: (distro) => (withWsl ? findWslAgent(distro) : Promise.resolve(undefined)),
   hooks: {
     events: (id) => readSessionEvents(dataDir, id),

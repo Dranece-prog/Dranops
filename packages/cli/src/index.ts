@@ -1,6 +1,7 @@
 import { PROJECT_NAME, formatStatus } from '@dranops/core';
 
 import { configCommand, CONFIG_USAGE } from './commands/config.js';
+import { doctorCommand, DOCTOR_USAGE } from './commands/doctor.js';
 import {
   forgetCommand,
   INSTANCE_USAGE,
@@ -27,6 +28,7 @@ const HELP = [
   ...INSTANCE_USAGE.map((l) => `  ${l}`),
   ...WORKTREE_USAGE.map((l) => `  ${l}`),
   ...CONFIG_USAGE.map((l) => `  ${l}`),
+  ...DOCTOR_USAGE.map((l) => `  ${l}`),
   '',
   'Options:',
   '  -v, --version  Print the version',
@@ -79,6 +81,9 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
         return 0;
       case 'worktree':
         await worktreeCommand(rest, ctx);
+        return 0;
+      case 'doctor':
+        await doctorCommand(rest, ctx);
         return 0;
       case 'config':
         await configCommand(rest, ctx);

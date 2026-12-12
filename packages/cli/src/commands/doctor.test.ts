@@ -106,7 +106,8 @@ describe('doctor in WSL distributions', () => {
   });
 
   it('does not start a stopped distribution', async () => {
-    const ctx = await withWslProject({ distros: [] });
+    const ctx = await withWslProject();
+    ctx.setDistros([]);
     expect((await ok(ctx, 'doctor')).slice(5)).toEqual([
       'wsl:Ubuntu',
       '  not running: not checked (start it, then run doctor again)',
@@ -223,7 +224,19 @@ describe('after an agent CLI update', () => {
   });
 
   it('start says nothing when the version is the verified one, or none was verified', async () => {
-    const ctx = testContext(base);
+    const ctx = testContext({
+      ...base,
+      gitStates: {
+        'host /work/api': {
+          tracked: 0,
+          untracked: 0,
+          hasRemote: false,
+          branches: [{ name: 'main', local: true, remote: false }],
+          baseBranch: 'main',
+          current: 'main',
+        },
+      },
+    });
     await ok(ctx, 'project', 'add', '/work/api');
     expect((await ok(ctx, 'start', '--project', 'API')).some((l) => l.startsWith('Note:'))).toBe(
       false,

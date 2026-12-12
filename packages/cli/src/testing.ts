@@ -72,6 +72,8 @@ export interface TestContext extends Context {
   readonly cleanups: () => number;
   /** Throw-away folders removed so far. */
   readonly scratchRemoved: () => string[];
+  /** Changes which WSL distributions are running. */
+  readonly setDistros: (running: readonly string[]) => void;
   /** Pretends the agent CLI of a side was updated. */
   readonly setAgentVersion: (environment: string, version: string) => void;
   /** Number of sleeps so far (one per watch refresh). */
@@ -151,6 +153,7 @@ export function testContext({
   let sleeps = 0;
   let cleanups = 0;
   let scratchMade = 0;
+  let runningNow = [...distros];
   // Folders that exist, as the host sees them; worktrees come and go.
   const known = new Set(folders);
   // Answers are keyed by "<environment> <path>", e.g. "host /work/api" or "wsl:Ubuntu /home/user/app".
@@ -218,9 +221,8 @@ export function testContext({
       agent: (environment) => Promise.resolve(agentsNow[formatEnvironment(environment)]),
       git: (environment) => Promise.resolve(gitVersions[formatEnvironment(environment)]),
       hostNode: nodeVersion,
-      scratchFolder: (environment) => {
+      scratchFolder: () => {
         const path = `/tmp/scratch-${String(++scratchMade)}`;
-        void environment;
         return Promise.resolve({
           path,
           remove: () => {
@@ -257,7 +259,10 @@ export function testContext({
     io: { out: (l) => lines.push(l), err: (l) => errors.push(l) },
     store: new MemoryStore(),
     git,
-    runningDistros: () => Promise.resolve(distros),
+    setDistros: (running) => {
+      runningNow = [...running];
+    },
+    runningDistros: () => Promise.resolve(runningNow),
     now: () => new Date(Date.parse('2026-01-01T00:00:00.000Z') + sleeps * clockStep).toISOString(),
     newId: () => `id-${String(++ids)}`,
     cwd: '/work',
