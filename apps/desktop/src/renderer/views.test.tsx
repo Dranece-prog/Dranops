@@ -1,0 +1,158 @@
+import { STATUS_ORDER, type SessionStatus } from '@dranops/core';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import type { InstanceView, Overview } from '../shared/contract.js';
+import { translator } from '../shared/i18n.js';
+import { InstanceDetail, InstanceList, Quotas } from './views.js';
+
+const NOW = '2026-01-01T10:00:00.000Z';
+const en = translator('en');
+
+/** The text a user reads, tags removed. */
+function text(markup: string): string {
+  return markup
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&gt;/g, '>')
+    .replace(/&lt;/g, '<')
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function view(key: string, status: SessionStatus, extra: Partial<InstanceView> = {}): InstanceView {
+  return { key, sessionId: `${key}-session`, environment: 'host', status, ...extra };
+}
+
+function overview(instances: InstanceView[]): Overview {
+  return {
+    now: NOW,
+    language: 'en',
+    demo: false,
+    pseudo: false,
+    projects: [],
+    tickets: [],
+    instances,
+    quotas: [],
+    notes: [],
+  };
+}
+
+const list = (instances: InstanceView[], t = en) =>
+  text(
+    renderToStaticMarkup(
+      <InstanceList
+        overview={overview(instances)}
+        selected={undefined}
+        t={t}
+        onSelect={() => undefined}
+      />,
+    ),
+  );
+
+describe('instance list', () => {
+  it.each([
+    ['needs-you:permission', 'p permission'],
+    ['needs-you:question', '? question'],
+    ['needs-you:interrupted', '! interrupted'],
+    ['blocked', 'x blocked'],
+    ['unread', '* unread'],
+    ['working', '> working'],
+    ['idle', '- idle'],
+    ['sleeping', 'z sleeping'],
+    ['ended', '. ended'],
+    ['archived', '# archived'],
+  ] as const)('shows %s with its glyph and its word', (status, shown) => {
+    expect(list([view('a', status, { ticketId: 'WEB-1' })])).toContain(`${shown} WEB-1`);
+  });
+
+  it('covers every status the core knows', () => {
+    expect(STATUS_ORDER.length).toBe(10);
+  });
+
+  it('groups by state, needs you first, keeping the order it was given', () => {
+    const shown = list([
+      view('q', 'needs-you:question', { ticketId: 'API-1', since: '2026-01-01T09:00:00.000Z' }),
+      view('u', 'unread', { ticketId: 'WEB-2', since: '2026-01-01T09:50:00.000Z' }),
+      view('w', 'working', { ticketId: 'WEB-1', since: '2026-01-01T09:58:00.000Z' }),
+      view('s', 'sleeping', { ticketId: 'DOC-1' }),
+    ]);
+    expect(shown).toBe(
+      'Needs you (2) ? question API-1 1h * unread WEB-2 10m Working (1) > working WEB-1 2m Put aside or ended (1) z sleeping DOC-1',
+    );
+  });
+
+  it('says when there is nothing, in the chosen language', () => {
+    expect(list([])).toBe('No agent sessions.');
+    expect(list([], translator('fr'))).toBe('Aucune session d’agent.');
+  });
+});
+
+describe('instance detail', () => {
+  it('shows the status, the reason, since when, and the last answer', () => {
+    const shown = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={view('i1', 'needs-you:permission', {
+            instanceId: 'i1',
+            ticketId: 'WEB-1',
+            title: 'Fix the layout',
+            detail: 'Bash',
+            since: '2026-01-01T09:59:30.000Z',
+            costUsd: 0.004,
+            contextPercent: 31.4,
+            lastAnswer: 'I need to run the tests.',
+          })}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+        />,
+      ),
+    );
+    expect(shown).toContain('Status p permission');
+    expect(shown).toContain('Reason asks permission to use Bash');
+    expect(shown).toContain('Since 30s ago');
+    expect(shown).toContain('Cost <$0.01');
+    expect(shown).toContain('Context 31%');
+    expect(shown).toContain('Last answer I need to run the tests.');
+    expect(shown).toContain('Open in terminal');
+  });
+
+  it('asks to choose an instance when none is selected', () => {
+    expect(
+      text(
+        renderToStaticMarkup(
+          <InstanceDetail instance={undefined} now={NOW} t={en} onOpenTerminal={() => undefined} />,
+        ),
+      ),
+    ).toBe('Select an instance to see its detail.');
+  });
+});
+
+describe('quotas', () => {
+  it('shows each window with its reset, or says it reset since the reading', () => {
+    const shown = text(
+      renderToStaticMarkup(
+        <Quotas
+          overview={{
+            ...overview([]),
+            quotas: [
+              {
+                window: 'five-hour',
+                used: 42.4,
+                resetsAt: '2026-01-01T12:20:00.000Z',
+                expired: false,
+                at: '2026-01-01T09:59:00.000Z',
+              },
+              { window: 'seven-day', expired: true, at: '2026-01-01T09:00:00.000Z' },
+            ],
+          }}
+          t={en}
+        />,
+      ),
+    );
+    expect(shown).toBe(
+      '5-hour window 42% used, resets in 2h 20m (read 1m ago) 7-day window reset since the last reading: usage not known (read 1h ago)',
+    );
+  });
+});
