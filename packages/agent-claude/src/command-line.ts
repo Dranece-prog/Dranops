@@ -7,6 +7,7 @@ import type { LaunchRequest } from '@dranops/core';
  */
 export function agentArguments(request: LaunchRequest): string[] {
   const args: string[] = [
+    ...(request.nonInteractive === true ? ['-p'] : []),
     request.mode === 'start' ? '--session-id' : '--resume',
     request.sessionId,
   ];

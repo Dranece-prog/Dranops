@@ -1,4 +1,5 @@
 import { parseEnvironment } from '../domain/environment.js';
+import type { VerifiedVersion } from '../app/doctor.js';
 import type { Instance } from '../domain/instance.js';
 import { AGENT_SIDES, PROJECT_KEY_PATTERN, type Project } from '../domain/project.js';
 import { TICKET_CODE_PATTERN, type Ticket } from '../domain/ticket.js';
@@ -102,6 +103,15 @@ export const instancesSpec: CollectionSpec<Instance> = {
       },
       ['ticket', 'folders'],
     ),
+  ),
+};
+
+export const verifiedSpec: CollectionSpec<VerifiedVersion> = {
+  name: 'verified',
+  version: 1,
+  migrations: {},
+  validate: validator<VerifiedVersion>(
+    object({ side: isNonEmptyString, version: isNonEmptyString, at: isNonEmptyString }),
   ),
 };
 

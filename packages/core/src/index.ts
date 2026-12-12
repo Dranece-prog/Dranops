@@ -38,3 +38,4 @@ export * from './app/prompts.js';
 export * from './app/alerts.js';
 export * from './app/preflight.js';
 export * from './app/worktrees.js';
+export * from './app/doctor.js';
