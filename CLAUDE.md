@@ -15,8 +15,9 @@ model provider.
   repository. Product requirements come from `docs/plan/` only.
 - English everywhere: code, identifiers, comments, tests, fixtures, documents
   and commit messages. The exceptions are translations: the prompts Dranops sends
-  to an agent, in `packages/core/src/app/prompts.ts` and its tests, and, once the
-  desktop app exists, its interface translation files.
+  to an agent, in `packages/core/src/app/prompts.ts` and its tests, and the
+  desktop app's interface translations, in `apps/desktop/src/shared/i18n.ts` and
+  the tests that read them.
 - No file, commit message, fixture or example may name a company, a colleague,
   an internal repository, a server or a private registry. Use neutral
   placeholders (`example.com`, `user`, `project-a`). All fixtures are
