@@ -28,6 +28,8 @@ export interface SessionFacts {
   readonly lastActivityAt?: string;
   /** End of the latest completed turn. */
   readonly lastAnswerAt?: string;
+  /** Text of the latest answer, when the transcript holds one. */
+  readonly lastAnswer?: string;
   /** The conversation moved to another session id. */
   readonly continuedIn?: string;
 }

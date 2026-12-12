@@ -103,6 +103,35 @@ describe('transcript state', () => {
     });
   });
 
+  describe('last answer', () => {
+    const answer = (at: string, text: string, extra: Record<string, unknown> = {}) => ({
+      type: 'assistant',
+      timestamp: at,
+      ...extra,
+      message: { role: 'assistant', content: [{ type: 'text', text }] },
+    });
+
+    it('keeps the text of the latest answer', () => {
+      expect(read('finished').lastAnswer).toBe('There is one file: README.md.');
+      const state = applyRecords(read('finished'), [
+        answer('2026-01-01T10:01:00.000Z', 'Now there are two.'),
+      ]);
+      expect(state.lastAnswer).toBe('Now there are two.');
+    });
+
+    it("ignores a sub-agent's text and keeps a long answer's end", () => {
+      const state = applyRecords(read('finished'), [
+        answer('2026-01-01T10:01:00.000Z', 'From a sub-agent', { isSidechain: true }),
+      ]);
+      expect(state.lastAnswer).toBe('There is one file: README.md.');
+      const long = applyRecords(EMPTY_TRANSCRIPT, [
+        answer('2026-01-01T10:01:00.000Z', `${'a'.repeat(5000)}END`),
+      ]);
+      expect(long.lastAnswer?.length).toBe(4000);
+      expect(long.lastAnswer?.endsWith('END')).toBe(true);
+    });
+  });
+
   it('records an interruption by the user instead of a new prompt', () => {
     // The agent CLI writes the interruption as an ordinary user record.
     const state = read('interrupted');

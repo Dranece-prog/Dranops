@@ -29,6 +29,46 @@ jobs:
       - run: npm run build
       - run: node packages/cli/dist/bin.js --version
 
+  e2e:
+    name: Desktop e2e / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Ubuntu's AppArmor profile stops Chromium's sandbox from starting.
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm run e2e
+      - if: runner.os != 'Linux'
+        run: npm run e2e
+
+  package-windows:
+    name: Windows package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run package -w @dranops/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dranops-windows-installer
+          path: apps/desktop/release/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
   forbidden-terms:
     name: Forbidden terms
     runs-on: ubuntu-latest

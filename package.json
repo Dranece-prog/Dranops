@@ -13,7 +13,8 @@
     "packages/node",
     "packages/agent-claude",
     "packages/hooks",
-    "packages/cli"
+    "packages/cli",
+    "apps/desktop"
   ],
   "scripts": {
     "typecheck": "npm run typecheck --workspaces",
@@ -22,13 +23,16 @@
     "build": "npm run build --workspaces --if-present",
     "format": "node scripts/prettier-tracked.mjs --write",
     "format:check": "node scripts/prettier-tracked.mjs --check",
-    "check:forbidden": "node scripts/check-forbidden-terms.mjs"
+    "check:forbidden": "node scripts/check-forbidden-terms.mjs",
+    "demo": "npm run demo -w @dranops/desktop",
+    "e2e": "npm run e2e -w @dranops/desktop"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^20.19.43",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "prettier": "^3.10.2",
     "typescript": "~6.0.3",
