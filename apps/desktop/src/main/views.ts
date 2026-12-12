@@ -14,6 +14,7 @@ import {
 import type {
   InstanceView,
   Message,
+  Overview,
   ProjectView,
   QuotaView,
   TicketView,
@@ -119,6 +120,29 @@ export function stoppedDistroNotes(
 /** The session ids the adapter must look for: those of the instances still listed. */
 export function wantedSessions(instances: readonly Instance[]): string[] {
   return instances.filter((i) => i.state !== 'archived').flatMap((i) => i.sessionIds);
+}
+
+/**
+ * What the window shows when a pass failed: the figures of the last pass that
+ * worked, as old as they are, with the reason; an empty overview if none did.
+ */
+export function failedOverview(
+  previous: Overview | undefined,
+  reason: string,
+  base: Pick<Overview, 'now' | 'demo' | 'pseudo'>,
+): Overview {
+  const error = { key: 'error.pass', params: { reason } } as const;
+  if (previous) return { ...previous, error };
+  return {
+    ...base,
+    language: 'en',
+    projects: [],
+    tickets: [],
+    instances: [],
+    quotas: [],
+    notes: [],
+    error,
+  };
 }
 
 /** The instance waiting the longest for the user: the oldest one that needs them. */

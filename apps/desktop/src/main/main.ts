@@ -18,7 +18,7 @@ import { handleAll, push } from './ipc.js';
 import { realSource } from './real-source.js';
 import { passScheduler } from './scheduler.js';
 import type { Source } from './source.js';
-import { longestWait } from './views.js';
+import { failedOverview, longestWait } from './views.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const demo = process.argv.includes('--demo') || process.env.DRANOPS_DEMO === '1';
@@ -94,21 +94,7 @@ function start(): void {
       latest = { ...snapshot, demo, pseudo };
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      const failed = { key: 'error.pass', params: { reason } } as const;
-      latest = latest
-        ? { ...latest, error: failed }
-        : {
-            now: new Date().toISOString(),
-            language: 'en',
-            demo,
-            pseudo,
-            projects: [],
-            tickets: [],
-            instances: [],
-            quotas: [],
-            notes: [],
-            error: failed,
-          };
+      latest = failedOverview(latest, reason, { now: new Date().toISOString(), demo, pseudo });
       push(win?.webContents, 'overview:update', latest);
       firstPass?.();
       return;
