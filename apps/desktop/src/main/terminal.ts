@@ -35,7 +35,9 @@ export function launcherScript(options: {
   readonly args: readonly string[];
   readonly dataDir?: string;
 }): string {
-  const lines = ['@echo off'];
+  // The file is UTF-8: without this, a console on another code page misreads
+  // any path holding an accent (a user's name) and the command is not found.
+  const lines = ['@echo off', 'chcp 65001 >nul'];
   if (options.dataDir !== undefined) lines.push(`set "DRANOPS_DATA_DIR=${options.dataDir}"`);
   lines.push([options.node, options.cli, ...options.args].map(quoted).join(' '));
   return `${lines.join('\r\n')}\r\n`;
@@ -54,13 +56,9 @@ export async function openInTerminal(
   access: TerminalAccess,
   name: string,
   args: readonly string[],
+  platform: NodeJS.Platform = process.platform,
 ): Promise<Outcome> {
-  if (process.platform !== 'win32') {
-    return {
-      ok: false,
-      error: { key: 'error.terminal', params: { reason: 'Windows only in this version' } },
-    };
-  }
+  if (platform !== 'win32') return { ok: false, error: { key: 'error.windows-only' } };
   const node = await findAgentExecutable('node', []);
   if (node === undefined) return { ok: false, error: { key: 'error.no-node' } };
   const windowsTerminal = await findAgentExecutable('wt', []);
