@@ -71,7 +71,11 @@ running and your own status line is still shown.
 
 For a project inside WSL, the session runs with the agent CLI of the
 distribution when it has one, otherwise with the Windows one;
-`dranops project set <KEY> --agent-side windows|wsl|auto` chooses.
+`dranops project set <KEY> --agent-side windows|wsl|auto` chooses. The Windows
+agent CLI does not change files inside a distribution without your approval, so
+the distribution's own agent CLI is the one to prefer. A ticket whose projects
+are on both sides needs one instance per side; `start` says which project it
+leaves out.
 
 ## Layout
 

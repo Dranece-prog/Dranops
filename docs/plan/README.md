@@ -158,14 +158,17 @@ Every version follows the same rhythm. The commit history should show it.
    tested code. Tests are written with the code they cover, in the same commit or
    just before it (`test:` then `feat:`).
 3. **Phase check.** At the end of each phase: `typecheck`, `lint`, `test` and
-   `build` pass locally and in CI.
+   `build` pass locally and in CI. CI runs on pull requests, so a draft pull
+   request is opened with the version's first push.
 4. **Validation phase.** At the end of a version, the user exercises the result on
    Windows following the version's validation checklist. Findings become issues;
    each defect gets a failing test first, then the fix (`test:` then `fix:`).
    Going back to an earlier phase is expected, not a failure.
 5. **Validation report.** `docs/validation/vN.md` records what was checked, on
    which platform, what was seen on screen, and what could **not** be verified.
-6. **Close.** The version is tagged only when CI is green on all three platforms
+6. **Plan check.** Before closing, the remaining versions are read again against
+   what this one learned; what no longer holds is amended, with a Revisions entry.
+7. **Close.** The version is tagged only when CI is green on all three platforms
    and the validation report is written. Version N of the plan is tagged
    `v0.N.0`; `v1.0.0` is the first public release, at the end of the plan.
 
