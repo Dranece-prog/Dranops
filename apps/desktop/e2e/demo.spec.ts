@@ -301,7 +301,7 @@ test('the launch card shows what a start would do, and keeps its choices when re
   await expect(start).toBeDisabled();
   await card.getByLabel('Branch', { exact: true }).fill('fix/SHOP-41_cart-total');
   await expect(card.locator('.plan')).toContainText(
-    'in a new worktree C:\\Users\\user\\.dranops\\worktrees\\WEB\\new, on branch fix/SHOP-41_cart-total',
+    'in a new worktree in C:\\Users\\user\\.dranops\\worktrees\\WEB, on branch fix/SHOP-41_cart-total',
   );
   await expect(start).toBeEnabled();
   await card.getByLabel('Job', { exact: true }).selectOption('review');

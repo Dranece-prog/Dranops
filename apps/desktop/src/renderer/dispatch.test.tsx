@@ -56,7 +56,7 @@ describe('describePlan', () => {
       'in /work/api, on branch feat/x, from origin',
     );
     expect(describePlan(project({ mode: 'detached', from: 'feat/x' }, true), en)).toBe(
-      'in a new worktree /work/api, on no branch, at feat/x',
+      'in a new worktree in /work/api, on no branch, at feat/x',
     );
     expect(describePlan(project({ mode: 'stay' }), en)).toBe(
       'in /work/api, on branch main, as it is',

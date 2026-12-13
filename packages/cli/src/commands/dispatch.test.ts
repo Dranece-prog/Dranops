@@ -118,6 +118,7 @@ describe('start --dry-run', () => {
       projects: [
         {
           key: 'API',
+          path: '/data/worktrees/API',
           worktree: true,
           plan: { mode: 'detached', from: BRANCH },
           current: BRANCH,
