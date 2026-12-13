@@ -10,6 +10,7 @@ import os from 'node:os';
 
 import {
   LANGUAGES,
+  instancesSpec,
   layoutsSpec,
   parseEnvironment,
   type AlertMemory,
@@ -115,6 +116,11 @@ function start(): void {
   let demoLayouts: readonly import('@dranops/core').TerminalLayout[] = [];
   const workspaceDeps: WorkspaceDeps = {
     terminals,
+    instances: async () => {
+      if (demo) return undefined;
+      const result = await layoutStore.load(instancesSpec);
+      return result.ok ? result.value : undefined;
+    },
     layouts: demo
       ? {
           load: () => Promise.resolve(demoLayouts),

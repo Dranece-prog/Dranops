@@ -17,6 +17,7 @@ import {
   shellTail,
   toRestore,
   withLayout,
+  type Instance,
   type TerminalLayout,
 } from '@dranops/core';
 
@@ -38,6 +39,13 @@ import type { Terminals } from './terminals.js';
 
 export interface WorkspaceDeps {
   readonly terminals: Terminals;
+  /**
+   * Every instance of the store, archived ones included (the overview leaves
+   * them out); undefined to go by the overview alone, as the demo does.
+   */
+  readonly instances: () => Promise<
+    readonly Pick<Instance, 'id' | 'state' | 'sessionIds'>[] | undefined
+  >;
   readonly layouts: {
     load(): Promise<readonly TerminalLayout[]>;
     save(layouts: readonly TerminalLayout[]): Promise<void>;
@@ -98,7 +106,7 @@ export class Workspace {
   async init(instances: readonly InstanceView[]): Promise<void> {
     this.remember(instances);
     const stored = await this.deps.layouts.load();
-    const records = instances.flatMap((i) =>
+    const fromViews = instances.flatMap((i) =>
       i.instanceId === undefined
         ? []
         : [
@@ -109,10 +117,17 @@ export class Workspace {
             },
           ],
     );
+    const records = (await this.deps.instances()) ?? fromViews;
     const running = new Set(instances.filter((i) => !DOWN.has(i.status)).map((i) => i.sessionId));
     const plan = toRestore(records, stored, running);
     this.layouts = [...plan.layouts];
-    for (const key of plan.resume) await this.openSession(key, { kind: 'resume', id: key });
+    for (const key of plan.resume) {
+      const resumed = await this.openSession(key, { kind: 'resume', id: key });
+      if (!resumed.ok) {
+        this.change(key, sessionClosed);
+        this.deps.notice(resumed.error);
+      }
+    }
     for (const { instanceId, shell } of plan.shells) {
       const started = await this.startShell(instanceId, shell.id, shell.environment, shell.cwd);
       if (started.ok && shell.tail !== undefined && shell.tail !== '') {
@@ -195,6 +210,14 @@ export class Workspace {
     const outcome = await this.openSession(key, { kind: 'resume', id: key });
     if (outcome.ok) {
       this.change(key, sessionOpened);
+      // Its shells come back with it, where they were.
+      for (const shell of layoutOf(this.layouts, key).shells) {
+        if (this.shells.get(shellTerminal(shell.id))?.running === true) continue;
+        // An ended shell keeps its terminal for reading until it starts again.
+        this.deps.terminals.close(shellTerminal(shell.id));
+        this.shells.delete(shellTerminal(shell.id));
+        await this.startShell(key, shell.id, shell.environment, shell.cwd);
+      }
       this.publish();
     }
     return outcome;
