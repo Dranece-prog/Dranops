@@ -48,7 +48,13 @@ dranops ticket add --project <KEY> --title "Do something"
 dranops start --ticket <KEY-n>                # agent session on a ticket, in this terminal
                                               #   (on branch feat/<KEY-n>_<short-name>;
                                               #   --branch <name> or --no-branch to choose)
-dranops fetch <project>                       # refresh origin (the only call that uses the network)
+dranops start --ticket <KEY-n> --scope review # analyse, implement, test or review only;
+                                              #   --effort <level>, --add-project <KEY>
+dranops start --ticket <KEY-n> --dry-run      # what a start would do, changing nothing
+dranops project set <KEY> --github origin     # take the project's tickets from GitHub too
+dranops ticket sync                           # read GitHub issues and pull requests (through gh)
+dranops ticket list --filter "label:bug -assignee:@me"  # remembered per project
+dranops fetch <project>                       # refresh origin (with ticket sync, the only network calls)
 dranops usage                                # plan quotas (5-hour and 7-day windows) and their resets
 dranops doctor [--verify]                    # agent CLI, git, Node.js on each side; --verify checks the hooks
 dranops worktree list                         # worktrees of instances, with branch, age and size

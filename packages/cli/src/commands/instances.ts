@@ -1,5 +1,7 @@
 import { parseArgs } from 'node:util';
 
+import { EFFORT_LEVELS, isEffortLevel } from '@dranops/agent-claude';
+
 import {
   canForget,
   currentSessionId,
@@ -9,7 +11,9 @@ import {
   hookVerification,
   HOST,
   instancesSpec,
+  isJobScope,
   isRunning,
+  JOB_SCOPES,
   mainFolderHolder,
   onAgentSide,
   planStart,
@@ -17,6 +21,7 @@ import {
   pullsSpec,
   toWslUnc,
   projectsSpec,
+  readsOnly,
   ticketPrompt,
   ticketsSpec,
   transition,
@@ -29,9 +34,11 @@ import {
   type Instance,
   type InstanceAction,
   type InstanceFolder,
+  type JobScope,
   type LaunchRequest,
   type Project,
   type SessionFacts,
+  type StartPlan,
   type Ticket,
   type WorktreePlan,
 } from '@dranops/core';
@@ -51,7 +58,8 @@ import { loadSettings } from './config.js';
 
 export const INSTANCE_USAGE = [
   'dranops start [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
-  '              [--branch <name> | --no-branch] [--id <uuid>]',
+  '              [--branch <name> | --no-branch] [--id <uuid>] [--scope <scope>] [--effort <level>]',
+  '              [--add-project <p>]... [--without-project <p>]... [--dry-run [--json]]',
   'dranops resume <instance|ticket>',
   'dranops sleep <instance|ticket>',
   'dranops archive <instance|ticket> [--force]',
@@ -238,8 +246,8 @@ async function prepareFolders(
   projects: readonly Project[],
   instanceId: string,
   ticket: Ticket | undefined,
-  options: { branch?: string | undefined; noBranch: boolean },
-): Promise<PreparedFolder[]> {
+  options: { branch?: string | undefined; noBranch: boolean; readOnly: boolean },
+): Promise<{ prepared: PreparedFolder[]; blockers: string[]; warnings: string[] }> {
   if (options.branch !== undefined && options.noBranch) {
     throw new CommandError('Use either --branch or --no-branch, not both.');
   }
@@ -280,6 +288,7 @@ async function prepareFolders(
         ...(ticket ? { code: ticket.ref.id, title: ticket.title } : {}),
         ...(options.branch !== undefined ? { branch: options.branch } : {}),
         worktree: inWorktree,
+        readOnly: options.readOnly,
         exclude: pulls
           .filter((p) => p.projectId === project.id && p.state === 'closed')
           .map((p) => p.branch),
@@ -290,7 +299,9 @@ async function prepareFolders(
     blockers.push(...result.blockers.map((b) => prefix + b));
     warnings.push(...result.warnings.map((w) => prefix + w));
     let path = project.path;
-    if (inWorktree) {
+    // A branch held elsewhere, read on no branch: never by moving the project folder.
+    const ownFolder = inWorktree || result.plan.mode === 'detached';
+    if (ownFolder) {
       const root = await ctx.worktreeRoot(project.environment);
       if (root === undefined) {
         throw new CommandError(`Could not find where to put worktrees for ${project.key}.`);
@@ -299,7 +310,7 @@ async function prepareFolders(
     }
     prepared.push({
       project,
-      worktree: inWorktree,
+      worktree: ownFolder,
       path,
       plan: result.plan,
       ...(state.current !== undefined ? { current: state.current } : {}),
@@ -308,16 +319,29 @@ async function prepareFolders(
   }
   if (blockers.length > 0) {
     const hint = ticket ? resumeHint(ticket, instances) : undefined;
-    throw new CommandError(
-      [
-        ...blockers,
-        ...(hint !== undefined ? [hint] : []),
-        'Or start on the current branch with --no-branch.',
-      ].join('\n'),
-    );
+    if (hint !== undefined) blockers.push(hint);
+    blockers.push('Or start on the current branch with --no-branch.');
   }
-  for (const warning of warnings) ctx.io.out(`Warning: ${warning}`);
-  return prepared;
+  return { prepared, blockers, warnings };
+}
+
+/** What a dry run prints with --json: everything a launch card shows. */
+export interface StartPreview {
+  readonly environment: string;
+  readonly scope: JobScope;
+  readonly projects: readonly {
+    readonly key: string;
+    readonly path: string;
+    readonly worktree: boolean;
+    readonly plan: BranchPlan;
+    readonly current?: string;
+  }[];
+  /** Projects on another side: another instance each. */
+  readonly leftOut: readonly string[];
+  /** A stopped distribution is not started to look: the start reads it. */
+  readonly stopped?: string;
+  readonly warnings: readonly string[];
+  readonly blockers: readonly string[];
 }
 
 const branchOf = (plan: BranchPlan): string | undefined =>
@@ -411,8 +435,24 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       branch: { type: 'string' },
       'no-branch': { type: 'boolean', default: false },
       id: { type: 'string' },
+      scope: { type: 'string', default: 'full' },
+      effort: { type: 'string' },
+      'add-project': { type: 'string', multiple: true },
+      'without-project': { type: 'string', multiple: true },
+      'dry-run': { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
     },
   });
+  const scope = values.scope;
+  if (!isJobScope(scope)) {
+    throw new CommandError(`"${scope}" is not a job scope: ${JOB_SCOPES.join(', ')}.`);
+  }
+  if (values.effort !== undefined && !isEffortLevel(values.effort)) {
+    throw new CommandError(
+      `"${values.effort}" is not an effort level: ${EFFORT_LEVELS.join(', ')}.`,
+    );
+  }
+  if (values.json && !values['dry-run']) throw new UsageError('--json goes with --dry-run');
   // The desktop app names the instance it starts, to find it again in its terminal.
   if (values.id !== undefined) {
     if (!UUID.test(values.id)) {
@@ -423,7 +463,35 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   }
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const tickets = await loadOrFail(ctx.store, ticketsSpec);
-  const plan = unwrap(planStart(values, projects, tickets, { environment: HOST, cwd: ctx.cwd }));
+  const plan = unwrap(
+    planStart(
+      {
+        ...(values.project !== undefined ? { project: values.project } : {}),
+        ...(values.ticket !== undefined ? { ticket: values.ticket } : {}),
+        ...(values['add-project'] ? { add: values['add-project'] } : {}),
+        ...(values['without-project'] ? { without: values['without-project'] } : {}),
+      },
+      projects,
+      tickets,
+      { environment: HOST, cwd: ctx.cwd },
+    ),
+  );
+  const ticket = tickets.find((t) => t.ref.id === plan.ticket?.id);
+  const options = {
+    branch: values.branch,
+    noBranch: values['no-branch'],
+    readOnly: readsOnly(scope),
+  };
+  const inPlan = plan.projectIds
+    .map((id) => projects.find((p) => p.id === id))
+    .filter((p): p is Project => p !== undefined);
+  if (inPlan.length === 0 && options.branch !== undefined) {
+    throw new CommandError('--branch needs a project: give --project or --ticket.');
+  }
+  if (values['dry-run']) {
+    await previewStart(ctx, { plan, inPlan, ticket, options, scope, json: values.json });
+    return;
+  }
   // A WSL project runs the distribution's agent CLI unless it chose Windows, or
   // the distribution has none.
   const home = projects.find((p) => p.id === plan.projectIds[0]);
@@ -438,21 +506,21 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   if (!(await folderExists(ctx, plan.environment, plan.cwd))) {
     throw new CommandError(`The folder is gone: ${plan.cwd}`);
   }
-  const ticket = tickets.find((t) => t.ref.id === plan.ticket?.id);
   for (const key of plan.leftOut ?? []) {
     ctx.io.out(
       `Warning: ${key} is not on the side this session runs on and is left out: start another instance with --ticket ${ticket?.ref.id ?? ''} --project ${key}.`,
     );
   }
   const instanceId = values.id ?? ctx.newId();
-  const options = { branch: values.branch, noBranch: values['no-branch'] };
-  const inPlan = plan.projectIds
-    .map((id) => projects.find((p) => p.id === id))
-    .filter((p): p is Project => p !== undefined);
-  if (inPlan.length === 0 && options.branch !== undefined) {
-    throw new CommandError('--branch needs a project: give --project or --ticket.');
-  }
-  const prepared = await prepareFolders(ctx, inPlan, instanceId, ticket, options);
+  const { prepared, blockers, warnings } = await prepareFolders(
+    ctx,
+    inPlan,
+    instanceId,
+    ticket,
+    options,
+  );
+  if (blockers.length > 0) throw new CommandError(blockers.join('\n'));
+  for (const warning of warnings) ctx.io.out(`Warning: ${warning}`);
   const { folders, made } = await applyFolders(ctx, prepared);
   const [main, ...others] = folders;
   const place = onAgentSide(
@@ -495,6 +563,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   const prompt = ticket
     ? ticketPrompt(ticket, {
         language,
+        scope,
         otherFolders: place.extraDirs,
         ...(values.prompt !== undefined ? { request: values.prompt } : {}),
       })
@@ -512,6 +581,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       ...(place.extraDirs.length > 0 ? { extraDirs: place.extraDirs } : {}),
       ...(values.model !== undefined ? { model: values.model } : {}),
       ...(values.agent !== undefined ? { agent: values.agent } : {}),
+      ...(values.effort !== undefined ? { effort: values.effort } : {}),
       ...(prompt !== undefined ? { prompt } : {}),
     };
     await launch(ctx, instance, request, found);
@@ -521,6 +591,71 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     await dropWorktrees(ctx, made);
     throw error;
   }
+}
+
+/**
+ * Says what a start would do, changing nothing: the folders, branches and
+ * worktrees, with the preflight's warnings and refusals. A stopped WSL
+ * distribution is not started to look.
+ */
+async function previewStart(
+  ctx: Context,
+  input: {
+    plan: StartPlan;
+    inPlan: readonly Project[];
+    ticket: Ticket | undefined;
+    options: { branch?: string | undefined; noBranch: boolean; readOnly: boolean };
+    scope: JobScope;
+    json: boolean;
+  },
+): Promise<void> {
+  const { plan, inPlan, ticket, options, scope } = input;
+  const environment = plan.environment;
+  const stopped =
+    environment.kind === 'wsl' && !(await ctx.runningDistros()).includes(environment.distro)
+      ? environment.distro
+      : undefined;
+  const { prepared, blockers, warnings } =
+    stopped === undefined
+      ? await prepareFolders(ctx, inPlan, 'preview', ticket, options)
+      : { prepared: [], blockers: [], warnings: [] };
+  const preview: StartPreview = {
+    environment: formatEnvironment(environment),
+    scope,
+    projects: prepared.map((p) => ({
+      key: p.project.key,
+      path: p.path,
+      worktree: p.worktree,
+      plan: p.plan,
+      ...(p.current !== undefined ? { current: p.current } : {}),
+    })),
+    leftOut: plan.leftOut ?? [],
+    ...(stopped !== undefined ? { stopped } : {}),
+    warnings,
+    blockers,
+  };
+  if (input.json) {
+    ctx.io.out(JSON.stringify(preview, null, 2));
+    return;
+  }
+  if (stopped !== undefined) {
+    ctx.io.out(`${stopped} is stopped: its branches are read when the session starts it.`);
+  }
+  for (const p of preview.projects) {
+    const where = p.worktree ? `a new worktree ${p.path}` : p.path;
+    const branch =
+      p.plan.mode === 'stay'
+        ? p.current !== undefined
+          ? `on branch ${p.current}, as it is`
+          : 'as it is'
+        : describeBranch(p.plan);
+    ctx.io.out(`${p.key}: ${where} ${branch}`);
+  }
+  for (const key of preview.leftOut) {
+    ctx.io.out(`${key}: on another side, another instance.`);
+  }
+  for (const warning of warnings) ctx.io.out(`Warning: ${warning}`);
+  if (blockers.length > 0) throw new CommandError(blockers.join('\n'));
 }
 
 async function chosen(
