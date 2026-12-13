@@ -132,6 +132,8 @@ describe('ticket sync', () => {
       '  labels    bug',
       '  assigned  user-a',
       '  updated   2025-12-02T00:00:00Z',
+      '  pulls     WEB #40 (open, branch not here) GH-12: fix',
+      '  git could not read the repository of WEB.',
     ]);
   });
 
@@ -263,5 +265,63 @@ describe('GitHub tickets', () => {
     expect(await refused(ctx, 'ticket', 'close', 'GH-12')).toBe(
       'GH-12 is a GitHub issue of a project no longer linked to GitHub: change it on GitHub.',
     );
+  });
+});
+
+describe('ticket show with its links', () => {
+  it('shows the branches, local or on origin only, the pull requests and the instances', async () => {
+    const ctx = await linked({
+      gitStates: {
+        'host /work/web-shop': {
+          current: 'main',
+          tracked: 0,
+          untracked: 0,
+          baseBranch: 'main',
+          hasRemote: true,
+          branches: [
+            { name: 'main', local: true, remote: true },
+            { name: 'feat/GH-12_fix', local: true, remote: true },
+            { name: 'fix/gh-12-retry', local: false, remote: true },
+            { name: 'spike/other', local: true, remote: false },
+          ],
+          fetchedAt: '2025-12-31T00:00:00Z',
+        },
+      },
+      gh: answers(
+        [issue(12)],
+        [],
+        [
+          {
+            number: 40,
+            title: 'GH-12: fix',
+            state: 'OPEN',
+            headRefName: 'feat/GH-12_fix',
+            isDraft: true,
+            url: `https://github.com/${REPO}/pull/40`,
+            updatedAt: 'd',
+          },
+        ],
+      ),
+      wslAgents: {},
+    });
+    await ok(ctx, 'project', 'set', 'web', '--github', REPO, '--ticket-key', 'GH');
+    await ok(ctx, 'ticket', 'sync');
+    await ok(ctx, 'start', '--ticket', 'GH-12', '--branch', 'feat/GH-12_fix');
+    expect((await ok(ctx, 'ticket', 'show', 'GH-12')).slice(5)).toEqual([
+      '  branches  WEB feat/GH-12_fix (local and origin)',
+      '            WEB fix/gh-12-retry (origin only)',
+      '  pulls     WEB #40 (open, draft) GH-12: fix',
+      '  instances id-2 active /work/web-shop on feat/GH-12_fix',
+    ]);
+    const shown = JSON.parse((await ok(ctx, 'ticket', 'show', 'GH-12', '--json')).join('\n')) as {
+      branches: unknown[];
+      pullRequests: { number: number; branchKnown: boolean }[];
+      instances: { state: string }[];
+    };
+    expect(shown.branches).toHaveLength(2);
+    expect(shown.pullRequests).toEqual([
+      expect.objectContaining({ number: 40, branchKnown: true }),
+    ]);
+    expect(shown.instances).toEqual([expect.objectContaining({ state: 'active' })]);
   });
 });

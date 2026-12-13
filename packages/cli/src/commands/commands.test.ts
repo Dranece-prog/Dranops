@@ -107,6 +107,8 @@ describe('ticket commands', () => {
       '  state     open',
       '  projects  WEB,API',
       '  updated   2026-01-01T00:00:00.000Z',
+      '  git could not read the repository of WEB.',
+      '  git could not read the repository of API.',
       '',
       '  Steps:',
       '  open cart',
