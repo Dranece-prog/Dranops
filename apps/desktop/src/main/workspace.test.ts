@@ -1,4 +1,4 @@
-import { emptyLayout, type TerminalLayout } from '@dranops/core';
+import { addShell, emptyLayout, type ShellTab, type TerminalLayout } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
 import type { InstanceView, Message, Outcome, WorkspaceView } from '../shared/contract.js';
@@ -41,6 +41,10 @@ class FakeTerminals implements Terminals {
   }
 }
 
+function shellTab(id: string): ShellTab {
+  return { id, cwd: 'C:\\work', environment: { kind: 'host' } };
+}
+
 function view(key: string, extra: Partial<InstanceView> = {}): InstanceView {
   return {
     key,
@@ -54,7 +58,16 @@ function view(key: string, extra: Partial<InstanceView> = {}): InstanceView {
   };
 }
 
-function setup(options: { stored?: TerminalLayout[]; cli?: (args: string[]) => Outcome } = {}) {
+type Records = Awaited<ReturnType<WorkspaceDeps['instances']>>;
+
+function setup(
+  options: {
+    stored?: TerminalLayout[];
+    cli?: (args: string[]) => Outcome;
+    records?: Records;
+    failSession?: boolean;
+  } = {},
+) {
   const terminals = new FakeTerminals();
   let layouts: TerminalLayout[] = options.stored ?? [];
   const views: WorkspaceView[] = [];
@@ -64,6 +77,7 @@ function setup(options: { stored?: TerminalLayout[]; cli?: (args: string[]) => O
   let ids = 0;
   const deps: WorkspaceDeps = {
     terminals,
+    instances: () => Promise.resolve(options.records),
     layouts: {
       load: () => Promise.resolve(layouts),
       save: (items) => {
@@ -73,7 +87,7 @@ function setup(options: { stored?: TerminalLayout[]; cli?: (args: string[]) => O
     },
     programs: {
       session: (launch) =>
-        launch.kind === 'start' && launch.prompt === 'no node'
+        options.failSession === true || (launch.kind === 'start' && launch.prompt === 'no node')
           ? { ok: false, error: { key: 'error.no-node' } }
           : {
               ok: true,
@@ -332,6 +346,40 @@ describe('Workspace', () => {
     // Shown above the shell: a new shell's console starts on a clear screen.
     expect(t.last()?.instances.a?.shells[0]?.previous).toBe('PS> dir\r\n');
     expect(t.last()?.instances.a?.active).toBe('sh');
+  });
+
+  it('keeps the arrangement of an archived instance, which the overview does not list', async () => {
+    const stored = [{ ...addShell(emptyLayout('old'), shellTab('sh')), sessionOpen: true }];
+    const t = setup({
+      stored,
+      records: [{ id: 'old', state: 'archived', sessionIds: ['s-old'] }],
+    });
+    await t.workspace.init([]);
+    expect(t.terminals.opened.size).toBe(0);
+    await t.workspace.saveTails();
+    await t.workspace.flush();
+    expect(t.stored()).toEqual(stored);
+  });
+
+  it('says so when a session it held cannot be resumed after a restart', async () => {
+    const t = setup({
+      stored: [{ ...emptyLayout('a'), sessionOpen: true }],
+      failSession: true,
+    });
+    await t.workspace.init([view('a', { status: 'ended' })]);
+    expect(t.notices).toEqual([{ key: 'error.no-node' }]);
+    expect(t.last()?.instances.a?.session).toBeUndefined();
+  });
+
+  it('reopens the shells of an instance it resumes', async () => {
+    const t = setup();
+    await t.workspace.init([view('a', { status: 'ended' })]);
+    await t.workspace.openShell('a');
+    await t.workspace.lifecycle('a', 'sleep');
+    expect(t.terminals.isOpen('shell-id-1')).toBe(false);
+    await t.workspace.resume('a');
+    expect(t.terminals.opened.get('shell-id-1')).toMatchObject({ cwd: 'C:\\work\\api' });
+    expect(t.last()?.instances.a?.shells[0]?.running).toBe(true);
   });
 
   it('keeps the end of each shell output, as plain text', async () => {
