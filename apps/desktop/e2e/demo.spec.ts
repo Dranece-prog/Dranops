@@ -98,6 +98,11 @@ test('a second launch exits and leaves the first window in place', async () => {
 test('shows the session in a terminal, which answers what is typed', async () => {
   running = await launchDemo();
   const { page } = running;
+  // The terminal styles itself: the page's policy must let it.
+  const refused: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('Content Security Policy')) refused.push(message.text());
+  });
   await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
   const terminal = page.locator('.terminals .xterm-rows');
   await expect(terminal).toContainText('The layout test passes.');
@@ -105,6 +110,7 @@ test('shows the session in a terminal, which answers what is typed', async () =>
   await page.keyboard.type('hello');
   await page.keyboard.press('Enter');
   await expect(terminal).toContainText('Demo mode: nothing runs here.');
+  expect(refused).toEqual([]);
 });
 
 test('opens a shell in the instance folder, pins it, and closes it', async () => {
