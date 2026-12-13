@@ -69,19 +69,24 @@ test('every visible string comes from the translations', async () => {
   const { page } = running;
   await page.locator('.instances button.row').first().click();
   // Text outside data elements must be marked as translated.
-  const bare = await page.evaluate(() => {
-    const found: string[] = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const value = node.textContent?.trim() ?? '';
-      // Symbols on buttons that carry a translated label.
-      if (value === '' || /^[\s()·,+×⇹]*$/.test(value)) continue;
-      if (node.parentElement?.closest('[data-data]')) continue;
-      if (!value.includes('⟦')) found.push(value);
-    }
-    return found;
-  });
-  expect(bare).toEqual([]);
+  const bareText = () =>
+    page.evaluate(() => {
+      const found: string[] = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const value = node.textContent?.trim() ?? '';
+        // Symbols on buttons that carry a translated label.
+        if (value === '' || /^[\s()·,+×⇹]*$/.test(value)) continue;
+        if (node.parentElement?.closest('[data-data]')) continue;
+        if (!value.includes('⟦')) found.push(value);
+      }
+      return found;
+    });
+  expect(await bareText()).toEqual([]);
+  // A ticket with branches and a pull request, and its list with something hidden.
+  await page.locator('.ticket-row', { hasText: 'SHOP-41' }).click();
+  await expect(page.locator('.ticket-detail .pulls')).toBeVisible();
+  expect(await bareText()).toEqual([]);
 });
 
 test('a second launch exits and leaves the first window in place', async () => {
@@ -243,4 +248,39 @@ test('hides sleeping instances until asked', async () => {
   await expect(list).not.toContainText('WEB-2');
   await list.getByLabel('Show sleeping instances (1)').check();
   await expect(list).toContainText('WEB-2');
+});
+
+test('filters the tickets, counts the hidden ones, and shows a ticket with its links', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const panel = page.locator('.ticket-panel');
+  await expect(panel).toContainText('example-owner/web-shop');
+  await expect(panel).toContainText('synced 3h ago');
+  // The default filter hides the closed tickets.
+  await expect(panel.locator('.tickets')).not.toContainText('SHOP-38');
+  await expect(panel).toContainText('2 hidden');
+  const filter = panel.getByRole('searchbox');
+  await filter.fill('state:open label:bug -label:wontfix');
+  await filter.press('Enter');
+  await expect(panel.locator('.tickets li')).toHaveCount(1);
+  await expect(panel.locator('.tickets')).toContainText('SHOP-41');
+  await expect(panel).toContainText('8 hidden');
+  await panel.getByRole('button', { name: 'show all' }).click();
+  await expect(panel.locator('.tickets li')).toHaveCount(9);
+  await panel.getByRole('button', { name: 'filter again' }).click();
+  await expect(panel.locator('.tickets li')).toHaveCount(1);
+  // A filter that cannot be read is said so, and not kept.
+  await filter.fill('owner:me');
+  await expect(panel.locator('.filter-error')).toContainText('Unknown filter');
+
+  await panel.locator('.ticket-row', { hasText: 'SHOP-41' }).click();
+  const detail = page.locator('.ticket-detail');
+  await expect(detail).toContainText('Cart total wrong with two discounts');
+  await expect(detail).toContainText('fix/SHOP-41_cart-total (local and on origin)');
+  await expect(detail).toContainText('fix/SHOP-41-rounding (on origin only)');
+  await expect(detail).toContainText('#57 SHOP-41: cart total with two discounts (open, draft)');
+
+  // Syncing is the only way the list gets younger.
+  await panel.getByRole('button', { name: 'Sync with GitHub' }).click();
+  await expect(panel).toContainText(/synced \d+s ago/);
 });

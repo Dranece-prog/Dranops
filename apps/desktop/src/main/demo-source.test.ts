@@ -68,3 +68,27 @@ describe('demo source', () => {
     expect(spawned.calls).toEqual([]);
   });
 });
+
+describe('demo tickets', () => {
+  it('has GitHub tickets with a sync line, remembers filters, and syncs without a process', async () => {
+    let now = Date.UTC(2026, 0, 1);
+    const source = demoSource(() => now);
+    const first = await source.collect();
+    expect(first.tickets.filter((t) => t.source === 'github').length).toBeGreaterThan(0);
+    expect(first.ticketSyncs).toEqual([
+      expect.objectContaining({
+        projectKey: 'WEB',
+        syncedAt: new Date(now - 3 * 3600_000).toISOString(),
+      }),
+    ]);
+    await source.setTicketFilter('WEB', 'label:bug');
+    now += 1000;
+    await source.syncTickets('WEB');
+    const after = await source.collect();
+    expect(after.ticketFilters).toEqual({ WEB: 'label:bug' });
+    expect(after.ticketSyncs[0]?.syncedAt).toBe(new Date(now).toISOString());
+    const detail = await source.ticketDetail('SHOP-41');
+    expect(detail.ok && detail.detail.pullRequests.length).toBe(1);
+    expect(spawned.calls).toEqual([]);
+  });
+});

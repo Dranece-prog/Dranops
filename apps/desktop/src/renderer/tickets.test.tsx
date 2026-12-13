@@ -1,0 +1,185 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import type { Overview, TicketView } from '../shared/contract.js';
+import { translator } from '../shared/i18n.js';
+import { TicketDetailView, TicketPanel, visibleTickets } from './tickets.js';
+
+const NOW = '2026-01-02T12:00:00.000Z';
+const en = translator('en');
+
+function text(markup: string): string {
+  return markup
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const ticket = (id: string, extra: Partial<TicketView> = {}): TicketView => ({
+  id,
+  title: `Title ${id}`,
+  state: 'open',
+  projectKeys: ['WEB'],
+  source: 'github',
+  labels: [],
+  assignees: [],
+  ...extra,
+});
+
+const TICKETS = [
+  ticket('GH-1', { labels: ['bug'], assignees: ['user-a'] }),
+  ticket('GH-2', { labels: ['bug', 'wontfix'] }),
+  ticket('GH-3', { state: 'closed' }),
+  ticket('API-1', { projectKeys: ['API'], source: 'local' }),
+];
+
+function overview(extra: Partial<Overview> = {}): Overview {
+  return {
+    now: NOW,
+    language: 'en',
+    demo: false,
+    pseudo: false,
+    projects: [],
+    tickets: TICKETS,
+    ticketSyncs: [{ projectKey: 'WEB', repo: 'example-owner/web', login: 'user-a' }],
+    ticketFilters: {},
+    instances: [],
+    quotas: [],
+    notes: [],
+    ...extra,
+  };
+}
+
+const panel = (o: Overview, project?: string) =>
+  text(
+    renderToStaticMarkup(
+      <TicketPanel
+        overview={o}
+        project={project}
+        selected={undefined}
+        t={en}
+        onSelect={() => undefined}
+        onStart={() => undefined}
+        onFilter={() => undefined}
+        onSync={() => Promise.resolve()}
+      />,
+    ),
+  );
+
+describe('visibleTickets', () => {
+  it('filters with the core rules and counts what it hides', () => {
+    const result = visibleTickets(TICKETS, 'label:bug -label:wontfix');
+    expect(result.shown.map((t) => t.id)).toEqual(['GH-1']);
+    expect(result.hidden).toBe(3);
+    expect(visibleTickets(TICKETS, 'assignee:@me', { login: 'user-a' }).shown).toHaveLength(1);
+    expect(visibleTickets(TICKETS, 'label:bug', { all: true }).shown).toHaveLength(4);
+  });
+
+  it('shows everything with the reason when the filter cannot be read', () => {
+    const result = visibleTickets(TICKETS, 'owner:me');
+    expect(result.shown).toHaveLength(4);
+    expect(result.error).toContain('Unknown filter');
+  });
+});
+
+describe('TicketPanel', () => {
+  it('shows the open tickets of the list, how many are hidden, and the age of the list', () => {
+    const shown = panel(
+      overview({
+        ticketSyncs: [
+          { projectKey: 'WEB', repo: 'example-owner/web', syncedAt: '2026-01-01T09:00:00.000Z' },
+        ],
+      }),
+      'WEB',
+    );
+    expect(shown).toContain('GH-1 Title GH-1 bug');
+    expect(shown).not.toContain('GH-3');
+    expect(shown).not.toContain('API-1');
+    expect(shown).toContain('1 hidden show all');
+    expect(shown).toContain('WEB ( example-owner/web ) synced 1d ago');
+  });
+
+  it('marks a list older than a day, or never synced, and says why the last sync failed', () => {
+    const stale = renderToStaticMarkup(
+      <TicketPanel
+        overview={overview({
+          ticketSyncs: [
+            {
+              projectKey: 'WEB',
+              repo: 'example-owner/web',
+              syncedAt: '2026-01-01T09:00:00.000Z',
+              failure: { at: '2026-01-02T11:00:00.000Z', reason: 'HTTP 401' },
+            },
+          ],
+        })}
+        project="WEB"
+        selected={undefined}
+        t={en}
+        onSelect={() => undefined}
+        onStart={() => undefined}
+        onFilter={() => undefined}
+        onSync={() => Promise.resolve()}
+      />,
+    );
+    expect(stale).toContain('class="sync stale"');
+    expect(text(stale)).toContain('The last sync failed 1h ago: HTTP 401');
+    expect(panel(overview(), 'WEB')).toContain('never synced');
+  });
+
+  it("uses the list's remembered filter", () => {
+    const shown = panel(overview({ ticketFilters: { '*': 'state:all' } }));
+    expect(shown).toContain('GH-3');
+    expect(shown).not.toContain('hidden');
+  });
+
+  it('has no sync button for a list without a GitHub project', () => {
+    expect(panel(overview(), 'API')).not.toContain('Sync with GitHub');
+    expect(panel(overview(), 'WEB')).toContain('Sync with GitHub');
+  });
+});
+
+describe('TicketDetailView', () => {
+  it('shows branches, local or on origin only, and pull requests with their state', () => {
+    const shown = text(
+      renderToStaticMarkup(
+        <TicketDetailView
+          ticket={TICKETS[0] ?? ticket('x')}
+          detail={{
+            id: 'GH-1',
+            branches: [
+              { project: 'WEB', name: 'feat/GH-1_x', local: true, remote: true },
+              { project: 'WEB', name: 'fix/GH-1-y', local: false, remote: true },
+            ],
+            pullRequests: [
+              {
+                project: 'WEB',
+                number: 7,
+                title: 'GH-1: x',
+                state: 'closed',
+                draft: false,
+                branch: 'patch-1',
+                branchKnown: false,
+                url: 'u',
+              },
+            ],
+            instances: [],
+            unreadable: [],
+            stopped: [{ project: 'DOCS', distro: 'Ubuntu' }],
+          }}
+          error={undefined}
+          t={en}
+          canStart
+          onStart={() => undefined}
+          onSelectInstance={() => undefined}
+        />,
+      ),
+    );
+    expect(shown).toContain('WEB feat/GH-1_x (local and on origin)');
+    expect(shown).toContain('WEB fix/GH-1-y (on origin only)');
+    expect(shown).toContain('#7 GH-1: x (closed unmerged, its branch is not here)');
+    expect(shown).toContain('Ubuntu is stopped');
+    expect(shown).toContain('Labels bug');
+    expect(shown).toContain('Assigned to user-a');
+  });
+});

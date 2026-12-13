@@ -32,6 +32,8 @@ function overview(instances: InstanceView[]): Overview {
     pseudo: false,
     projects: [],
     tickets: [],
+    ticketSyncs: [],
+    ticketFilters: {},
     instances,
     quotas: [],
     notes: [],
