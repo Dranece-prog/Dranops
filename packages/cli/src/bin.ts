@@ -14,8 +14,11 @@ import {
   hostAgentVersion,
   readAllStatus,
   readSessionStatus,
+  hostGhSide,
   hostGitVersion,
   hostScratchFolder,
+  runGh,
+  wslGhSide,
   hostProcesses,
   readSessionEvents,
   removeOldSessionFiles,
@@ -38,6 +41,7 @@ const dataDir = resolveDataDir();
 // WSL exists only on a Windows host.
 const withWsl = process.platform === 'win32';
 const distros = (): Promise<string[]> => (withWsl ? runningDistros() : Promise.resolve([]));
+const hostGh = hostGhSide();
 let stop = false;
 process.on('SIGINT', () => {
   // A second Ctrl+C exits at once.
@@ -93,6 +97,11 @@ process.exitCode = await run(process.argv.slice(2), {
     scratchFolder: (environment) =>
       environment.kind === 'wsl' ? wslScratchFolder(environment.distro) : hostScratchFolder(),
   },
+  gh: (environment, args) =>
+    runGh(
+      environment.kind === 'wsl' && withWsl ? [hostGh, wslGhSide(environment.distro)] : [hostGh],
+      args,
+    ),
   wslAgent: (distro) => (withWsl ? findWslAgent(distro) : Promise.resolve(undefined)),
   hooks: {
     events: (id) => readSessionEvents(dataDir, id),

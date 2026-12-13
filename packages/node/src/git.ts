@@ -57,6 +57,8 @@ export interface GitProbe {
   baseBranch(root: string): Promise<string | undefined>;
   /** Everything the preflight decides on; undefined when git cannot read the repository. */
   state(root: string): Promise<GitState | undefined>;
+  /** Where origin points; undefined without an origin. */
+  remoteUrl(root: string): Promise<string | undefined>;
   /** Creates or joins a branch and switches to it. */
   switchTo(root: string, plan: SwitchPlan): Promise<Result<void>>;
   /** Fetches origin. The only call here that uses the network; never run implicitly. */
@@ -193,6 +195,11 @@ function gitProbe(side: Side): GitProbe {
       return out?.trim() ? side.normaliseRoot(out.trim()) : undefined;
     },
     baseBranch,
+    async remoteUrl(root) {
+      const out = await git(['-C', root, 'remote', 'get-url', 'origin']);
+      const url = out?.trim();
+      return url === undefined || url === '' ? undefined : url;
+    },
     async state(root) {
       const [head, status, refs, remotes, gitPaths, base, trees] = await Promise.all([
         git(['-C', root, 'symbolic-ref', '--quiet', '--short', 'HEAD']),

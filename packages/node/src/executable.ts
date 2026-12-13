@@ -7,7 +7,8 @@ export interface ExecutableLookup {
   readonly isFile: (file: string) => Promise<boolean>;
 }
 
-const hostLookup = (): ExecutableLookup => ({
+/** How this machine finds programs. */
+export const hostLookup = (): ExecutableLookup => ({
   platform: process.platform,
   pathVariable: process.env.PATH ?? '',
   isFile: async (file) => (await fsp.stat(file).catch(() => undefined))?.isFile() === true,
