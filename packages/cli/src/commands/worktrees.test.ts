@@ -11,9 +11,12 @@ async function ok(ctx: TestContext, ...argv: string[]): Promise<string[]> {
   return [...ctx.lines];
 }
 
-async function refused(ctx: TestContext, ...argv: string[]): Promise<string> {
+async function refused(ctx: TestContext, ...argv: [...string[], string | number]): Promise<string> {
   ctx.errors.length = 0;
-  expect(await run(argv, ctx)).toBe(1);
+  const last = argv.at(-1);
+  const code = typeof last === 'number' ? last : 1;
+  const args = argv.filter((a): a is string => typeof a === 'string');
+  expect(await run(args, ctx)).toBe(code);
   return ctx.errors.join('\n');
 }
 
@@ -238,7 +241,8 @@ describe('a worktree when the instance is put away', () => {
   it('is not removed while it holds changes: nothing changes and the changes are listed', async () => {
     const { ctx, id, place } = await inWorktree();
     ctx.worktreeChanges.set(place, [' M src/a.ts', '?? notes.txt']);
-    const message = await refused(ctx, 'archive', id);
+    // Its own exit code: only --force is missing, which a caller can ask about.
+    const message = await refused(ctx, 'archive', id, 3);
     expect(message.split('\n')).toEqual([
       'Uncommitted changes would be lost:',
       place,
@@ -255,7 +259,7 @@ describe('a worktree when the instance is put away', () => {
   it('is removed when the instance is forgotten, with the same refusal', async () => {
     const { ctx, id, place } = await inWorktree();
     ctx.worktreeChanges.set(place, ['?? notes.txt']);
-    expect(await refused(ctx, 'forget', id)).toMatch(/would be lost/);
+    expect(await refused(ctx, 'forget', id, 3)).toMatch(/would be lost/);
     expect(await instances(ctx)).toHaveLength(2);
     await ok(ctx, 'forget', id, '--force');
     expect(await instances(ctx)).toHaveLength(1);

@@ -34,4 +34,16 @@ describe('runCli', () => {
       error: { key: 'error.command', params: { reason: 'refused in /data' } },
     });
   });
+
+  it('gives every line of a refusal that only --force would overcome', async () => {
+    const script = [
+      "process.stderr.write('Uncommitted changes would be lost:\\n/w/API/1\\n  ?? notes.txt\\nCommit or stash them in the worktree, or use --force to remove it anyway.\\n');",
+      'process.exit(3);',
+    ].join(' ');
+    expect(await runCli({ node: process.execPath, cli: '-e' }, [script])).toEqual({
+      ok: false,
+      force: true,
+      error: { key: 'error.uncommitted', params: { changes: '/w/API/1\n  ?? notes.txt' } },
+    });
+  });
 });

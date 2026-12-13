@@ -324,6 +324,13 @@ describe('Workspace', () => {
     expect(t.stored()).toEqual([]);
   });
 
+  it('asks the command line to force when told to', async () => {
+    const t = setup();
+    await t.workspace.init([view('a')]);
+    await t.workspace.lifecycle('a', 'archive', true);
+    expect(t.cliCalls).toEqual([['archive', 'a', '--force']]);
+  });
+
   it('refuses to put aside an instance whose session runs in the app', async () => {
     const t = setup();
     await t.workspace.init([view('a', { status: 'ended' })]);
