@@ -133,9 +133,5 @@ export function realSource(options: { dataDir: string; terminal: TerminalAccess 
         instance.instanceId,
       ]);
     },
-
-    startTicket(ticketId: string): Promise<Outcome> {
-      return openInTerminal(options.terminal, `start-${ticketId}`, ['start', '--ticket', ticketId]);
-    },
   };
 }

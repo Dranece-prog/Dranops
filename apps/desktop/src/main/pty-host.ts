@@ -24,6 +24,8 @@ export interface TerminalSpec {
   readonly env?: Readonly<Record<string, string>>;
   readonly cols: number;
   readonly rows: number;
+  /** Shown before the program's own output: what a reopened shell printed last time. */
+  readonly intro?: string;
 }
 
 export type HostEvent =
@@ -87,12 +89,13 @@ export function ptyHost(deps: {
       const t: Running = {
         pty,
         buffer: new OutputBuffer(deps.bufferChars ?? BUFFER_CHARS),
-        pending: '',
+        pending: spec.intro ?? '',
         seq: 0,
         cols: spec.cols,
         rows: spec.rows,
       };
       terminals.set(id, t);
+      if (t.pending !== '') timer ??= deps.timers.set(flushAll, FLUSH_MS);
       pty.onData((data) => {
         if (terminals.get(id) !== t) return;
         t.pending += data;

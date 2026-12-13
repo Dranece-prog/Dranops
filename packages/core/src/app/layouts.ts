@@ -126,7 +126,7 @@ export interface RestorePlan {
  * (the user's own terminal) is left alone: resuming it would run it twice.
  */
 export function toRestore(
-  instances: readonly Instance[],
+  instances: readonly Pick<Instance, 'id' | 'state' | 'sessionIds'>[],
   layouts: readonly TerminalLayout[],
   runningSessions: ReadonlySet<string>,
 ): RestorePlan {

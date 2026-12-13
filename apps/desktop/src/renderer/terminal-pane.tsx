@@ -21,5 +21,6 @@ export function TerminalPane({
       views.unmount(id, container);
     };
   }, [id, views]);
-  return <div className="terminal-pane" ref={ref} />;
+  // What a terminal shows is the program's output: data, never translated.
+  return <div className="terminal-pane" data-data="" ref={ref} />;
 }

@@ -109,7 +109,7 @@ h3 {
 main {
   flex: 1;
   display: grid;
-  grid-template-columns: 260px 1fr 1.2fr;
+  grid-template-columns: 220px minmax(260px, 320px) 1fr;
   min-height: 0;
 }
 
@@ -253,4 +253,175 @@ button {
 
 .loading {
   padding: 16px;
+}
+
+.action:disabled {
+  border-color: var(--line);
+  color: var(--muted);
+  cursor: default;
+}
+
+.action.primary {
+  background: var(--accent);
+  color: var(--panel);
+}
+
+.action.danger {
+  border-color: var(--needs);
+  color: var(--needs);
+}
+
+.detail-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.terminals {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 380px;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  background: none;
+  cursor: pointer;
+}
+
+.tab.selected {
+  border-color: var(--line);
+  background: var(--bg);
+}
+
+.tab-label,
+.tab-tool {
+  padding: 0 3px;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.tab-tool {
+  color: var(--muted);
+}
+
+.tab-tool[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+.tab-new {
+  font-weight: 600;
+}
+
+.tab-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  padding-bottom: 4px;
+}
+
+.tab-actions .action {
+  margin-top: 0;
+  padding: 2px 8px;
+}
+
+.terminal-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.terminal-body.split {
+  flex-direction: row;
+  gap: 4px;
+}
+
+.terminal-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.terminal-note {
+  margin: 4px 8px;
+}
+
+.terminal-pane {
+  flex: 1;
+  min-height: 0;
+  padding: 4px;
+  overflow: hidden;
+}
+
+.terminal-surface {
+  height: 100%;
+}
+
+.terminals > .empty {
+  padding: 12px;
+}
+
+.launches {
+  margin-bottom: 8px;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 35%);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(520px, 90vw);
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.dialog h2 {
+  margin: 0;
+}
+
+.dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dialog select,
+.dialog textarea {
+  font: inherit;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }

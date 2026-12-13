@@ -138,6 +138,35 @@ const INSTANCES: readonly DemoInstance[] = [
   },
 ];
 
+const dim = (text: string) => `\x1b[2m${text}\x1b[0m`;
+const bold = (text: string) => `\x1b[1m${text}\x1b[0m`;
+const screen = (...lines: string[]) => `${lines.join('\r\n')}\r\n\r\n> `;
+
+/** What each demo session terminal shows: written for the demo, nothing runs. */
+export const DEMO_SCREENS: Readonly<Record<string, string>> = {
+  'session-demo-0001': screen(
+    dim('Demo session: web-shop, ticket WEB-1'),
+    '',
+    bold('> The checkout button overflows below 400 px.'),
+    '',
+    'I changed the button to keep its width and wrap its label.',
+    dim('  src/checkout/button.css  +6 -2'),
+    'The layout test passes.',
+  ),
+  'session-demo-0002': screen(
+    dim('Demo session: api, ticket API-1'),
+    '',
+    bold('> Rate limit the login endpoint.'),
+    '',
+    'Should the limit apply per account or per address?',
+  ),
+  'session-demo-0003': screen(
+    dim('Demo session: docs, ticket DOCS-1'),
+    '',
+    'The guide has three sections: build, configure, release.',
+  ),
+};
+
 /** The step an instance is at, `seconds` into the cycle. */
 export function stepAt(steps: readonly Step[], seconds: number): Step {
   let current = steps[0] ?? { at: 0, status: 'idle' as const };
@@ -168,6 +197,10 @@ export function demoSource(clock: () => number = Date.now): Source {
         const read = step.status === 'unread' && (seen.get(view.sessionId) ?? 0) >= since;
         return {
           ...view,
+          // Its shells open where it works.
+          ...(view.instanceId !== undefined && view.cwd !== undefined
+            ? { place: { environment: view.environment, path: view.cwd } }
+            : {}),
           status: read ? 'idle' : step.status,
           since: iso(since),
           ...(step.detail !== undefined && !read ? { detail: step.detail } : {}),
@@ -216,10 +249,6 @@ export function demoSource(clock: () => number = Date.now): Source {
     },
 
     openTerminal(): Promise<Outcome> {
-      return Promise.resolve({ ok: false, error: { key: 'error.demo' } });
-    },
-
-    startTicket(): Promise<Outcome> {
       return Promise.resolve({ ok: false, error: { key: 'error.demo' } });
     },
   };

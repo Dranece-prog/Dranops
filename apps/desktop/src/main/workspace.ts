@@ -1,0 +1,411 @@
+// The instances' terminals, as the main process runs them: a session terminal
+// that runs the command line (`dranops start` / `dranops resume`), shells, the
+// arrangement the user chose, and what comes back after a restart. Everything
+// it touches is given, so it is tested without processes or files.
+
+import {
+  addShell,
+  closeShell,
+  emptyLayout,
+  layoutOf,
+  parseEnvironment,
+  pinShell,
+  sessionClosed,
+  sessionOpened,
+  setActive,
+  shellMoved,
+  shellTail,
+  toRestore,
+  withLayout,
+  type TerminalLayout,
+} from '@dranops/core';
+
+import type {
+  InstanceTerminals,
+  InstanceView,
+  LaunchChoice,
+  LaunchView,
+  LifecycleAction,
+  Message,
+  Outcome,
+  WorkspaceView,
+} from '../shared/contract.js';
+import { InputGate } from './input-gate.js';
+import type { HostEvent, TerminalSpec } from './pty-host.js';
+import type { Timers } from './scheduler.js';
+import { cwdFromOutput, plainTail, type Launch, type Program } from './shells.js';
+import type { Terminals } from './terminals.js';
+
+export interface WorkspaceDeps {
+  readonly terminals: Terminals;
+  readonly layouts: {
+    load(): Promise<readonly TerminalLayout[]>;
+    save(layouts: readonly TerminalLayout[]): Promise<void>;
+  };
+  readonly programs: {
+    /** The command line for a session terminal; why not when it cannot run. */
+    session(
+      launch: Launch,
+    ):
+      | { readonly ok: true; readonly program: Program }
+      | { readonly ok: false; readonly error: Message };
+    /** A shell in this folder, on this side (`host` or `wsl:<distro>`). */
+    shell(environment: string, cwd: string): Program;
+  };
+  /** Runs `dranops <args>` without a terminal. */
+  readonly runCli: (args: string[]) => Promise<Outcome>;
+  readonly newId: () => string;
+  readonly timers: Timers;
+  readonly push: (view: WorkspaceView) => void;
+  readonly notice: (message: Message) => void;
+}
+
+/** Statuses an agent shows once it is up, waiting for the user or working. */
+const DOWN = new Set(['ended', 'blocked', 'sleeping', 'archived']);
+
+/** Layouts are written this long after the last change, not on every keystroke. */
+const SAVE_DELAY_MS = 500;
+const COLS = 120;
+const ROWS = 30;
+
+interface Session {
+  readonly terminalId: string;
+  readonly gate: InputGate;
+  running: boolean;
+  ready: boolean;
+  /** Set while it is a launch not yet listed as an instance. */
+  launchLabel?: string;
+}
+
+const sessionTerminal = (key: string) => `session-${key}`;
+const shellTerminal = (shellId: string) => `shell-${shellId}`;
+
+/** What a reopened shell shows first: its last output, dimmed, then a line. */
+function intro(tail: string | undefined): string | undefined {
+  if (tail === undefined || tail === '') return undefined;
+  return `\x1b[2m${tail.replace(/\r?\n/g, '\r\n')}\x1b[0m\r\n\x1b[2m${'─'.repeat(40)}\x1b[0m\r\n`;
+}
+
+export class Workspace {
+  private layouts: TerminalLayout[] = [];
+  private readonly sessions = new Map<string, Session>();
+  /** Shell terminal id → its instance and shell. */
+  private readonly shells = new Map<string, { key: string; shellId: string; running: boolean }>();
+  private views = new Map<string, InstanceView>();
+  private saveTimer: unknown;
+
+  constructor(private readonly deps: WorkspaceDeps) {}
+
+  /** Loads the layouts and brings back what the app held when it stopped. */
+  async init(instances: readonly InstanceView[]): Promise<void> {
+    this.remember(instances);
+    const stored = await this.deps.layouts.load();
+    const records = instances.flatMap((i) =>
+      i.instanceId === undefined
+        ? []
+        : [
+            {
+              id: i.key,
+              state: i.status === 'sleeping' ? ('sleeping' as const) : ('active' as const),
+              sessionIds: [i.sessionId],
+            },
+          ],
+    );
+    const running = new Set(instances.filter((i) => !DOWN.has(i.status)).map((i) => i.sessionId));
+    const plan = toRestore(records, stored, running);
+    this.layouts = [...plan.layouts];
+    for (const key of plan.resume) await this.openSession(key, { kind: 'resume', id: key });
+    for (const { instanceId, shell } of plan.shells) {
+      await this.startShell(instanceId, shell.id, shell.environment, shell.cwd, intro(shell.tail));
+    }
+    if (plan.layouts.length !== stored.length) this.save();
+    this.publish();
+  }
+
+  /** A new overview: launches become instances, sessions get ready. */
+  overview(instances: readonly InstanceView[]): void {
+    this.remember(instances);
+    let changed = false;
+    for (const [key, session] of this.sessions) {
+      const view = this.views.get(key);
+      if (!view) continue;
+      if (session.launchLabel !== undefined) {
+        delete session.launchLabel;
+        if (session.running) this.change(key, sessionOpened);
+        changed = true;
+      }
+      if (!session.ready && session.running && !DOWN.has(view.status)) {
+        session.ready = true;
+        session.gate.ready();
+        changed = true;
+      }
+    }
+    if (changed) this.publish();
+  }
+
+  terminalEvent(event: HostEvent): void {
+    const shell = this.shells.get(event.id);
+    if (shell) {
+      if (event.type === 'exit') {
+        shell.running = false;
+        this.publish();
+        return;
+      }
+      const cwd = cwdFromOutput(event.data);
+      if (cwd !== undefined) {
+        this.change(shell.key, (l) => shellMoved(l, shell.shellId, cwd));
+        this.publish();
+      }
+      return;
+    }
+    if (event.type !== 'exit') return;
+    for (const [key, session] of this.sessions) {
+      if (session.terminalId !== event.id) continue;
+      session.running = false;
+      if (session.launchLabel === undefined) this.change(key, sessionClosed);
+      this.publish();
+    }
+  }
+
+  /** Keys and pasted text from the window. */
+  input(terminalId: string, data: string): void {
+    for (const session of this.sessions.values()) {
+      if (session.terminalId === terminalId) {
+        session.gate.write(data);
+        return;
+      }
+    }
+    if (this.shells.has(terminalId)) this.deps.terminals.write(terminalId, data);
+  }
+
+  async launch(
+    choice: LaunchChoice,
+  ): Promise<{ ok: true; key: string } | { ok: false; error: Message }> {
+    const key = this.deps.newId();
+    const opened = await this.openSession(key, { kind: 'start', id: key, ...choice });
+    if (!opened.ok) return opened;
+    const session = this.sessions.get(key);
+    if (session) session.launchLabel = choice.ticket ?? choice.project ?? '';
+    this.publish();
+    return { ok: true, key };
+  }
+
+  async resume(key: string): Promise<Outcome> {
+    const outcome = await this.openSession(key, { kind: 'resume', id: key });
+    if (outcome.ok) {
+      this.change(key, sessionOpened);
+      this.publish();
+    }
+    return outcome;
+  }
+
+  stopSession(key: string): void {
+    const session = this.sessions.get(key);
+    if (!session) return;
+    this.deps.terminals.close(session.terminalId);
+    this.sessions.delete(key);
+    this.change(key, sessionClosed);
+    this.publish();
+  }
+
+  dismissLaunch(instanceId: string): void {
+    const session = this.sessions.get(instanceId);
+    if (session?.launchLabel === undefined) return;
+    this.deps.terminals.close(session.terminalId);
+    this.sessions.delete(instanceId);
+    this.publish();
+  }
+
+  async lifecycle(key: string, action: LifecycleAction): Promise<Outcome> {
+    if (this.sessions.get(key)?.running === true) {
+      return { ok: false, error: { key: 'error.session-running' } };
+    }
+    // Put aside means its terminals stop; the arrangement stays for a resume.
+    for (const [terminalId, shell] of [...this.shells]) {
+      if (shell.key !== key) continue;
+      this.deps.terminals.close(terminalId);
+      this.shells.delete(terminalId);
+    }
+    const session = this.sessions.get(key);
+    if (session) {
+      this.deps.terminals.close(session.terminalId);
+      this.sessions.delete(key);
+    }
+    const outcome = await this.deps.runCli([action, key]);
+    if (outcome.ok && action === 'forget') {
+      this.layouts = this.layouts.filter((l) => l.instanceId !== key);
+      this.save();
+    }
+    this.publish();
+    return outcome;
+  }
+
+  async openShell(key: string): Promise<Outcome> {
+    const place = this.views.get(key)?.place;
+    const environment = place ? parseEnvironment(place.environment) : undefined;
+    if (!place || !environment) return { ok: false, error: { key: 'error.gone' } };
+    const shellId = this.deps.newId();
+    const outcome = await this.startShell(key, shellId, environment, place.path, undefined);
+    if (!outcome.ok) return outcome;
+    this.change(key, (l) => addShell(l, { id: shellId, cwd: place.path, environment }));
+    this.publish();
+    return { ok: true };
+  }
+
+  closeShell(key: string, shellId: string): void {
+    const terminalId = shellTerminal(shellId);
+    this.deps.terminals.close(terminalId);
+    this.shells.delete(terminalId);
+    this.change(key, (l) => closeShell(l, shellId));
+    this.publish();
+  }
+
+  show(key: string, tab: string): void {
+    this.change(key, (l) => setActive(l, tab));
+    this.publish();
+  }
+
+  pin(key: string, shellId: string | undefined): void {
+    this.change(key, (l) => pinShell(l, shellId));
+    this.publish();
+  }
+
+  /** Keeps the end of every shell's output, to show again after a restart. */
+  async saveTails(): Promise<void> {
+    for (const [terminalId, shell] of this.shells) {
+      const replay = await this.deps.terminals.replay(terminalId);
+      if (replay === undefined) continue;
+      this.change(shell.key, (l) => shellTail(l, shell.shellId, plainTail(replay.text)));
+    }
+  }
+
+  /** Writes the layouts now: the app is about to stop. */
+  async flush(): Promise<void> {
+    this.deps.timers.clear(this.saveTimer);
+    this.saveTimer = undefined;
+    await this.deps.layouts.save(this.layouts);
+  }
+
+  view(): WorkspaceView {
+    const instances: Record<string, InstanceTerminals> = {};
+    const keys = new Set([...this.layouts.map((l) => l.instanceId), ...this.sessions.keys()]);
+    const launches: LaunchView[] = [];
+    for (const key of keys) {
+      const session = this.sessions.get(key);
+      if (session?.launchLabel !== undefined) {
+        launches.push({
+          instanceId: key,
+          terminalId: session.terminalId,
+          running: session.running,
+          label: session.launchLabel,
+        });
+        continue;
+      }
+      const layout = layoutOf(this.layouts, key);
+      instances[key] = {
+        ...(session
+          ? {
+              session: {
+                terminalId: session.terminalId,
+                running: session.running,
+                ready: session.ready,
+              },
+            }
+          : {}),
+        shells: layout.shells.map((s) => {
+          const terminalId = shellTerminal(s.id);
+          return {
+            id: s.id,
+            terminalId,
+            cwd: s.cwd,
+            running: this.shells.get(terminalId)?.running === true,
+          };
+        }),
+        active: layout.active,
+        ...(layout.pinned !== undefined ? { pinned: layout.pinned } : {}),
+      };
+    }
+    return { instances, launches };
+  }
+
+  private remember(instances: readonly InstanceView[]): void {
+    this.views = new Map(instances.map((i) => [i.key, i]));
+  }
+
+  private async openSession(key: string, launch: Launch): Promise<Outcome> {
+    if (this.sessions.get(key)?.running === true) {
+      return { ok: false, error: { key: 'error.session-open' } };
+    }
+    const program = this.deps.programs.session(launch);
+    if (!program.ok) return program;
+    const terminalId = sessionTerminal(key);
+    // An ended session terminal of the same instance gives way to the new one.
+    if (this.sessions.has(key)) this.deps.terminals.close(terminalId);
+    const opened = await this.deps.terminals.open(terminalId, this.spec(program.program));
+    if (!opened.ok) {
+      return { ok: false, error: { key: 'error.terminal', params: { reason: opened.error } } };
+    }
+    const gate = new InputGate({
+      send: (data) => {
+        this.deps.terminals.write(terminalId, data);
+      },
+      failed: (seconds) => {
+        this.deps.notice({ key: 'error.not-ready', params: { seconds } });
+      },
+      timers: this.deps.timers,
+    });
+    this.sessions.set(key, { terminalId, gate, running: true, ready: false });
+    return { ok: true };
+  }
+
+  private async startShell(
+    key: string,
+    shellId: string,
+    environment: { kind: string; distro?: string },
+    cwd: string,
+    shown: string | undefined,
+  ): Promise<Outcome> {
+    const side = environment.kind === 'wsl' ? `wsl:${environment.distro ?? ''}` : 'host';
+    const program = this.deps.programs.shell(side, cwd);
+    const terminalId = shellTerminal(shellId);
+    const opened = await this.deps.terminals.open(terminalId, {
+      ...this.spec(program),
+      ...(shown !== undefined ? { intro: shown } : {}),
+    });
+    if (!opened.ok) {
+      return { ok: false, error: { key: 'error.terminal', params: { reason: opened.error } } };
+    }
+    this.shells.set(terminalId, { key, shellId, running: true });
+    return { ok: true };
+  }
+
+  private spec(program: Program): TerminalSpec {
+    return {
+      file: program.file,
+      args: program.args,
+      cwd: program.cwd,
+      ...(program.env ? { env: program.env } : {}),
+      cols: COLS,
+      rows: ROWS,
+    };
+  }
+
+  private change(key: string, update: (layout: TerminalLayout) => TerminalLayout): void {
+    const before = this.layouts.find((l) => l.instanceId === key);
+    const after = update(before ?? emptyLayout(key));
+    if (after === before) return;
+    this.layouts = withLayout(this.layouts, after);
+    this.save();
+  }
+
+  private save(): void {
+    this.saveTimer ??= this.deps.timers.set(() => {
+      this.saveTimer = undefined;
+      void this.deps.layouts.save(this.layouts);
+    }, SAVE_DELAY_MS);
+  }
+
+  private publish(): void {
+    this.deps.push(this.view());
+  }
+}

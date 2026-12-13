@@ -37,11 +37,11 @@ export function demoTerminals(emit: (event: HostEvent) => void): Terminals & {
     script(id, text) {
       scripts.set(id, text);
     },
-    open(id) {
+    open(id, spec) {
       if (open.has(id))
         return Promise.resolve({ ok: false, error: `Terminal ${id} is already open.` });
       open.set(id, { text: '', seq: 0, line: '' });
-      say(id, scripts.get(id) ?? '');
+      say(id, (spec.intro ?? '') + (scripts.get(id) ?? '> '));
       return Promise.resolve({ ok: true });
     },
     replay(id) {
