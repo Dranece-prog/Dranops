@@ -288,10 +288,18 @@ async function prepareFolders(
     const exclude = pulls
       .filter((p) => p.projectId === project.id && p.state === 'closed')
       .map((p) => p.branch);
+    // GitHub names the branch it makes for an issue after its number.
+    const issuePrefix = project.github && `https://github.com/${project.github.repo}/issues/`;
+    const issueTail =
+      ticket?.ref.source === 'github' && issuePrefix && ticket.url?.startsWith(issuePrefix)
+        ? ticket.url.slice(issuePrefix.length)
+        : undefined;
+    const issueNumber = issueTail !== undefined && /^\d+$/.test(issueTail) ? issueTail : undefined;
     const result = preflight(
       state,
       {
         ...(ticket ? { code: ticket.ref.id, title: ticket.title } : {}),
+        ...(issueNumber !== undefined ? { issueNumber } : {}),
         ...(options.branch !== undefined ? { branch: options.branch } : {}),
         worktree: inWorktree,
         readOnly: options.readOnly,
@@ -300,7 +308,7 @@ async function prepareFolders(
       ctx.now(),
     );
     const suggestions = ticket
-      ? branchSuggestions(ticket.ref.id, state, exclude).map((b) => b.name)
+      ? branchSuggestions(ticket.ref.id, state, exclude, issueNumber).map((b) => b.name)
       : [];
     const prefix = projects.length > 1 ? `${project.key}: ` : '';
     blockers.push(...result.blockers.map((b) => prefix + b));

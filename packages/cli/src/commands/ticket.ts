@@ -149,6 +149,7 @@ async function linksOf(
       projectId: project.id,
       branches: state.branches,
       ...(state.baseBranch !== undefined ? { baseBranch: state.baseBranch } : {}),
+      ...(project.github ? { github: project.github.repo } : {}),
     });
   }
   const pulls = await loadOrFail(ctx.store, pullsSpec);

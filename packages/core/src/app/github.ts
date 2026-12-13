@@ -18,7 +18,8 @@ export const GH_ISSUE_FIELDS =
   'number,title,body,state,labels,assignees,milestone,url,createdAt,updatedAt';
 
 /** The fields asked of `gh pr list --json`. */
-export const GH_PULL_FIELDS = 'number,title,state,headRefName,isDraft,url,updatedAt';
+export const GH_PULL_FIELDS =
+  'number,title,state,headRefName,isDraft,url,updatedAt,closingIssuesReferences';
 
 /** Open issues read in one sync; beyond it the list is incomplete, and says so. */
 export const OPEN_ISSUE_LIMIT = 1000;
@@ -161,6 +162,10 @@ export function parseGhPulls(json: string, projectId: string): Result<PullReques
     if (state === undefined || title === undefined || branch === undefined) {
       return fail(`gh printed an unexpected pull request: ${String(number)} lacks a field.`);
     }
+    const refs = Array.isArray(item.closingIssuesReferences) ? item.closingIssuesReferences : [];
+    const closes = refs
+      .map((r: unknown) => (isObject(r) ? text(r.url) : undefined))
+      .filter((u): u is string => u !== undefined);
     pulls.push({
       projectId,
       number,
@@ -170,6 +175,7 @@ export function parseGhPulls(json: string, projectId: string): Result<PullReques
       draft: item.isDraft === true,
       url: text(item.url) ?? '',
       updatedAt: text(item.updatedAt) ?? '',
+      ...(closes.length > 0 ? { closes } : {}),
     });
   }
   return ok(pulls);

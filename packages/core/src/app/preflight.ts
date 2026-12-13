@@ -88,10 +88,16 @@ export function branchSuggestions(
   code: string,
   state: Pick<GitState, 'branches' | 'merged' | 'baseBranch'>,
   exclude: readonly string[] = [],
+  /** A GitHub issue's number: GitHub names the branch it makes `<number>-<title>`. */
+  issueNumber?: string,
 ): BranchInfo[] {
   const done = new Set([...(state.merged ?? []), ...exclude]);
-  return ticketBranches(code, state.branches).filter(
-    (b) => !done.has(b.name) && b.name !== state.baseBranch,
+  return state.branches.filter(
+    (b) =>
+      (holdsCode(b.name, code) ||
+        (issueNumber !== undefined && b.name.startsWith(`${issueNumber}-`))) &&
+      !done.has(b.name) &&
+      b.name !== state.baseBranch,
   );
 }
 
@@ -132,6 +138,8 @@ export interface PreflightRequest {
   readonly worktree?: boolean;
   /** Branches not to suggest: those of pull requests closed unmerged. */
   readonly exclude?: readonly string[];
+  /** The GitHub issue's number, when the project's repository is the issue's. */
+  readonly issueNumber?: string;
   /**
    * The job only reads the ticket's branch (analyse, test, review): it never
    * creates one, and on a branch another folder holds it gets a worktree at
@@ -180,7 +188,7 @@ export function preflight(state: GitState, request: PreflightRequest, nowIso: st
     const found = state.branches.find((b) => b.name === branch);
     wanted = { name: branch, ...(found ? { found } : {}) };
   } else if (code !== undefined) {
-    const existing = branchSuggestions(code, state, request.exclude);
+    const existing = branchSuggestions(code, state, request.exclude, request.issueNumber);
     const [only] = existing;
     if (existing.length > 1) {
       const names = existing.map((b) => b.name).join(', ');

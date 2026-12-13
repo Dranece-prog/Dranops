@@ -96,16 +96,20 @@ export const pullsSpec: CollectionSpec<PullRequest> = {
   version: 1,
   migrations: {},
   validate: validator<PullRequest>(
-    object({
-      projectId: isNonEmptyString,
-      number: isCount,
-      title: isString,
-      state: isOneOf(['open', 'closed', 'merged']),
-      branch: isString,
-      draft: isBoolean,
-      url: isString,
-      updatedAt: isString,
-    }),
+    object(
+      {
+        projectId: isNonEmptyString,
+        number: isCount,
+        title: isString,
+        state: isOneOf(['open', 'closed', 'merged']),
+        branch: isString,
+        draft: isBoolean,
+        url: isString,
+        updatedAt: isString,
+        closes: arrayOf(isNonEmptyString),
+      },
+      ['closes'],
+    ),
   ),
 };
 

@@ -11,6 +11,8 @@ export interface PullRequest {
   readonly draft: boolean;
   readonly url: string;
   readonly updatedAt: string;
+  /** The addresses of the issues it closes when merged ("Fixes #12"). */
+  readonly closes?: readonly string[];
 }
 
 /** When a project's tickets and pull requests were last read from GitHub, and how it went. */
