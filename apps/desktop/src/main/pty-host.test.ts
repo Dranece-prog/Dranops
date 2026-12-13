@@ -83,6 +83,14 @@ describe('ptyHost', () => {
     expect(host.replay('t1')).toBeUndefined();
   });
 
+  it('shows the intro first, then what the program prints', () => {
+    const { host, ptys, events, flush } = setup();
+    host.open('t1', { ...spec, intro: 'before\r\n' });
+    ptys[0]?.say('after');
+    flush();
+    expect(events).toEqual([{ type: 'data', id: 't1', data: 'before\r\nafter', seq: 1 }]);
+  });
+
   it('refuses a second terminal with the same id', () => {
     const { host } = setup();
     host.open('t1', spec);

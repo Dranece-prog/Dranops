@@ -1,0 +1,344 @@
+import { emptyLayout, type TerminalLayout } from '@dranops/core';
+import { describe, expect, it } from 'vitest';
+
+import type { InstanceView, Message, Outcome, WorkspaceView } from '../shared/contract.js';
+import type { HostEvent, TerminalSpec } from './pty-host.js';
+import type { Terminals } from './terminals.js';
+import { Workspace, type WorkspaceDeps } from './workspace.js';
+
+/** Terminals that record what they are asked; the test speaks for their programs. */
+class FakeTerminals implements Terminals {
+  readonly opened = new Map<string, TerminalSpec>();
+  readonly written: string[] = [];
+  readonly closed: string[] = [];
+  outputs = new Map<string, string>();
+  refuse = false;
+  open(id: string, spec: TerminalSpec) {
+    if (this.refuse) return Promise.resolve({ ok: false as const, error: 'cannot start' });
+    this.opened.set(id, spec);
+    return Promise.resolve({ ok: true as const });
+  }
+  replay(id: string) {
+    return Promise.resolve(
+      this.opened.has(id) ? { text: this.outputs.get(id) ?? '', seq: 1 } : undefined,
+    );
+  }
+  write(id: string, data: string) {
+    this.written.push(`${id}: ${data}`);
+  }
+  resize() {
+    // Sizes are not this test's subject.
+  }
+  close(id: string) {
+    this.closed.push(id);
+    this.opened.delete(id);
+  }
+  isOpen(id: string) {
+    return this.opened.has(id);
+  }
+  shutdown() {
+    this.opened.clear();
+  }
+}
+
+function view(key: string, extra: Partial<InstanceView> = {}): InstanceView {
+  return {
+    key,
+    instanceId: key,
+    sessionId: `s-${key}`,
+    status: 'idle',
+    environment: 'host',
+    cwd: 'C:\\work\\api',
+    place: { environment: 'host', path: 'C:\\work\\api' },
+    ...extra,
+  };
+}
+
+function setup(options: { stored?: TerminalLayout[]; cli?: (args: string[]) => Outcome } = {}) {
+  const terminals = new FakeTerminals();
+  let layouts: TerminalLayout[] = options.stored ?? [];
+  const views: WorkspaceView[] = [];
+  const notices: Message[] = [];
+  const cliCalls: string[][] = [];
+  const pending: (() => void)[] = [];
+  let ids = 0;
+  const deps: WorkspaceDeps = {
+    terminals,
+    layouts: {
+      load: () => Promise.resolve(layouts),
+      save: (items) => {
+        layouts = [...items];
+        return Promise.resolve();
+      },
+    },
+    programs: {
+      session: (launch) =>
+        launch.kind === 'start' && launch.prompt === 'no node'
+          ? { ok: false, error: { key: 'error.no-node' } }
+          : {
+              ok: true,
+              program: { file: 'node', args: [launch.kind, launch.id], cwd: 'C:\\home' },
+            },
+      shell: (environment, cwd) => ({ file: 'pwsh', args: [environment], cwd }),
+    },
+    runCli: (args) => {
+      cliCalls.push(args);
+      return Promise.resolve(options.cli?.(args) ?? { ok: true });
+    },
+    newId: () => {
+      ids += 1;
+      return `id-${String(ids)}`;
+    },
+    timers: {
+      set: (run) => {
+        pending.push(run);
+        return run;
+      },
+      clear: (handle) => {
+        const at = pending.indexOf(handle as () => void);
+        if (at >= 0) pending.splice(at, 1);
+      },
+    },
+    push: (v) => views.push(v),
+    notice: (m) => notices.push(m),
+  };
+  const workspace = new Workspace(deps);
+  const flush = () => {
+    for (const run of pending.splice(0)) run();
+  };
+  const event = (e: HostEvent) => {
+    workspace.terminalEvent(e);
+  };
+  return {
+    workspace,
+    terminals,
+    notices,
+    cliCalls,
+    flush,
+    event,
+    stored: () => layouts,
+    last: () => views.at(-1),
+  };
+}
+
+describe('Workspace', () => {
+  it('launches a session in a terminal, then gives it to the instance once listed', async () => {
+    const t = setup();
+    await t.workspace.init([]);
+    expect(await t.workspace.launch({ ticket: 'API-1' })).toEqual({ ok: true, key: 'id-1' });
+    expect(t.terminals.opened.get('session-id-1')).toMatchObject({
+      file: 'node',
+      args: ['start', 'id-1'],
+    });
+    expect(t.last()?.launches).toEqual([
+      { instanceId: 'id-1', terminalId: 'session-id-1', running: true, label: 'API-1' },
+    ]);
+    t.workspace.overview([view('id-1', { status: 'ended' })]);
+    expect(t.last()?.launches).toEqual([]);
+    expect(t.last()?.instances['id-1']?.session).toEqual({
+      terminalId: 'session-id-1',
+      running: true,
+      ready: false,
+    });
+    t.flush();
+    expect(t.stored()).toEqual([{ ...emptyLayout('id-1'), sessionOpen: true }]);
+  });
+
+  it('says why a launch cannot start, and opens nothing', async () => {
+    const t = setup();
+    await t.workspace.init([]);
+    expect(await t.workspace.launch({ prompt: 'no node' })).toEqual({
+      ok: false,
+      error: { key: 'error.no-node' },
+    });
+    t.terminals.refuse = true;
+    expect(await t.workspace.launch({})).toEqual({
+      ok: false,
+      error: { key: 'error.terminal', params: { reason: 'cannot start' } },
+    });
+    expect(t.last()?.launches ?? []).toEqual([]);
+  });
+
+  it('holds what is typed into a session until the agent shows its prompt', async () => {
+    const t = setup();
+    await t.workspace.init([]);
+    await t.workspace.launch({});
+    t.workspace.input('session-id-1', 'hello');
+    expect(t.terminals.written).toEqual([]);
+    t.workspace.overview([view('id-1', { status: 'ended' })]);
+    expect(t.terminals.written).toEqual([]);
+    t.workspace.overview([view('id-1', { status: 'idle' })]);
+    expect(t.terminals.written).toEqual(['session-id-1: hello']);
+    expect(t.last()?.instances['id-1']?.session?.ready).toBe(true);
+    t.workspace.input('shell-nope', 'x');
+    expect(t.terminals.written).toHaveLength(1);
+  });
+
+  it('tells the user when a session never got ready', async () => {
+    const t = setup();
+    await t.workspace.init([]);
+    await t.workspace.launch({});
+    t.workspace.input('session-id-1', 'hello');
+    t.flush();
+    expect(t.notices).toContainEqual({ key: 'error.not-ready', params: { seconds: 60 } });
+  });
+
+  it('marks the session closed when its program ends, and keeps a failed launch to read', async () => {
+    const t = setup();
+    await t.workspace.init([]);
+    await t.workspace.launch({ project: 'API' });
+    await t.workspace.launch({});
+    t.workspace.overview([view('id-1')]);
+    t.event({ type: 'exit', id: 'session-id-1', code: 0 });
+    t.event({ type: 'exit', id: 'session-id-2', code: 1 });
+    expect(t.last()?.instances['id-1']?.session).toEqual({
+      terminalId: 'session-id-1',
+      running: false,
+      ready: true,
+    });
+    expect(t.last()?.launches).toEqual([
+      { instanceId: 'id-2', terminalId: 'session-id-2', running: false, label: '' },
+    ]);
+    t.flush();
+    expect(t.stored()[0]?.sessionOpen).toBe(false);
+    t.workspace.dismissLaunch('id-2');
+    expect(t.last()?.launches).toEqual([]);
+    expect(t.terminals.closed).toContain('session-id-2');
+  });
+
+  it('resumes an instance in a terminal, refusing one whose session already runs here', async () => {
+    const t = setup();
+    await t.workspace.init([view('a', { status: 'ended' })]);
+    expect(await t.workspace.resume('a')).toEqual({ ok: true });
+    expect(t.terminals.opened.get('session-a')?.args).toEqual(['resume', 'a']);
+    expect(await t.workspace.resume('a')).toEqual({
+      ok: false,
+      error: { key: 'error.session-open' },
+    });
+  });
+
+  it('opens shells in the instance folder, follows their folder, and closes them', async () => {
+    const t = setup();
+    await t.workspace.init([view('a')]);
+    expect(await t.workspace.openShell('a')).toEqual({ ok: true });
+    expect(t.terminals.opened.get('shell-id-1')).toMatchObject({
+      file: 'pwsh',
+      args: ['host'],
+      cwd: 'C:\\work\\api',
+    });
+    t.event({
+      type: 'data',
+      id: 'shell-id-1',
+      data: '\x1b]9;9;C:\\work\\api\\src\x1b\\> ',
+      seq: 1,
+    });
+    expect(t.last()?.instances.a).toMatchObject({
+      active: 'id-1',
+      shells: [{ id: 'id-1', terminalId: 'shell-id-1', cwd: 'C:\\work\\api\\src', running: true }],
+    });
+    t.workspace.pin('a', 'id-1');
+    expect(t.last()?.instances.a).toMatchObject({ pinned: 'id-1', active: 'session' });
+    t.workspace.closeShell('a', 'id-1');
+    expect(t.terminals.closed).toEqual(['shell-id-1']);
+    t.flush();
+    expect(t.stored()).toEqual([emptyLayout('a')]);
+  });
+
+  it('opens a WSL shell in the project folder inside the distribution', async () => {
+    const t = setup();
+    await t.workspace.init([
+      view('a', { place: { environment: 'wsl:Ubuntu', path: '/home/user/api' } }),
+    ]);
+    await t.workspace.openShell('a');
+    expect(t.terminals.opened.get('shell-id-1')).toMatchObject({
+      args: ['wsl:Ubuntu'],
+      cwd: '/home/user/api',
+    });
+  });
+
+  it('puts an instance aside through the command line, stopping its shells first', async () => {
+    const t = setup();
+    await t.workspace.init([view('a')]);
+    await t.workspace.openShell('a');
+    expect(await t.workspace.lifecycle('a', 'archive')).toEqual({ ok: true });
+    expect(t.terminals.closed).toEqual(['shell-id-1']);
+    expect(t.cliCalls).toEqual([['archive', 'a']]);
+    // Kept, to come back if the instance is resumed.
+    t.flush();
+    expect(t.stored()[0]?.shells).toHaveLength(1);
+    expect(await t.workspace.lifecycle('a', 'forget')).toEqual({ ok: true });
+    t.flush();
+    expect(t.stored()).toEqual([]);
+  });
+
+  it('refuses to put aside an instance whose session runs in the app', async () => {
+    const t = setup();
+    await t.workspace.init([view('a', { status: 'ended' })]);
+    await t.workspace.resume('a');
+    expect(await t.workspace.lifecycle('a', 'sleep')).toEqual({
+      ok: false,
+      error: { key: 'error.session-running' },
+    });
+    expect(t.cliCalls).toEqual([]);
+  });
+
+  it('passes on what the command line refused', async () => {
+    const t = setup({
+      cli: () => ({
+        ok: false,
+        error: { key: 'error.command', params: { reason: 'It is already archived.' } },
+      }),
+    });
+    await t.workspace.init([view('a')]);
+    expect(await t.workspace.lifecycle('a', 'archive')).toEqual({
+      ok: false,
+      error: { key: 'error.command', params: { reason: 'It is already archived.' } },
+    });
+  });
+
+  it('stops a session on request, which then counts as closed', async () => {
+    const t = setup();
+    await t.workspace.init([view('a', { status: 'ended' })]);
+    await t.workspace.resume('a');
+    t.workspace.stopSession('a');
+    expect(t.terminals.closed).toEqual(['session-a']);
+    expect(t.last()?.instances.a?.session).toBeUndefined();
+    t.flush();
+    expect(t.stored()[0]?.sessionOpen).toBe(false);
+  });
+
+  it('after a restart: resumes the sessions it held, reopens shells where they were, with their last output', async () => {
+    const stored: TerminalLayout[] = [
+      {
+        instanceId: 'a',
+        shells: [
+          {
+            id: 'sh',
+            cwd: 'C:\\work\\api\\src',
+            environment: { kind: 'host' },
+            tail: 'PS> dir\r\n',
+          },
+        ],
+        active: 'sh',
+        sessionOpen: true,
+      },
+      { ...emptyLayout('b'), sessionOpen: true },
+    ];
+    const t = setup({ stored });
+    await t.workspace.init([view('a', { status: 'ended' }), view('b', { status: 'idle' })]);
+    expect([...t.terminals.opened.keys()]).toEqual(['session-a', 'shell-sh']);
+    expect(t.terminals.opened.get('shell-sh')).toMatchObject({ cwd: 'C:\\work\\api\\src' });
+    expect(t.terminals.opened.get('shell-sh')?.intro).toContain('PS> dir');
+    expect(t.last()?.instances.a?.active).toBe('sh');
+  });
+
+  it('keeps the end of each shell output, as plain text', async () => {
+    const t = setup();
+    await t.workspace.init([view('a')]);
+    await t.workspace.openShell('a');
+    t.terminals.outputs.set('shell-id-1', '\x1b[32mPS C:\\work>\x1b[0m git status\r\n');
+    await t.workspace.saveTails();
+    t.flush();
+    expect(t.stored()[0]?.shells[0]?.tail).toBe('PS C:\\work> git status\r\n');
+  });
+});

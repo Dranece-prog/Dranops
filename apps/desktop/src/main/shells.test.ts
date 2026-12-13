@@ -75,7 +75,16 @@ describe('launchArgs', () => {
     ]);
     expect(
       launchArgs(cli, { kind: 'start', id: 'abc', project: 'API', prompt: 'Fix the "login" page' }),
-    ).toEqual([cli, 'start', '--id', 'abc', '--project', 'API', '--prompt', 'Fix the "login" page']);
+    ).toEqual([
+      cli,
+      'start',
+      '--id',
+      'abc',
+      '--project',
+      'API',
+      '--prompt',
+      'Fix the "login" page',
+    ]);
   });
 
   it('resumes an instance by its id', () => {

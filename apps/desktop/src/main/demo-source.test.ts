@@ -65,7 +65,6 @@ describe('demo source', () => {
       ok: false,
       error: { key: 'error.demo' },
     });
-    expect(await source.startTicket('WEB-1')).toEqual({ ok: false, error: { key: 'error.demo' } });
     expect(spawned.calls).toEqual([]);
   });
 });

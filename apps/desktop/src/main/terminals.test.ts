@@ -31,6 +31,8 @@ describe('demo terminals', () => {
     const events: HostEvent[] = [];
     const terminals = demoTerminals((event) => events.push(event));
     terminals.script('t1', 'Welcome\r\n> ');
+    await terminals.open('t0', spec);
+    expect((await terminals.replay('t0'))?.text).toBe('> ');
     expect(await terminals.open('t1', spec)).toEqual({ ok: true });
     terminals.write('t1', 'lsx\x7f\r');
     expect((await terminals.replay('t1'))?.text).toBe(

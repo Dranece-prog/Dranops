@@ -74,7 +74,8 @@ test('every visible string comes from the translations', async () => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const value = node.textContent?.trim() ?? '';
-      if (value === '' || /^[\s()·,]*$/.test(value)) continue;
+      // Symbols on buttons that carry a translated label.
+      if (value === '' || /^[\s()·,+×⇹]*$/.test(value)) continue;
       if (node.parentElement?.closest('[data-data]')) continue;
       if (!value.includes('⟦')) found.push(value);
     }
@@ -92,4 +93,42 @@ test('a second launch exits and leaves the first window in place', async () => {
   const code = await new Promise<number | null>((resolve) => second.on('exit', resolve));
   expect(code).toBe(0);
   await expect(running.page.locator('.banner')).toBeVisible();
+});
+
+test('shows the session in a terminal, which answers what is typed', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
+  const terminal = page.locator('.terminals .xterm-rows');
+  await expect(terminal).toContainText('The layout test passes.');
+  await page.locator('.terminals .xterm').click();
+  await page.keyboard.type('hello');
+  await page.keyboard.press('Enter');
+  await expect(terminal).toContainText('Demo mode: nothing runs here.');
+});
+
+test('opens a shell in the instance folder, pins it, and closes it', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.instances button.row', { hasText: 'API-1' }).click();
+  const panel = page.locator('.terminals');
+  await panel.getByRole('button', { name: 'New shell' }).click();
+  await expect(panel.getByRole('tab', { name: 'api' })).toHaveAttribute('aria-selected', 'true');
+  await panel.getByRole('button', { name: 'Pin beside the session' }).click();
+  await expect(panel.locator('.terminal-body.split .xterm')).toHaveCount(2);
+  await panel.getByRole('button', { name: 'Close this shell' }).click();
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+});
+
+test('stops a session after asking, and resumes it', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.instances button.row', { hasText: 'DOCS-1' }).click();
+  const panel = page.locator('.terminals');
+  await expect(panel.getByRole('button', { name: 'Archive' })).toBeDisabled();
+  await panel.getByRole('button', { name: 'Stop the session' }).click();
+  await panel.getByRole('button', { name: 'Stop it: the agent is closed' }).click();
+  await expect(panel).toContainText('The session is not open in the app.');
+  await panel.getByRole('button', { name: 'Resume here' }).click();
+  await expect(panel.locator('.xterm-rows')).toContainText('three sections');
 });
