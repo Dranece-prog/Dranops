@@ -287,7 +287,7 @@ export function demoPreview(choice: LaunchChoice): StartPreviewView {
     return { environment: main.environment, ...empty, leftOut, stopped: 'Ubuntu' };
   }
   const held = HELD[main.key];
-  const path = held ? `C:\\Users\\user\\.dranops\\worktrees\\${main.key}\\new` : main.path;
+  const path = held ? `C:\\Users\\user\\.dranops\\worktrees\\${main.key}` : main.path;
   const warnings: string[] = [];
   const blockers: string[] = [];
   let plan: BranchPlanView = { mode: 'stay' };

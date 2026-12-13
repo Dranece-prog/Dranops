@@ -633,7 +633,8 @@ async function previewStart(
     scope,
     projects: prepared.map((p) => ({
       key: p.project.key,
-      path: p.path,
+      // A worktree is named after the instance, not made yet: its parent folder.
+      path: p.worktree ? p.path.replace(/[\\/][^\\/]*$/, '') : p.path,
       worktree: p.worktree,
       plan: p.plan,
       ...(p.current !== undefined ? { current: p.current } : {}),
@@ -652,7 +653,7 @@ async function previewStart(
     ctx.io.out(`${stopped} is stopped: its branches are read when the session starts it.`);
   }
   for (const p of preview.projects) {
-    const where = p.worktree ? `a new worktree ${p.path}` : p.path;
+    const where = p.worktree ? `a new worktree in ${p.path}` : p.path;
     const branch =
       p.plan.mode === 'stay'
         ? p.current !== undefined
