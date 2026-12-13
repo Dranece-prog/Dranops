@@ -46,8 +46,13 @@ export interface WorkspaceDeps {
    * them out); undefined to go by the overview alone, as the demo does.
    */
   readonly instances: () => Promise<
-    readonly Pick<Instance, 'id' | 'state' | 'sessionIds'>[] | undefined
+    readonly Pick<Instance, 'id' | 'state' | 'sessionIds' | 'environment'>[] | undefined
   >;
+  /**
+   * The WSL distributions that run now (asking never starts one); undefined
+   * when that is not to be looked at, as in the demo.
+   */
+  readonly runningDistros: () => Promise<readonly string[] | undefined>;
   readonly layouts: {
     load(): Promise<readonly TerminalLayout[]>;
     save(layouts: readonly TerminalLayout[]): Promise<void>;
@@ -127,6 +132,7 @@ export class Workspace {
               id: i.key,
               state: i.status === 'sleeping' ? ('sleeping' as const) : ('active' as const),
               sessionIds: [i.sessionId],
+              environment: parseEnvironment(i.environment) ?? { kind: 'host' as const },
             },
           ],
     );
@@ -134,7 +140,10 @@ export class Workspace {
     const running = new Set(instances.filter((i) => !DOWN.has(i.status)).map((i) => i.sessionId));
     const plan = toRestore(records, stored, running);
     this.layouts = [...plan.layouts];
+    // A terminal in a stopped distribution would start it: that waits for the user.
+    const environments = new Map(records.map((r) => [r.id, r.environment]));
     for (const key of plan.resume) {
+      if ((await this.stoppedDistro(environments.get(key))) !== undefined) continue;
       const resumed = await this.openSession(key, { kind: 'resume', id: key });
       if (!resumed.ok) {
         this.change(key, sessionClosed);
@@ -142,7 +151,10 @@ export class Workspace {
       }
     }
     for (const { instanceId, shell } of plan.shells) {
-      const started = await this.startShell(instanceId, shell.id, shell.environment, shell.cwd);
+      const waits = (await this.stoppedDistro(shell.environment)) !== undefined;
+      const started = waits
+        ? { ok: true }
+        : await this.startShell(instanceId, shell.id, shell.environment, shell.cwd);
       if (started.ok && shell.tail !== undefined && shell.tail !== '') {
         this.previous.set(shell.id, shell.tail);
       }
@@ -222,6 +234,7 @@ export class Workspace {
   }
 
   async resume(key: string): Promise<Outcome> {
+    await this.announceStart(this.views.get(key)?.environment);
     const outcome = await this.openSession(key, { kind: 'resume', id: key });
     if (outcome.ok) {
       this.change(key, sessionOpened);
@@ -283,6 +296,7 @@ export class Workspace {
     const place = this.views.get(key)?.place;
     const environment = place ? parseEnvironment(place.environment) : undefined;
     if (!place || !environment) return { ok: false, error: { key: 'error.gone' } };
+    await this.announceStart(place.environment);
     const shellId = this.deps.newId();
     const outcome = await this.startShell(key, shellId, environment, place.path);
     if (!outcome.ok) return outcome;
@@ -395,6 +409,25 @@ export class Workspace {
       }, AGENT_QUIET_MS);
       return;
     }
+  }
+
+  /** The distribution's name when this side is a WSL distribution that does not run. */
+  private async stoppedDistro(
+    environment: { readonly kind: string; readonly distro?: string } | undefined,
+  ): Promise<string | undefined> {
+    if (environment?.kind !== 'wsl' || environment.distro === undefined) return undefined;
+    const wanted = environment.distro.toLowerCase();
+    const running = await this.deps.runningDistros();
+    if (running === undefined) return undefined;
+    return running.some((d) => d.toLowerCase() === wanted) ? undefined : environment.distro;
+  }
+
+  /** Opening a terminal in a stopped distribution starts it: the user is told why it takes long. */
+  private async announceStart(environment: string | undefined): Promise<void> {
+    const distro = await this.stoppedDistro(
+      environment === undefined ? undefined : parseEnvironment(environment),
+    );
+    if (distro !== undefined) this.deps.notice({ key: 'wsl.starting', params: { distro } });
   }
 
   private markReady(session: Session): void {

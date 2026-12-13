@@ -135,6 +135,7 @@ export const en = {
   'action.done-sleep': 'Put to sleep.',
   'action.done-archive': 'Archived.',
   'action.done-forget': 'Forgotten.',
+  'wsl.starting': 'Starting the WSL distribution {distro}: its terminals take a moment.',
   'error.session-running': 'Its session still runs in the app: stop it first.',
   'error.session-open': 'Its session is already open in the app.',
   'error.not-ready': 'The session was not ready after {seconds} s: what was typed was not sent.',
@@ -277,6 +278,7 @@ export const fr: Record<MessageKey, string> = {
   'action.done-sleep': 'Mise en sommeil.',
   'action.done-archive': 'Archivée.',
   'action.done-forget': 'Oubliée.',
+  'wsl.starting': 'Démarrage de la distribution WSL {distro} : ses terminaux mettent un moment.',
   'error.session-running': 'Sa session tourne encore dans l’application : arrêtez-la d’abord.',
   'error.session-open': 'Sa session est déjà ouverte dans l’application.',
   'error.not-ready':

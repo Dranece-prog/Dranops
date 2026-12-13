@@ -16,7 +16,7 @@ import {
   type AlertMemory,
   type Language,
 } from '@dranops/core';
-import { FileStore, findAgentExecutable, resolveDataDir } from '@dranops/node';
+import { FileStore, findAgentExecutable, resolveDataDir, runningDistros } from '@dranops/node';
 import { app, BrowserWindow, clipboard, Menu, Notification, utilityProcess } from 'electron';
 
 import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
@@ -121,6 +121,7 @@ function start(): void {
       const result = await layoutStore.load(instancesSpec);
       return result.ok ? result.value : undefined;
     },
+    runningDistros: () => (demo ? Promise.resolve(undefined) : runningDistros()),
     layouts: demo
       ? {
           load: () => Promise.resolve(demoLayouts),
