@@ -418,6 +418,23 @@ describe('Workspace', () => {
     expect(t.last()?.instances.a?.shells[0]?.running).toBe(true);
   });
 
+  it('keeps the output from before a restart in what it saves next', async () => {
+    // Quit again before the shell shows anything new: what came before stays.
+    const stored: TerminalLayout[] = [
+      {
+        ...emptyLayout('a'),
+        shells: [{ ...shellTab('sh'), tail: 'PS> echo café\ncafé' }],
+      },
+    ];
+    const t = setup({ stored });
+    await t.workspace.init([view('a')]);
+    t.terminals.outputs.set('shell-sh', 'PS C:\\work>');
+    await t.workspace.saveTails();
+    await t.workspace.saveTails();
+    t.flush();
+    expect(t.stored()[0]?.shells[0]?.tail).toBe('PS> echo café\ncafé\n100: PS C:\\work>');
+  });
+
   it('keeps the end of each shell output, as plain text', async () => {
     const t = setup();
     await t.workspace.init([view('a')]);
