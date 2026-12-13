@@ -182,3 +182,13 @@ test('shows messages over the window, without moving the terminals', async () =>
   await expect(page.locator('.messages')).toContainText('demo');
   expect(await page.locator('.terminals').boundingBox()).toEqual(before);
 });
+
+test('hides sleeping instances until asked', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const list = page.locator('section.instances');
+  await expect(list).toContainText('DOCS-1');
+  await expect(list).not.toContainText('WEB-2');
+  await list.getByLabel('Show sleeping instances (1)').check();
+  await expect(list).toContainText('WEB-2');
+});
