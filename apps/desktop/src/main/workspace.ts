@@ -268,7 +268,7 @@ export class Workspace {
     this.publish();
   }
 
-  async lifecycle(key: string, action: LifecycleAction): Promise<Outcome> {
+  async lifecycle(key: string, action: LifecycleAction, force = false): Promise<Outcome> {
     if (this.sessions.get(key)?.running === true) {
       return { ok: false, error: { key: 'error.session-running' } };
     }
@@ -283,7 +283,7 @@ export class Workspace {
       this.deps.terminals.close(session.terminalId);
       this.sessions.delete(key);
     }
-    const outcome = await this.deps.runCli([action, key]);
+    const outcome = await this.deps.runCli([action, key, ...(force ? ['--force'] : [])]);
     if (outcome.ok && action === 'forget') {
       this.layouts = this.layouts.filter((l) => l.instanceId !== key);
       this.save();

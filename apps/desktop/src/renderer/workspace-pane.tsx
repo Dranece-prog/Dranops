@@ -22,11 +22,47 @@ import { folderName } from './workspace-state.js';
 export interface TerminalActions {
   resume(key: string): void;
   stopSession(key: string): void;
-  lifecycle(key: string, action: LifecycleAction): void;
+  lifecycle(key: string, action: LifecycleAction, force?: boolean): void;
   openShell(key: string): void;
   closeShell(key: string, shellId: string): void;
   show(key: string, tab: string): void;
   pin(key: string, shellId: string | undefined): void;
+}
+
+/** What a refused archive or forget would lose, and the choice to go on or not. */
+export interface ForceQuestion {
+  readonly key: string;
+  readonly action: 'archive' | 'forget';
+  /** The worktrees and their changes, as the command line listed them. */
+  readonly changes: string;
+}
+
+export function ForceConfirm({
+  question,
+  t,
+  onForce,
+  onKeep,
+}: {
+  readonly question: ForceQuestion;
+  readonly t: Translate;
+  readonly onForce: () => void;
+  readonly onKeep: () => void;
+}) {
+  return (
+    <div className="force-confirm" role="alertdialog" aria-label={t('error.uncommitted')}>
+      <p>{t('error.uncommitted')}</p>
+      <pre>
+        <Data>{question.changes}</Data>
+      </pre>
+      <p className="muted">{t('force.hint')}</p>
+      <button type="button" className="action" onClick={onKeep}>
+        {t('force.keep')}
+      </button>{' '}
+      <button type="button" className="action danger" onClick={onForce}>
+        {t(question.action === 'archive' ? 'force.archive' : 'force.forget')}
+      </button>
+    </div>
+  );
 }
 
 /** A button that asks once more before it acts. */

@@ -198,7 +198,14 @@ export interface LaunchChoice {
 export type LifecycleAction = 'sleep' | 'archive' | 'forget';
 
 /** The answer to an action: done, or why not. */
-export type Outcome = { readonly ok: true } | { readonly ok: false; readonly error: Message };
+export type Outcome =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly error: Message;
+      /** Refused only because it would lose uncommitted work: asking again with force does it. */
+      readonly force?: true;
+    };
 
 /** Calls from the window, answered by the main process. */
 export interface Invokes {
@@ -232,7 +239,10 @@ export interface Invokes {
   'instance:resume': { args: [key: string]; result: Outcome };
   /** Stops the session the window runs for this instance. */
   'instance:stop-session': { args: [key: string]; result: undefined };
-  'instance:lifecycle': { args: [key: string, action: LifecycleAction]; result: Outcome };
+  'instance:lifecycle': {
+    args: [key: string, action: LifecycleAction, force?: boolean];
+    result: Outcome;
+  };
   'shell:open': { args: [key: string]; result: Outcome };
   'shell:close': { args: [key: string, shellId: string]; result: undefined };
   /** Shows a tab: `session` or a shell's id. */

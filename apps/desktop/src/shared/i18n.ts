@@ -178,6 +178,11 @@ export const en = {
   'error.session-open': 'Its session is already open in the app.',
   'error.not-ready': 'The session was not ready after {seconds} s: what was typed was not sent.',
   'error.command': 'The command line refused: {reason}',
+  'error.uncommitted': 'Uncommitted changes would be lost:',
+  'force.archive': 'Archive and lose them',
+  'force.forget': 'Forget and lose them',
+  'force.keep': 'Keep them',
+  'force.hint': 'Commit or stash them in the worktree first to keep them.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -360,6 +365,11 @@ export const fr: Record<MessageKey, string> = {
   'error.not-ready':
     'La session n’était pas prête après {seconds} s : ce qui a été tapé n’a pas été envoyé.',
   'error.command': 'La ligne de commande a refusé : {reason}',
+  'error.uncommitted': 'Des modifications non commitées seraient perdues :',
+  'force.archive': 'Archiver et les perdre',
+  'force.forget': 'Oublier et les perdre',
+  'force.keep': 'Les garder',
+  'force.hint': 'Commitez-les ou mettez-les de côté (stash) dans le worktree pour les garder.',
 };
 
 const DICTIONARIES: Readonly<Record<Language, Readonly<Record<MessageKey, string>>>> = { en, fr };

@@ -411,9 +411,9 @@ function start(): void {
       workspace.stopSession(key);
       return undefined;
     },
-    'instance:lifecycle': async (key, action) => {
+    'instance:lifecycle': async (key, action, force) => {
       if (!known(key) || !['sleep', 'archive', 'forget'].includes(action)) return unknown();
-      const outcome = await workspace.lifecycle(key, action);
+      const outcome = await workspace.lifecycle(key, action, force === true);
       scheduler.trigger();
       return outcome;
     },

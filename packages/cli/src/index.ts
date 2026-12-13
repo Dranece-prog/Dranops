@@ -14,7 +14,10 @@ import { seenCommand, sessionsCommand, SESSIONS_USAGE, watchCommand } from './co
 import { ticketCommand, TICKET_USAGE } from './commands/ticket.js';
 import { usageCommand, USAGE_USAGE } from './commands/usage.js';
 import { worktreeCommand, WORKTREE_USAGE } from './commands/worktrees.js';
-import { CommandError, UsageError, type Context } from './context.js';
+import { CommandError, ForceNeeded, UsageError, type Context } from './context.js';
+
+/** The exit code of a refusal that only --force overcomes. */
+export const FORCE_NEEDED = 3;
 
 export type { Context, Git, Io, Store } from './context.js';
 
@@ -102,7 +105,7 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
   } catch (error) {
     if (error instanceof CommandError) {
       ctx.io.err(error.message);
-      return 1;
+      return error instanceof ForceNeeded ? FORCE_NEEDED : 1;
     }
     // parseArgs reports unknown or malformed options with this code.
     const code = (error as { code?: string }).code;

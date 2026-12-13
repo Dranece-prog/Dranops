@@ -38,6 +38,7 @@ import {
 
 import {
   CommandError,
+  ForceNeeded,
   loadOrFail,
   unwrap,
   updateOrFail,
@@ -574,7 +575,7 @@ async function removeWorktrees(ctx: Context, instance: Instance, force: boolean)
   const refusal = worktreeRefusal(
     present.map((p) => ({ path: p.folder.path, changes: p.changes })),
   );
-  if (refusal !== undefined && !force) throw new CommandError(refusal);
+  if (refusal !== undefined && !force) throw new ForceNeeded(refusal);
   for (const { project, folder } of present) {
     unwrap(await ctx.git(project.environment).removeWorktree(project.path, folder.path, force));
     const kept = folder.branch !== undefined ? ` (branch ${folder.branch} kept)` : '';

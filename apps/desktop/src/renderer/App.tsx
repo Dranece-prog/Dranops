@@ -19,10 +19,12 @@ import { TerminalViews } from './terminal-views.js';
 import { TicketDetailView, TicketPanel } from './tickets.js';
 import { Data, InstanceDetail, InstanceList, MessageText, Quotas } from './views.js';
 import {
+  ForceConfirm,
   LaunchForm,
   LaunchList,
   LaunchPanel,
   TerminalsPanel,
+  type ForceQuestion,
   type TerminalActions,
 } from './workspace-pane.js';
 import { staleTerminals } from './workspace-state.js';
@@ -38,6 +40,8 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [project, setProject] = useState<string | undefined>();
   const [selected, setSelected] = useState<string | undefined>();
   const [notice, setNotice] = useState<Message | undefined>();
+  /** An archive or forget refused for uncommitted work, waiting for the user's choice. */
+  const [force, setForce] = useState<ForceQuestion | undefined>();
   const [showSleeping, setShowSleeping] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceView>({ instances: {}, launches: [] });
   const [launching, setLaunching] = useState<LaunchChoice | undefined>();
@@ -132,8 +136,12 @@ export function App({ api }: { readonly api: DesktopApi }) {
       stopSession: (key) => {
         void api.invoke('instance:stop-session', key);
       },
-      lifecycle: (key, action) => {
-        void api.invoke('instance:lifecycle', key, action).then((outcome) => {
+      lifecycle: (key, action, forced) => {
+        void api.invoke('instance:lifecycle', key, action, forced === true).then((outcome) => {
+          if (!outcome.ok && outcome.force === true && action !== 'sleep') {
+            setForce({ key, action, changes: String(outcome.error.params?.changes ?? '') });
+            return;
+          }
           report(outcome, { key: DONE[action] });
         });
       },
@@ -260,6 +268,19 @@ export function App({ api }: { readonly api: DesktopApi }) {
             </p>
           ))}
         </div>
+      )}
+      {force && (
+        <ForceConfirm
+          question={force}
+          t={t}
+          onKeep={() => {
+            setForce(undefined);
+          }}
+          onForce={() => {
+            setForce(undefined);
+            act.lifecycle(force.key, force.action, true);
+          }}
+        />
       )}
       <main>
         <nav className="projects" aria-label={t('projects.heading')}>

@@ -131,6 +131,12 @@ export interface Context {
 /** Raised by commands for a refusal the user should read; becomes exit code 1. */
 export class CommandError extends Error {}
 
+/**
+ * A refusal that only `--force` overcomes, because it would lose uncommitted
+ * work; becomes exit code 3, so a caller can ask the user and try again.
+ */
+export class ForceNeeded extends CommandError {}
+
 /** Raised for wrong usage; becomes exit code 2 with the usage text. */
 export class UsageError extends Error {}
 

@@ -25,13 +25,23 @@ export function refusal(stderr: string, stdout: string): string {
   return last(stderr) ?? last(stdout) ?? 'no message';
 }
 
+/** The command line's exit code for a refusal that only --force overcomes. */
+const FORCE_NEEDED = 3;
+
+/** The lines of a refusal between its first line and the one that says how to force. */
+function details(stderr: string): string {
+  return stderr.trimEnd().split(/\r?\n/).slice(1, -1).join('\n');
+}
+
 export function runCli(
   access: CliAccess,
   args: readonly string[],
   timeoutMs = 60_000,
 ): Promise<Outcome> {
   return runCliOutput(access, args, timeoutMs).then((result) =>
-    result.ok ? { ok: true } : { ok: false, error: result.error },
+    result.ok
+      ? { ok: true }
+      : { ok: false, error: result.error, ...(result.force ? { force: true } : {}) },
   );
 }
 
@@ -40,7 +50,7 @@ export function runCliOutput(
   access: CliAccess,
   args: readonly string[],
   timeoutMs = 60_000,
-): Promise<{ ok: true; out: string } | { ok: false; error: Message }> {
+): Promise<{ ok: true; out: string } | { ok: false; error: Message; force?: true }> {
   const node = access.node;
   if (node === undefined) return Promise.resolve({ ok: false, error: { key: 'error.no-node' } });
   return new Promise((resolve) => {
@@ -56,6 +66,14 @@ export function runCliOutput(
         timeout: timeoutMs,
       },
       (error, stdout, stderr) => {
+        if (error?.code === FORCE_NEEDED) {
+          resolve({
+            ok: false,
+            force: true,
+            error: { key: 'error.uncommitted', params: { changes: details(stderr) } },
+          });
+          return;
+        }
         resolve(
           error
             ? {

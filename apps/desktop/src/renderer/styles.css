@@ -570,3 +570,17 @@ button {
 .detail-pane .terminals {
   min-height: 240px;
 }
+
+/* Stays until answered: losing uncommitted work is never a default. */
+.force-confirm {
+  margin: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--needs);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.force-confirm pre {
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
