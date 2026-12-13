@@ -36,6 +36,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [project, setProject] = useState<string | undefined>();
   const [selected, setSelected] = useState<string | undefined>();
   const [notice, setNotice] = useState<Message | undefined>();
+  const [showSleeping, setShowSleeping] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceView>({ instances: {}, launches: [] });
   const [launching, setLaunching] = useState<LaunchChoice | undefined>();
   const views = useMemo(() => new TerminalViews(api), [api]);
@@ -145,9 +146,11 @@ export function App({ api }: { readonly api: DesktopApi }) {
 
   if (!overview) return <p className="loading">{translator('en')('app.loading')}</p>;
   const t = translator(overview.language, overview.pseudo);
-  const instances = overview.instances.filter(
+  const inProject = overview.instances.filter(
     (i) => project === undefined || i.projectKey === project,
   );
+  const sleeping = inProject.filter((i) => i.status === 'sleeping').length;
+  const instances = showSleeping ? inProject : inProject.filter((i) => i.status !== 'sleeping');
   const visible = { ...overview, instances };
   const current = overview.instances.find((i) => i.key === selected);
   const launch = workspace.launches.find((l) => l.instanceId === selected);
@@ -284,6 +287,18 @@ export function App({ api }: { readonly api: DesktopApi }) {
             onSelect={setSelected}
           />
           <InstanceList overview={visible} selected={selected} t={t} onSelect={setSelected} />
+          {sleeping > 0 && (
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={showSleeping}
+                onChange={(event) => {
+                  setShowSleeping(event.target.checked);
+                }}
+              />{' '}
+              {t('instances.show-sleeping', { count: sleeping })}
+            </label>
+          )}
         </section>
         <section className="detail-pane">
           {launch && (

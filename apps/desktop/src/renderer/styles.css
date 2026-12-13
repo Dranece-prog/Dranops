@@ -473,3 +473,9 @@ button {
   justify-content: flex-end;
   gap: 8px;
 }
+
+.toggle {
+  display: block;
+  margin-top: 12px;
+  color: var(--muted);
+}
