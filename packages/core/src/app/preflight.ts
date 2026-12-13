@@ -23,6 +23,11 @@ export interface GitState {
   readonly fetchedAt?: string;
   /** The repository's other worktrees (not the project folder), with their branch. */
   readonly worktrees?: readonly { readonly path: string; readonly branch?: string }[];
+  /**
+   * Branches whose every copy is merged into the base branch and has moved
+   * since: work that is done. A branch still at the base's commit is not in it.
+   */
+  readonly merged?: readonly string[];
 }
 
 export const BRANCH_TYPES = ['feat', 'fix', 'chore', 'docs', 'refactor', 'test'] as const;
@@ -75,6 +80,31 @@ export function ticketBranches(code: string, branches: readonly BranchInfo[]): B
   return branches.filter((b) => holdsCode(b.name, code));
 }
 
+/**
+ * The branches of a ticket worth joining: not merged into the base yet, and
+ * not the branch of a pull request closed unmerged (`exclude`).
+ */
+export function branchSuggestions(
+  code: string,
+  state: Pick<GitState, 'branches' | 'merged' | 'baseBranch'>,
+  exclude: readonly string[] = [],
+): BranchInfo[] {
+  const done = new Set([...(state.merged ?? []), ...exclude]);
+  return ticketBranches(code, state.branches).filter(
+    (b) => !done.has(b.name) && b.name !== state.baseBranch,
+  );
+}
+
+/** The name, or the name with `-2`, `-3`… when a branch of that name exists already. */
+export function freeBranchName(name: string, branches: readonly BranchInfo[]): string {
+  const taken = new Set(branches.map((b) => b.name));
+  if (!taken.has(name)) return name;
+  for (let n = 2; ; n++) {
+    const candidate = `${name}-${String(n)}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
 export type BranchPlan =
   | { readonly mode: 'stay' }
   | { readonly mode: 'create'; readonly name: string; readonly from: string }
@@ -100,6 +130,14 @@ export interface PreflightRequest {
    * uncommitted changes do not matter, and there is always something to create.
    */
   readonly worktree?: boolean;
+  /** Branches not to suggest: those of pull requests closed unmerged. */
+  readonly exclude?: readonly string[];
+  /**
+   * The job only reads the ticket's branch (analyse, test, review): it never
+   * creates one, and on a branch another folder holds it gets a worktree at
+   * that branch's commit, on no branch.
+   */
+  readonly readOnly?: boolean;
 }
 
 export interface Preflight {
@@ -135,13 +173,14 @@ export function preflight(state: GitState, request: PreflightRequest, nowIso: st
     return { plan, blockers: [], warnings: [] };
   }
 
+  const readOnly = request.readOnly === true;
   let wanted: { name: string; found?: BranchInfo } | undefined;
   if (branch !== undefined) {
     if (!isValidBranchName(branch)) return refuse(`"${branch}" is not a valid branch name.`);
     const found = state.branches.find((b) => b.name === branch);
     wanted = { name: branch, ...(found ? { found } : {}) };
   } else if (code !== undefined) {
-    const existing = ticketBranches(code, state.branches);
+    const existing = branchSuggestions(code, state, request.exclude);
     const [only] = existing;
     if (existing.length > 1) {
       const names = existing.map((b) => b.name).join(', ');
@@ -149,11 +188,30 @@ export function preflight(state: GitState, request: PreflightRequest, nowIso: st
         `Several branches exist for ${code}: ${names}. Choose one with --branch <name>.`,
       );
     }
+    if (!only && readOnly) {
+      // Nothing to read on a branch of its own: the job looks at the base.
+      const plan: BranchPlan = inWorktree
+        ? { mode: 'detached', from: state.baseBranch ?? 'HEAD' }
+        : stay;
+      const on = inWorktree ? (state.baseBranch ?? 'HEAD') : (state.current ?? 'HEAD');
+      return {
+        plan,
+        blockers: [],
+        warnings: [`No branch carries ${code} yet: this job looks at ${on}.`],
+      };
+    }
     wanted = only
       ? { name: only.name, found: only }
-      : { name: branchName(code, request.title ?? '', request.type) };
+      : {
+          name: freeBranchName(branchName(code, request.title ?? '', request.type), state.branches),
+        };
   }
   if (wanted === undefined) return { plan: stay, blockers: [], warnings: [] };
+  if (readOnly && !wanted.found && wanted.name !== state.current) {
+    return refuse(
+      `${wanted.name} does not exist: a job that only reads a branch does not create one.`,
+    );
+  }
 
   const blockers: string[] = [];
   const warnings: string[] = [];
@@ -167,8 +225,17 @@ export function preflight(state: GitState, request: PreflightRequest, nowIso: st
       ? 'the project folder'
       : state.worktrees?.find((w) => w.branch === wanted.name)?.path;
   if (holder !== undefined) {
+    if (readOnly) {
+      return {
+        plan: { mode: 'detached', from: wanted.name },
+        blockers: [],
+        warnings: [
+          `${wanted.name} is checked out in ${holder}: this job gets a worktree at its last commit, on no branch, and cannot commit on it.`,
+        ],
+      };
+    }
     return refuse(
-      `${wanted.name} is checked out in ${holder}: git cannot check it out twice. Choose another with --branch <name>.`,
+      `${wanted.name} is checked out in ${holder}: git cannot check it out twice. Archive the instance working there first, or choose another branch with --branch <name>.`,
     );
   }
   if (!inWorktree && wanted.name === state.current) {

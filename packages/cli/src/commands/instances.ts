@@ -14,6 +14,7 @@ import {
   onAgentSide,
   planStart,
   preflight,
+  pullsSpec,
   toWslUnc,
   projectsSpec,
   ticketPrompt,
@@ -242,6 +243,8 @@ async function prepareFolders(
     throw new CommandError('Use either --branch or --no-branch, not both.');
   }
   const instances = await loadOrFail(ctx.store, instancesSpec);
+  // A pull request closed unmerged left its branch behind: it is not a branch to join.
+  const pulls = ticket ? await loadOrFail(ctx.store, pullsSpec) : [];
   const prepared: PreparedFolder[] = [];
   const blockers: string[] = [];
   const warnings: string[] = [];
@@ -276,6 +279,9 @@ async function prepareFolders(
         ...(ticket ? { code: ticket.ref.id, title: ticket.title } : {}),
         ...(options.branch !== undefined ? { branch: options.branch } : {}),
         worktree: inWorktree,
+        exclude: pulls
+          .filter((p) => p.projectId === project.id && p.state === 'closed')
+          .map((p) => p.branch),
       },
       ctx.now(),
     );
