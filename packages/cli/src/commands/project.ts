@@ -4,6 +4,10 @@ import { parseArgs } from 'node:util';
 import {
   addProject,
   findProject,
+  githubLink,
+  parseGithubRemote,
+  takenTicketKeys,
+  type GithubLink,
   formatEnvironment,
   HOST,
   parseAgentSide,
@@ -33,6 +37,7 @@ export const PROJECT_USAGE = [
   'dranops project add <folder> [--name <name>] [--key <KEY>]',
   'dranops project add --wsl <distro> <linux-path> [--name <name>] [--key <KEY>] [--agent-side windows|wsl]',
   'dranops project set <key|name> --agent-side windows|wsl|auto',
+  'dranops project set <key|name> --github <owner/name>|origin|none [--ticket-key <KEY>]',
   'dranops project list [--json]',
   'dranops project show <key|name> [--json]',
   'dranops project remove <key|name> [--force]',
@@ -45,6 +50,7 @@ function describe(p: Project): string[] {
     `  environment  ${formatEnvironment(p.environment)}`,
     `  path         ${p.path}`,
     `  base branch  ${p.baseBranch ?? '(unknown)'}`,
+    ...(p.github ? [`  github       ${p.github.repo} (tickets ${p.github.key}-<n>)`] : []),
     ...(p.environment.kind === 'wsl'
       ? [`  agent side   ${p.agentSide ?? "auto (the distribution's agent CLI if it has one)"}`]
       : []),
@@ -97,6 +103,83 @@ function chosenSide(text: string, allowAuto: boolean): AgentSide | undefined {
   return side;
 }
 
+function withoutGithub(project: Project): Project {
+  const changed: { -readonly [K in keyof Project]: Project[K] } = { ...project };
+  delete changed.github;
+  return changed;
+}
+
+/**
+ * Links a project to its GitHub repository, or unlinks it. `origin` reads the
+ * repository from the project's remote. Nothing is read from GitHub here:
+ * `dranops ticket sync` does that.
+ */
+async function setGithub(
+  ctx: Context,
+  ref: string,
+  given: string,
+  wantedKey: string | undefined,
+): Promise<void> {
+  const projects = await loadOrFail(ctx.store, projectsSpec);
+  const project = findProject(projects, ref);
+  if (!project) throw new CommandError(`No project "${ref}".`);
+  if (given.toLowerCase() === 'none') {
+    if (wantedKey !== undefined) throw new UsageError('--ticket-key goes with a repository');
+    if (!project.github) throw new CommandError(`${project.key} is not linked to GitHub.`);
+    const tickets = await loadOrFail(ctx.store, ticketsSpec);
+    const prefix = `${project.github.key}-`;
+    const open = tickets.filter(
+      (t) => t.ref.source === 'github' && t.state === 'open' && t.ref.id.startsWith(prefix),
+    );
+    await updateOrFail(ctx.store, projectsSpec, (fresh) =>
+      fresh.map((p) => {
+        if (p.id !== project.id) return p;
+        return withoutGithub(p);
+      }),
+    );
+    ctx.io.out(
+      `${project.key} is no longer linked to GitHub${open.length > 0 ? `; its ${String(open.length)} GitHub ticket(s) stay as last synced` : ''}.`,
+    );
+    return;
+  }
+  let repo = given;
+  if (given.toLowerCase() === 'origin') {
+    const url = await ctx.git(project.environment).remoteUrl(project.path);
+    if (url === undefined) throw new CommandError(`${project.key} has no origin remote.`);
+    const found = parseGithubRemote(url);
+    if (found === undefined) throw new CommandError(`origin is not on GitHub: ${url}`);
+    repo = found;
+  }
+  const tickets = await loadOrFail(ctx.store, ticketsSpec);
+  let link: GithubLink | undefined;
+  await updateOrFail(ctx.store, projectsSpec, (fresh) => {
+    const current = fresh.find((p) => p.id === project.id);
+    if (!current) throw new CommandError(`No project "${ref}".`);
+    if (current.github?.repo === repo && wantedKey === undefined) {
+      link = current.github;
+      return fresh;
+    }
+    // The project's own link key is free to keep or change.
+    const others = fresh.map((p) => {
+      return p.id === current.id ? withoutGithub(p) : p;
+    });
+    const ownTickets = current.github ? `${current.github.key}-` : undefined;
+    const taken = takenTicketKeys(
+      others,
+      tickets
+        .map((t) => t.ref.id)
+        .filter((id) => ownTickets === undefined || !id.startsWith(ownTickets)),
+    );
+    link = unwrap(githubLink(repo, taken, wantedKey));
+    const chosen = link;
+    return fresh.map((p) => (p.id === current.id ? { ...p, github: chosen } : p));
+  });
+  if (!link) return;
+  ctx.io.out(
+    `${project.key} takes its tickets from GitHub ${link.repo} too: issue 12 is ${link.key}-12. Read them with: dranops ticket sync ${project.key}`,
+  );
+}
+
 export async function fetchCommand(args: readonly string[], ctx: Context): Promise<void> {
   const { positionals } = parseArgs({ args: [...args], allowPositionals: true, options: {} });
   const [ref] = positionals;
@@ -121,6 +204,8 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
       json: { type: 'boolean', default: false },
       force: { type: 'boolean', default: false },
       'agent-side': { type: 'string' },
+      github: { type: 'string' },
+      'ticket-key': { type: 'string' },
     },
   });
   const sideOption = values['agent-side'];
@@ -190,7 +275,16 @@ export async function projectCommand(args: readonly string[], ctx: Context): Pro
     case 'set': {
       const [ref] = positionals;
       if (ref === undefined) throw new UsageError('project set needs a key or name');
-      if (sideOption === undefined) throw new UsageError('project set needs --agent-side');
+      if (values.github !== undefined) {
+        if (sideOption !== undefined) {
+          throw new UsageError('project set takes --agent-side or --github, one at a time');
+        }
+        await setGithub(ctx, ref, values.github, values['ticket-key']);
+        return;
+      }
+      if (sideOption === undefined) {
+        throw new UsageError('project set needs --agent-side or --github');
+      }
       const project = findProject(projects, ref);
       if (!project) throw new CommandError(`No project "${ref}".`);
       if (project.environment.kind !== 'wsl') {

@@ -1,0 +1,110 @@
+// The choices of the launch card, as the window sends them and as the command
+// line takes them. The window is not trusted: anything else is dropped.
+
+import { isEffortLevel } from '@dranops/agent-claude';
+import { isJobScope } from '@dranops/core';
+
+import type { LaunchChoice, StartPreviewView } from '../shared/contract.js';
+
+const text = (v: unknown): string | undefined =>
+  typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
+
+const texts = (v: unknown): string[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const kept = v.map(text).filter((s): s is string => s !== undefined);
+  return kept.length > 0 ? kept : undefined;
+};
+
+export function cleanChoice(raw: unknown): LaunchChoice {
+  const v = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const scope = text(v.scope);
+  const effort = text(v.effort);
+  const fields = {
+    project: text(v.project),
+    ticket: text(v.ticket),
+    prompt: text(v.prompt),
+    scope: scope !== undefined && isJobScope(scope) ? scope : undefined,
+    effort: effort !== undefined && isEffortLevel(effort) ? effort : undefined,
+    model: text(v.model),
+    agent: text(v.agent),
+    branch: text(v.branch),
+    noBranch: v.noBranch === true ? true : undefined,
+    addProjects: texts(v.addProjects),
+    withoutProjects: texts(v.withoutProjects),
+  };
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+}
+
+/** The options of `dranops start` for a choice (the full chain is the default scope). */
+export function startArgs(choice: LaunchChoice): string[] {
+  const option = (name: string, value: string | undefined) =>
+    value !== undefined ? [name, value] : [];
+  return [
+    ...option('--project', choice.project),
+    ...option('--ticket', choice.ticket),
+    ...option('--branch', choice.branch),
+    ...(choice.noBranch === true ? ['--no-branch'] : []),
+    ...option('--scope', choice.scope === 'full' ? undefined : choice.scope),
+    ...option('--effort', choice.effort),
+    ...option('--model', choice.model),
+    ...option('--agent', choice.agent),
+    ...(choice.addProjects ?? []).flatMap((p) => ['--add-project', p]),
+    ...(choice.withoutProjects ?? []).flatMap((p) => ['--without-project', p]),
+    ...option('--prompt', choice.prompt),
+  ];
+}
+
+const isText = (v: unknown): v is string => typeof v === 'string';
+const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
+
+function isPlan(v: unknown): boolean {
+  if (typeof v !== 'object' || v === null) return false;
+  const p = v as Record<string, unknown>;
+  switch (p.mode) {
+    case 'create':
+      return isText(p.name) && isText(p.from);
+    case 'join':
+      return isText(p.name) && typeof p.remoteOnly === 'boolean';
+    case 'detached':
+      return isText(p.from);
+    case 'stay':
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Reads what `dranops start --dry-run --json` printed; undefined for anything else. */
+export function parsePreview(out: string): StartPreviewView | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(out);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null) return undefined;
+  const v = value as Record<string, unknown>;
+  const projectsOk =
+    Array.isArray(v.projects) &&
+    v.projects.every((p: unknown) => {
+      if (typeof p !== 'object' || p === null) return false;
+      const r = p as Record<string, unknown>;
+      return (
+        isText(r.key) &&
+        isText(r.path) &&
+        typeof r.worktree === 'boolean' &&
+        isPlan(r.plan) &&
+        (r.current === undefined || isText(r.current)) &&
+        (r.suggestions === undefined || isTexts(r.suggestions))
+      );
+    });
+  const ok =
+    isText(v.environment) &&
+    isText(v.scope) &&
+    projectsOk &&
+    isTexts(v.leftOut) &&
+    (v.stopped === undefined || isText(v.stopped)) &&
+    isTexts(v.warnings) &&
+    isTexts(v.blockers);
+  return ok ? (v as unknown as StartPreviewView) : undefined;
+}

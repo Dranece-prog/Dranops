@@ -25,6 +25,60 @@ export interface TicketView {
   readonly title: string;
   readonly state: 'open' | 'closed';
   readonly projectKeys: readonly string[];
+  readonly source: 'local' | 'github';
+  readonly labels: readonly string[];
+  readonly assignees: readonly string[];
+  /** A GitHub milestone: the ticket's cycle. */
+  readonly milestone?: string;
+  readonly url?: string;
+}
+
+/** The GitHub side of a project's tickets: when they were read, and how it went. */
+export interface TicketSyncView {
+  readonly projectKey: string;
+  readonly repo: string;
+  /** Undefined until a sync worked. */
+  readonly syncedAt?: string;
+  /** Why the last attempt failed; cleared by one that works. */
+  readonly failure?: { readonly at: string; readonly reason: string };
+  /** The GitHub login, for `assignee:@me`. */
+  readonly login?: string;
+}
+
+/** What a ticket is tied to, read on request (git runs for it). */
+export interface TicketDetail {
+  readonly id: string;
+  readonly branches: readonly {
+    readonly project: string;
+    readonly name: string;
+    readonly local: boolean;
+    readonly remote: boolean;
+  }[];
+  readonly pullRequests: readonly {
+    readonly project: string;
+    readonly number: number;
+    readonly title: string;
+    readonly state: 'open' | 'closed' | 'merged';
+    readonly draft: boolean;
+    readonly branch: string;
+    /** False when its branch is not in the repository (a fork's, or deleted). */
+    readonly branchKnown: boolean;
+    readonly url: string;
+  }[];
+  readonly instances: readonly {
+    readonly id: string;
+    readonly state: string;
+    readonly folders: readonly {
+      readonly project: string;
+      readonly path: string;
+      readonly worktree: boolean;
+      readonly branch?: string;
+    }[];
+  }[];
+  /** Projects whose repository git could not read. */
+  readonly unreadable: readonly string[];
+  /** Projects not read because their distribution is stopped. */
+  readonly stopped: readonly { readonly project: string; readonly distro: string }[];
 }
 
 /** One instance, or one session Dranops did not start. */
@@ -71,6 +125,12 @@ export interface Overview {
   readonly pseudo: boolean;
   readonly projects: readonly ProjectView[];
   readonly tickets: readonly TicketView[];
+  /** One per project linked to GitHub. */
+  readonly ticketSyncs: readonly TicketSyncView[];
+  /** The filter each ticket list was left with: by project key, `*` for all projects. */
+  readonly ticketFilters: Readonly<Record<string, string>>;
+  /** The effort levels the agent CLI takes, least first. */
+  readonly efforts: readonly string[];
   /** Needs you first, oldest wait first. */
   readonly instances: readonly InstanceView[];
   readonly quotas: readonly QuotaView[];
@@ -122,6 +182,8 @@ export interface LaunchView {
   readonly running: boolean;
   /** The ticket or project it was started on. */
   readonly label: string;
+  /** What the card asked for: the card opens again with it after a refusal. */
+  readonly choice: LaunchChoice;
 }
 
 export interface WorkspaceView {
@@ -135,12 +197,59 @@ export interface LaunchChoice {
   readonly project?: string;
   readonly ticket?: string;
   readonly prompt?: string;
+  /** The job: full (the default), analyse, implement, test or review. */
+  readonly scope?: string;
+  readonly effort?: string;
+  readonly model?: string;
+  readonly agent?: string;
+  /** The branch to create or join; none lets the preflight choose. */
+  readonly branch?: string;
+  /** Stay on the current branch. */
+  readonly noBranch?: boolean;
+  /** Projects beyond the ticket's, and projects of the ticket to leave out. */
+  readonly addProjects?: readonly string[];
+  readonly withoutProjects?: readonly string[];
+}
+
+/** Where a start would put each project, and on which branch. */
+export type BranchPlanView =
+  | { readonly mode: 'create'; readonly name: string; readonly from: string }
+  | { readonly mode: 'join'; readonly name: string; readonly remoteOnly: boolean }
+  | { readonly mode: 'detached'; readonly from: string }
+  | { readonly mode: 'stay' };
+
+/** What a start would do, as `dranops start --dry-run --json` says it. */
+export interface StartPreviewView {
+  readonly environment: string;
+  readonly scope: string;
+  readonly projects: readonly {
+    readonly key: string;
+    readonly path: string;
+    readonly worktree: boolean;
+    readonly plan: BranchPlanView;
+    readonly current?: string;
+    /** The ticket's branches worth joining. */
+    readonly suggestions?: readonly string[];
+  }[];
+  /** Projects on another side: one more instance each. */
+  readonly leftOut: readonly string[];
+  /** A stopped distribution, not started to look. */
+  readonly stopped?: string;
+  readonly warnings: readonly string[];
+  readonly blockers: readonly string[];
 }
 
 export type LifecycleAction = 'sleep' | 'archive' | 'forget';
 
 /** The answer to an action: done, or why not. */
-export type Outcome = { readonly ok: true } | { readonly ok: false; readonly error: Message };
+export type Outcome =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly error: Message;
+      /** Refused only because it would lose uncommitted work: asking again with force does it. */
+      readonly force?: true;
+    };
 
 /** Calls from the window, answered by the main process. */
 export interface Invokes {
@@ -152,6 +261,18 @@ export interface Invokes {
   'instance:longest-wait': { args: []; result: string | undefined };
   'settings:language': { args: [language: Language]; result: Outcome };
   'workspace:get': { args: []; result: WorkspaceView };
+  /** Remembers a ticket list's filter: `*` or a project key. */
+  'tickets:filter': { args: [scope: string, text: string]; result: Outcome };
+  /** Reads GitHub again for one project, or all linked ones: the only call that does. */
+  'tickets:sync': { args: [projectKey: string | undefined]; result: Outcome };
+  /** Fetches origin into a project's repository: asked for, never done by a check. */
+  'project:fetch': { args: [projectKey: string]; result: Outcome };
+  'ticket:detail': {
+    args: [id: string];
+    result:
+      | { readonly ok: true; readonly detail: TicketDetail }
+      | { readonly ok: false; readonly error: Message };
+  };
   /** The system clipboard, through the main process: the window has no access of its own. */
   'clipboard:read': { args: []; result: string };
   'clipboard:write': { args: [text: string]; result: undefined };
@@ -161,10 +282,20 @@ export interface Invokes {
     result:
       { readonly ok: true; readonly key: string } | { readonly ok: false; readonly error: Message };
   };
+  /** What a start with these choices would do; changes nothing. */
+  'launch:preview': {
+    args: [choice: LaunchChoice];
+    result:
+      | { readonly ok: true; readonly preview: StartPreviewView }
+      | { readonly ok: false; readonly error: Message };
+  };
   'instance:resume': { args: [key: string]; result: Outcome };
   /** Stops the session the window runs for this instance. */
   'instance:stop-session': { args: [key: string]; result: undefined };
-  'instance:lifecycle': { args: [key: string, action: LifecycleAction]; result: Outcome };
+  'instance:lifecycle': {
+    args: [key: string, action: LifecycleAction, force?: boolean];
+    result: Outcome;
+  };
   'shell:open': { args: [key: string]; result: Outcome };
   'shell:close': { args: [key: string, shellId: string]; result: undefined };
   /** Shows a tab: `session` or a shell's id. */
@@ -205,6 +336,10 @@ export const INVOKE_CHANNELS = [
   'terminal:write',
   'terminal:resize',
   'workspace:get',
+  'tickets:filter',
+  'tickets:sync',
+  'project:fetch',
+  'ticket:detail',
   'clipboard:read',
   'clipboard:write',
   'instance:launch',
@@ -216,6 +351,7 @@ export const INVOKE_CHANNELS = [
   'layout:show',
   'layout:pin',
   'launch:dismiss',
+  'launch:preview',
 ] as const satisfies readonly InvokeChannel[];
 
 export const EVENT_CHANNELS = [

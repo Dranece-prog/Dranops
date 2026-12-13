@@ -79,6 +79,18 @@ describe('launchArgs', () => {
     ]);
   });
 
+  it('passes every other choice of the card', () => {
+    expect(launchArgs(cli, { kind: 'start', id: 'abc', scope: 'review', noBranch: true })).toEqual([
+      cli,
+      'start',
+      '--id',
+      'abc',
+      '--no-branch',
+      '--scope',
+      'review',
+    ]);
+  });
+
   it('resumes an instance by its id', () => {
     expect(launchArgs(cli, { kind: 'resume', id: 'abc' })).toEqual([cli, 'resume', 'abc']);
   });

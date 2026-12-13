@@ -2,7 +2,15 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { hostGit, parseRefs, parseStatus, parseWorktrees, wslGit, type Runner } from './git.js';
+import {
+  hostGit,
+  parseMerged,
+  parseRefs,
+  parseStatus,
+  parseWorktrees,
+  wslGit,
+  type Runner,
+} from './git.js';
 
 /** A fake git answering from a table of `args joined by space` → stdout. */
 function fakeGit(answers: Record<string, string>): Runner {
@@ -310,5 +318,28 @@ describe('worktree commands', () => {
       '-C r worktree remove --force w',
       '-C r worktree prune',
     ]);
+  });
+});
+
+describe('parseMerged', () => {
+  const both = (name: string) => ({ name, local: true, remote: true });
+  const out = [
+    'refs/heads/feat/A-1\tc1',
+    'refs/remotes/origin/feat/A-1\tc1',
+    'refs/heads/feat/A-2\tc2',
+    'refs/heads/new\ttip',
+    'refs/remotes/origin/only-remote\tc3',
+  ].join('\n');
+
+  it('keeps branches whose every copy is merged and has moved since the base', () => {
+    const branches = [
+      both('feat/A-1'),
+      // Its copy on origin has commits the base does not.
+      both('feat/A-2'),
+      // Made from the base and never moved: not done, just started.
+      { name: 'new', local: true, remote: false },
+      { name: 'only-remote', local: false, remote: true },
+    ];
+    expect(parseMerged(out, 'tip', branches)).toEqual(['feat/A-1', 'only-remote']);
   });
 });

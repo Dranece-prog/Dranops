@@ -73,6 +73,26 @@ describe('planStart', () => {
     expect(planStart(input, projects, tickets, here)).toEqual({ ok: false, error });
   });
 
+  it("adds projects asked for, after the ticket's, and leaves out those not wanted", () => {
+    const docs = project('d', 'DOC');
+    const all = [...projects, docs];
+    expect(
+      planStart({ ticket: 'APP-1', add: ['doc'], without: ['LIB'] }, all, tickets, here),
+    ).toMatchObject({
+      value: { projectIds: ['a', 'd'], extraDirs: ['/work/d'], leftOut: ['LIN'] },
+    });
+    expect(planStart({ project: 'APP', add: ['LIB', 'APP'] }, all, tickets, here)).toMatchObject({
+      value: { projectIds: ['a', 'b'], extraDirs: ['/work/b'] },
+    });
+    expect(planStart({ project: 'APP', add: ['nope'] }, all, tickets, here)).toEqual({
+      ok: false,
+      error: 'No project "nope".',
+    });
+    expect(planStart({ ticket: 'APP-1', without: ['APP'] }, all, tickets, here)).toMatchObject({
+      value: { projectIds: ['b'], cwd: '/work/b' },
+    });
+  });
+
   it('refuses a project the ticket does not concern', () => {
     const only = [ticket('APP-3', ['a'])];
     expect(planStart({ ticket: 'APP-3', project: 'LIB' }, projects, only, here)).toEqual({

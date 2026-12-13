@@ -63,6 +63,12 @@ export function editTicket(
   changes: TicketChanges,
   now: string,
 ): Result<Ticket> {
+  if (
+    ticket.ref.source === 'github' &&
+    (changes.title !== undefined || changes.body !== undefined)
+  ) {
+    return fail(`${ticket.ref.id} is a GitHub issue: change its title or text on GitHub.`);
+  }
   let title = ticket.title;
   if (changes.title !== undefined) {
     title = changes.title.trim();

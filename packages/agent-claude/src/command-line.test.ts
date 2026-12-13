@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { agentArguments } from './command-line.js';
+import { agentArguments, EFFORT_LEVELS, isEffortLevel } from './command-line.js';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 
@@ -91,5 +91,19 @@ describe('agentArguments, non-interactive', () => {
       '--',
       'Reply with ok',
     ]);
+  });
+});
+
+describe('agentArguments, effort', () => {
+  it('passes the effort level, before the extra folders', () => {
+    expect(
+      agentArguments({ mode: 'start', sessionId: ID, effort: 'high', extraDirs: ['/b'] }),
+    ).toEqual(['--session-id', ID, '--effort', 'high', '--add-dir', '/b']);
+  });
+
+  it('knows the levels the agent CLI accepts', () => {
+    expect(EFFORT_LEVELS).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(isEffortLevel('max')).toBe(true);
+    expect(isEffortLevel('extreme')).toBe(false);
   });
 });

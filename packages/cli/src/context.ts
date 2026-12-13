@@ -35,6 +35,8 @@ export interface Git {
   baseBranch(root: string): Promise<string | undefined>;
   /** What the preflight decides on; undefined when git cannot read the repository. */
   state(root: string): Promise<GitState | undefined>;
+  /** Where origin points; undefined without an origin. */
+  remoteUrl(root: string): Promise<string | undefined>;
   switchTo(root: string, plan: SwitchPlan): Promise<Result<void>>;
   /** The only call that uses the network; run on request only. */
   fetch(root: string): Promise<Result<void>>;
@@ -100,6 +102,15 @@ export interface Context {
       environment: Environment,
     ) => Promise<{ readonly path: string; readonly remove: () => Promise<void> } | undefined>;
   };
+  /**
+   * Runs GitHub CLI for a project of this environment, with these arguments:
+   * on this machine first, then, for a WSL project, inside its distribution.
+   * The only other call that uses the network; run on request only.
+   */
+  readonly gh: (
+    environment: Environment,
+    args: readonly string[],
+  ) => Promise<Result<{ readonly out: string; readonly side: string }>>;
   /** Looks for the agent CLI and Node.js in a distribution; undefined when it cannot be reached. */
   readonly wslAgent: (distro: string) => Promise<WslAgentFound | undefined>;
   /** Files written by the hooks of the sessions Dranops started. */
@@ -119,6 +130,12 @@ export interface Context {
 
 /** Raised by commands for a refusal the user should read; becomes exit code 1. */
 export class CommandError extends Error {}
+
+/**
+ * A refusal that only `--force` overcomes, because it would lose uncommitted
+ * work; becomes exit code 3, so a caller can ask the user and try again.
+ */
+export class ForceNeeded extends CommandError {}
 
 /** Raised for wrong usage; becomes exit code 2 with the usage text. */
 export class UsageError extends Error {}

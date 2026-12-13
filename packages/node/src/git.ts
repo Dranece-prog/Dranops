@@ -57,6 +57,8 @@ export interface GitProbe {
   baseBranch(root: string): Promise<string | undefined>;
   /** Everything the preflight decides on; undefined when git cannot read the repository. */
   state(root: string): Promise<GitState | undefined>;
+  /** Where origin points; undefined without an origin. */
+  remoteUrl(root: string): Promise<string | undefined>;
   /** Creates or joins a branch and switches to it. */
   switchTo(root: string, plan: SwitchPlan): Promise<Result<void>>;
   /** Fetches origin. The only call here that uses the network; never run implicitly. */
@@ -101,6 +103,38 @@ export function parseWorktrees(out: string): { path: string; branch?: string }[]
     }
   }
   return found;
+}
+
+/** What `for-each-ref --merged` is asked to print: the ref and its commit. */
+export const MERGED_FORMAT = '%(refname)%09%(objectname)';
+
+/**
+ * Branches whose every copy (local, origin) is merged into the base and has
+ * moved since the base's commit `baseTip`: work that is done. A branch still at
+ * the base's commit was just made, not merged.
+ */
+export function parseMerged(
+  out: string,
+  baseTip: string,
+  branches: readonly BranchInfo[],
+): string[] {
+  const merged = new Map<string, string>();
+  for (const line of lines(out)) {
+    const [ref = '', commit = ''] = line.split('\t');
+    merged.set(ref, commit);
+  }
+  const done = (ref: string): boolean => {
+    const commit = merged.get(ref);
+    return commit !== undefined && commit !== baseTip;
+  };
+  return branches
+    .filter(
+      (b) =>
+        (b.local || b.remote) &&
+        (!b.local || done(`refs/heads/${b.name}`)) &&
+        (!b.remote || done(`refs/remotes/origin/${b.name}`)),
+    )
+    .map((b) => b.name);
 }
 
 interface Entry {
@@ -193,6 +227,11 @@ function gitProbe(side: Side): GitProbe {
       return out?.trim() ? side.normaliseRoot(out.trim()) : undefined;
     },
     baseBranch,
+    async remoteUrl(root) {
+      const out = await git(['-C', root, 'remote', 'get-url', 'origin']);
+      const url = out?.trim();
+      return url === undefined || url === '' ? undefined : url;
+    },
     async state(root) {
       const [head, status, refs, remotes, gitPaths, base, trees] = await Promise.all([
         git(['-C', root, 'symbolic-ref', '--quiet', '--short', 'HEAD']),
@@ -222,12 +261,34 @@ function gitProbe(side: Side): GitProbe {
       if (status === undefined || refs === undefined) return undefined;
       const times = await side.mtimes(lines(gitPaths ?? '').map((p) => side.resolve(root, p)));
       const current = head?.trim();
+      const branches = parseRefs(refs);
+      let merged: string[] | undefined;
+      const baseInfo = branches.find((b) => b.name === base);
+      if (base !== undefined && baseInfo) {
+        const baseRef = baseInfo.local ? `refs/heads/${base}` : `refs/remotes/origin/${base}`;
+        const [tip, mergedOut] = await Promise.all([
+          git(['-C', root, 'rev-parse', '--verify', '--quiet', baseRef]),
+          git([
+            '-C',
+            root,
+            'for-each-ref',
+            `--merged=${baseRef}`,
+            `--format=${MERGED_FORMAT}`,
+            'refs/heads',
+            'refs/remotes/origin',
+          ]),
+        ]);
+        if (tip !== undefined && mergedOut !== undefined) {
+          merged = parseMerged(mergedOut, tip.trim(), branches).filter((n) => n !== base);
+        }
+      }
       return {
         ...(current ? { current } : {}),
         ...parseStatus(status),
         ...(base !== undefined ? { baseBranch: base } : {}),
         hasRemote: lines(remotes ?? '').includes('origin'),
-        branches: parseRefs(refs),
+        branches,
+        ...(merged !== undefined ? { merged } : {}),
         // The first one is the project folder itself.
         worktrees: parseWorktrees(trees ?? '')
           .slice(1)

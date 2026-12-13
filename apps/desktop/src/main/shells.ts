@@ -5,6 +5,9 @@
 
 import type { Environment } from '@dranops/core';
 
+import type { LaunchChoice } from '../shared/contract.js';
+import { startArgs } from './launch-choice.js';
+
 export interface Program {
   readonly file: string;
   readonly args: readonly string[];
@@ -84,25 +87,11 @@ export function cwdFromOutput(output: string): string | undefined {
 }
 
 export type Launch =
-  | {
-      readonly kind: 'start';
-      readonly id: string;
-      readonly project?: string;
-      readonly ticket?: string;
-      readonly prompt?: string;
-    }
+  | ({ readonly kind: 'start'; readonly id: string } & LaunchChoice)
   | { readonly kind: 'resume'; readonly id: string };
 
 /** The command line's arguments for a session terminal. */
 export function launchArgs(cli: string, launch: Launch): string[] {
   if (launch.kind === 'resume') return [cli, 'resume', launch.id];
-  return [
-    cli,
-    'start',
-    '--id',
-    launch.id,
-    ...(launch.project !== undefined ? ['--project', launch.project] : []),
-    ...(launch.ticket !== undefined ? ['--ticket', launch.ticket] : []),
-    ...(launch.prompt !== undefined ? ['--prompt', launch.prompt] : []),
-  ];
+  return [cli, 'start', '--id', launch.id, ...startArgs(launch)];
 }

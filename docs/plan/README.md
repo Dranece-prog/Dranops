@@ -133,7 +133,7 @@ These hold in every version. A change to one of them needs an ADR.
 | [v12](v12.md) | Insight and comfort              | Cost per ticket, journal, command palette, layout tree, more ticket sources                        |
 | [v13](v13.md) | Cross-platform release           | Signed packages for Windows, macOS and Linux; end-to-end demo                                      |
 
-v1 to v5 are done (tags `v0.1.0` to `v0.5.0`).
+v1 to v6 are done (tags `v0.1.0` to `v0.6.0`).
 
 The order is deliberate. Observation and status come first (v1, v2) because
 everything else depends on knowing reliably what a session is doing. Git

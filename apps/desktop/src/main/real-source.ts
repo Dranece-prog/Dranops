@@ -4,7 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 
-import { agentHomes, ClaudeAdapter } from '@dranops/agent-claude';
+import { agentHomes, ClaudeAdapter, EFFORT_LEVELS } from '@dranops/agent-claude';
 import {
   DEFAULT_SETTINGS,
   followMoves,
@@ -16,7 +16,12 @@ import {
   seenSpec,
   sessionRows,
   settingsSpec,
+  ticketFiltersSpec,
   ticketsSpec,
+  ticketSyncsSpec,
+  ALL_PROJECTS_SCOPE,
+  parseTicketFilter,
+  rememberFilter,
   type CollectionSpec,
   type HookState,
   type Language,
@@ -33,7 +38,8 @@ import {
   wslProcesses,
 } from '@dranops/node';
 
-import type { InstanceView, Outcome } from '../shared/contract.js';
+import type { InstanceView, Message, Outcome } from '../shared/contract.js';
+import { parsePreview, startArgs } from './launch-choice.js';
 import type { Snapshot, Source } from './source.js';
 import { openInTerminal, type TerminalAccess } from './terminal.js';
 import {
@@ -42,11 +48,27 @@ import {
   projectViews,
   quotaViews,
   stoppedDistroNotes,
+  ticketDetailOf,
+  ticketFilterViews,
+  ticketSyncViews,
   ticketViews,
   wantedSessions,
 } from './views.js';
 
-export function realSource(options: { dataDir: string; terminal: TerminalAccess }): Source {
+/** Runs the bundled command line and gives what it printed, or why it refused. */
+export type CliOutput = (
+  args: readonly string[],
+  timeoutMs?: number,
+) => Promise<{ ok: true; out: string } | { ok: false; error: Message }>;
+
+/** A sync runs gh up to four times for each project. */
+const SYNC_TIMEOUT_MS = 5 * 60_000;
+
+export function realSource(options: {
+  dataDir: string;
+  terminal: TerminalAccess;
+  cli: CliOutput;
+}): Source {
   const { dataDir } = options;
   const store = new FileStore(dataDir);
   const withWsl = process.platform === 'win32';
@@ -81,14 +103,17 @@ export function realSource(options: { dataDir: string; terminal: TerminalAccess 
         );
         if (updated.ok) instances = [...updated.value];
       }
-      const [projects, tickets, seen, settings, allStatus, running] = await Promise.all([
-        load(projectsSpec),
-        load(ticketsSpec),
-        load(seenSpec),
-        load(settingsSpec),
-        readAllStatus(dataDir),
-        withWsl ? runningDistros() : Promise.resolve([]),
-      ]);
+      const [projects, tickets, seen, settings, allStatus, running, syncs, filters] =
+        await Promise.all([
+          load(projectsSpec),
+          load(ticketsSpec),
+          load(seenSpec),
+          load(settingsSpec),
+          readAllStatus(dataDir),
+          withWsl ? runningDistros() : Promise.resolve([]),
+          load(ticketSyncsSpec),
+          load(ticketFiltersSpec),
+        ]);
       const hooks = new Map<string, HookState>();
       const figures = new Map<string, StatusFile>();
       for (const f of facts) {
@@ -103,6 +128,9 @@ export function realSource(options: { dataDir: string; terminal: TerminalAccess 
         language: (settings[0] ?? DEFAULT_SETTINGS).language,
         projects: projectViews(projects),
         tickets: ticketViews(tickets, projects),
+        ticketSyncs: ticketSyncViews(projects, syncs),
+        ticketFilters: ticketFilterViews(projects, filters),
+        efforts: [...EFFORT_LEVELS],
         instances: listedRows(rows).map(instanceView),
         quotas: quotaViews(allStatus, now),
         notes: stoppedDistroNotes(projects, running),
@@ -122,6 +150,50 @@ export function realSource(options: { dataDir: string; terminal: TerminalAccess 
       return result.ok
         ? { ok: true }
         : { ok: false, error: { key: 'error.store', params: { reason: result.error } } };
+    },
+
+    async setTicketFilter(scope, text) {
+      if (!parseTicketFilter(text).ok) return { ok: false, error: { key: 'error.filter' } };
+      const projects = await load(projectsSpec);
+      const id = scope === ALL_PROJECTS_SCOPE ? scope : projects.find((p) => p.key === scope)?.id;
+      if (id === undefined) return { ok: false, error: { key: 'error.gone' } };
+      const result = await store.update(ticketFiltersSpec, (items) =>
+        rememberFilter(items, id, text),
+      );
+      return result.ok
+        ? { ok: true }
+        : { ok: false, error: { key: 'error.store', params: { reason: result.error } } };
+    },
+
+    async syncTickets(projectKey) {
+      const result = await options.cli(
+        ['ticket', 'sync', ...(projectKey !== undefined ? [projectKey] : [])],
+        SYNC_TIMEOUT_MS,
+      );
+      return result.ok ? { ok: true } : result;
+    },
+
+    async fetchOrigin(projectKey) {
+      const result = await options.cli(['fetch', projectKey], SYNC_TIMEOUT_MS);
+      return result.ok ? { ok: true } : result;
+    },
+
+    async previewStart(choice) {
+      const result = await options.cli(['start', ...startArgs(choice), '--dry-run', '--json']);
+      if (!result.ok) return result;
+      const preview = parsePreview(result.out);
+      return preview
+        ? { ok: true, preview }
+        : { ok: false, error: { key: 'error.command', params: { reason: 'unexpected output' } } };
+    },
+
+    async ticketDetail(id) {
+      const result = await options.cli(['ticket', 'show', id, '--json']);
+      if (!result.ok) return result;
+      const detail = ticketDetailOf(result.out);
+      return detail
+        ? { ok: true, detail }
+        : { ok: false, error: { key: 'error.command', params: { reason: 'unexpected output' } } };
     },
 
     openTerminal(instance: InstanceView): Promise<Outcome> {

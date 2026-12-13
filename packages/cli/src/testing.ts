@@ -58,6 +58,8 @@ function describePlan(plan: WorktreePlan): string {
 }
 
 export interface TestContext extends Context {
+  /** gh calls, as "<environment>: <arguments>", in order. */
+  readonly ghCalls: string[];
   /** Branch changes, worktrees and fetches asked of the fake git, in order. */
   readonly gitCalls: string[];
   /** Worktree path → its `git status --porcelain` lines; clean when absent. */
@@ -98,6 +100,13 @@ export interface TestSetup {
   readonly branches?: Readonly<Record<string, string>>;
   /** "<environment> <root>" → what git says about that repository; none: unreadable. */
   readonly gitStates?: Readonly<Record<string, GitState>>;
+  /** "<environment> <root>" → the URL of its origin. */
+  readonly remotes?: Readonly<Record<string, string>>;
+  /**
+   * gh's answers by its arguments joined with spaces: what it prints, or why
+   * it fails. Arguments it was not given an answer for fail.
+   */
+  readonly gh?: Readonly<Record<string, string | { readonly error: string }>>;
   /** "<environment> <root>" → why a switch or a fetch there fails. */
   readonly gitFailures?: Readonly<Record<string, string>>;
   /** Running WSL distributions. */
@@ -136,6 +145,8 @@ export function testContext({
   branches = {},
   gitStates = {},
   gitFailures = {},
+  remotes = {},
+  gh = {},
   sessions = [],
   watchRefreshes = 1,
   distros = [],
@@ -167,6 +178,7 @@ export function testContext({
       root: (dir) => Promise.resolve(repos[`${env} ${dir}`]),
       baseBranch: (root) => Promise.resolve(branches[`${env} ${root}`]),
       state: (root) => Promise.resolve(gitStates[`${env} ${root}`]),
+      remoteUrl: (root) => Promise.resolve(remotes[`${env} ${root}`]),
       switchTo: (root, plan) => {
         const failure = gitFailures[`${env} ${root}`];
         if (failure !== undefined) return Promise.resolve(fail(failure));
@@ -206,8 +218,19 @@ export function testContext({
   const worktreeChanges = new Map<string, string[]>();
   const folderSizes = new Map<string, number>();
   const launches: TestContext['launches'] = [];
+  const ghCalls: string[] = [];
   const ctx: TestContext = {
     launches,
+    ghCalls,
+    gh: (environment, args) => {
+      const joined = args.join(' ');
+      ghCalls.push(`${formatEnvironment(environment)}: ${joined}`);
+      const answer = gh[joined];
+      if (answer === undefined) return Promise.resolve(fail(`gh failed. no answer for ${joined}`));
+      return Promise.resolve(
+        typeof answer === 'string' ? ok({ out: answer, side: 'Windows' }) : fail(answer.error),
+      );
+    },
     gitCalls,
     worktreeChanges,
     folderSizes,

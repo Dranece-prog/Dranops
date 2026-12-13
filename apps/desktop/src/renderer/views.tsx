@@ -3,7 +3,7 @@
 
 import type { ReactNode } from 'react';
 
-import type { InstanceView, Message, Overview, QuotaView, TicketView } from '../shared/contract.js';
+import type { InstanceView, Message, Overview, QuotaView } from '../shared/contract.js';
 import {
   formatAge,
   formatCost,
@@ -252,48 +252,6 @@ export function Quotas({ overview, t }: { readonly overview: Overview; readonly 
     <ul className="quotas" aria-label={t('quota.heading')}>
       {overview.quotas.map((q) => (
         <QuotaLine key={q.window} quota={q} now={overview.now} t={t} />
-      ))}
-    </ul>
-  );
-}
-
-export function TicketList({
-  tickets,
-  t,
-  canStart,
-  onStart,
-}: {
-  readonly tickets: readonly TicketView[];
-  readonly t: Translate;
-  readonly canStart: boolean;
-  readonly onStart: (ticketId: string) => void;
-}) {
-  if (tickets.length === 0) return <p className="empty">{t('tickets.empty')}</p>;
-  return (
-    <ul className="tickets">
-      {tickets.map((ticket) => (
-        <li key={ticket.id} className={`ticket ticket-${ticket.state}`}>
-          <span className="ticket-id">
-            <Data>{ticket.id}</Data>
-          </span>{' '}
-          <span className="ticket-title">
-            <Data>{ticket.title}</Data>
-          </span>{' '}
-          <span className="muted">
-            ({t(ticket.state === 'open' ? 'ticket.open' : 'ticket.closed')})
-          </span>
-          {canStart && ticket.state === 'open' && (
-            <button
-              type="button"
-              className="link"
-              onClick={() => {
-                onStart(ticket.id);
-              }}
-            >
-              {t('ticket.start')}
-            </button>
-          )}
-        </li>
       ))}
     </ul>
   );

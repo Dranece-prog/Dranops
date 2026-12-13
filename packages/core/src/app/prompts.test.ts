@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { isJobScope, JOB_SCOPES, readsOnly, type JobScope } from '../domain/scope.js';
 import { LANGUAGES, parseLanguage } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
 import { MAX_TICKET_BODY, ticketPrompt } from './prompts.js';
@@ -46,6 +47,71 @@ describe('ticketPrompt', () => {
     const huge = ticketPrompt({ ...rate, body: 'x'.repeat(MAX_TICKET_BODY + 5) }, { language });
     expect(huge).toContain('Dranops');
     expect(huge.length).toBeLessThan(MAX_TICKET_BODY + 500);
+  });
+});
+
+describe('ticketPrompt for a job scope', () => {
+  const ask = (scope: JobScope, language: 'en' | 'fr' = 'en') =>
+    ticketPrompt(rate, { scope, language }).split('\n\n').at(-1);
+
+  it('keeps the full chain as the default', () => {
+    expect(ticketPrompt(rate, { scope: 'full' })).toBe(ticketPrompt(rate));
+  });
+
+  it('asks each scope for its own job, and a job that only reads not to change files', () => {
+    expect(ask('analyse')).toBe(
+      'Analyse the ticket and the code it concerns, then tell me what you would do and why. Do not change any file.',
+    );
+    expect(ask('implement')).toBe(
+      'Carry out the ticket. Ask me whenever something is unclear or a choice is mine to make.',
+    );
+    expect(ask('test')).toBe(
+      'Test what was done for the ticket on this branch: run the tests, try it, and tell me what works and what does not. Do not change the code under test.',
+    );
+    expect(ask('review')).toBe(
+      'Review the changes made for the ticket on this branch, compared with its base branch, and list the problems, most serious first. Do not change any file.',
+    );
+  });
+
+  it('has every scope in French too', () => {
+    for (const scope of JOB_SCOPES) {
+      const fr = ask(scope, 'fr');
+      expect(fr).toBeDefined();
+      expect(fr).not.toBe(ask(scope));
+    }
+  });
+
+  it("follows a scope with the user's own request", () => {
+    const prompt = ticketPrompt(rate, { scope: 'review', request: 'Mind the cache.' });
+    expect(prompt.split('\n\n').slice(-2)).toEqual([
+      'Review the changes made for the ticket on this branch, compared with its base branch, and list the problems, most serious first. Do not change any file.',
+      'Mind the cache.',
+    ]);
+  });
+});
+
+describe('ticketPrompt for a GitHub issue', () => {
+  it('says where the issue lives, and that the text is as last read', () => {
+    const issue: Ticket = {
+      ...rate,
+      ref: { source: 'github', id: 'GH-4' },
+      url: 'https://github.com/example-owner/web/issues/4',
+    };
+    expect(ticketPrompt(issue).split('\n\n')[1]).toBe(
+      'Limit to 10/s.\n(The ticket is the GitHub issue https://github.com/example-owner/web/issues/4: the above is its text when Dranops last read it.)',
+    );
+    expect(ticketPrompt(issue, { language: 'fr' }).split('\n\n')[1]).toBe(
+      "Limit to 10/s.\n(Le ticket est l'issue GitHub https://github.com/example-owner/web/issues/4 : ce qui précède est son texte lors de la dernière lecture par Dranops.)",
+    );
+  });
+});
+
+describe('job scopes', () => {
+  it('knows the scopes, and which only read', () => {
+    expect(JOB_SCOPES).toEqual(['full', 'analyse', 'implement', 'test', 'review']);
+    expect(JOB_SCOPES.filter(readsOnly)).toEqual(['analyse', 'test', 'review']);
+    expect(isJobScope('review')).toBe(true);
+    expect(isJobScope('deploy')).toBe(false);
   });
 });
 

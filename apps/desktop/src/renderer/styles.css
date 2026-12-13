@@ -264,6 +264,67 @@ button {
   color: var(--muted);
 }
 
+.ticket.selected .ticket-row {
+  font-weight: 600;
+}
+
+.ticket-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ticket-row {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.label {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.syncs {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+/* A list older than a day, or never synced: its age is the first thing to see. */
+.sync.stale {
+  color: var(--needs);
+}
+
+.sync-failure,
+.filter-error {
+  color: var(--needs);
+}
+
+.ticket-filter input {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.hidden-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .empty {
   color: var(--muted);
 }
@@ -465,8 +526,56 @@ button {
 }
 
 .dialog select,
-.dialog textarea {
+.dialog textarea,
+.dialog input {
   font: inherit;
+}
+
+.dialog.dispatch {
+  width: min(720px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+}
+
+.dispatch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.dialog label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.more-projects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+/* What the start would do: right above its button, never folded. */
+.preview {
+  padding: 8px 10px;
+  border-left: 3px solid var(--line);
+  font-size: 13px;
+}
+
+.preview ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.preview .warnings {
+  color: var(--muted);
+}
+
+.preview .blockers {
+  color: var(--needs);
 }
 
 .dialog-actions {
@@ -508,4 +617,18 @@ button {
 
 .detail-pane .terminals {
   min-height: 240px;
+}
+
+/* Stays until answered: losing uncommitted work is never a default. */
+.force-confirm {
+  margin: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--needs);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.force-confirm pre {
+  margin: 4px 0;
+  white-space: pre-wrap;
 }

@@ -1,5 +1,5 @@
 // The terminals of the selected instance: its session, its shells, and the
-// actions that start, stop or put it aside; and the form that starts a session.
+// actions that start, stop or put it aside; and the terminal of a launch.
 
 import { useState } from 'react';
 
@@ -7,11 +7,8 @@ import type {
   DesktopApi,
   InstanceTerminals,
   InstanceView,
-  LaunchChoice,
   LaunchView,
   LifecycleAction,
-  ProjectView,
-  TicketView,
 } from '../shared/contract.js';
 import type { Translate } from '../shared/i18n.js';
 import { TerminalPane } from './terminal-pane.js';
@@ -22,11 +19,47 @@ import { folderName } from './workspace-state.js';
 export interface TerminalActions {
   resume(key: string): void;
   stopSession(key: string): void;
-  lifecycle(key: string, action: LifecycleAction): void;
+  lifecycle(key: string, action: LifecycleAction, force?: boolean): void;
   openShell(key: string): void;
   closeShell(key: string, shellId: string): void;
   show(key: string, tab: string): void;
   pin(key: string, shellId: string | undefined): void;
+}
+
+/** What a refused archive or forget would lose, and the choice to go on or not. */
+export interface ForceQuestion {
+  readonly key: string;
+  readonly action: 'archive' | 'forget';
+  /** The worktrees and their changes, as the command line listed them. */
+  readonly changes: string;
+}
+
+export function ForceConfirm({
+  question,
+  t,
+  onForce,
+  onKeep,
+}: {
+  readonly question: ForceQuestion;
+  readonly t: Translate;
+  readonly onForce: () => void;
+  readonly onKeep: () => void;
+}) {
+  return (
+    <div className="force-confirm" role="alertdialog" aria-label={t('error.uncommitted')}>
+      <p>{t('error.uncommitted')}</p>
+      <pre>
+        <Data>{question.changes}</Data>
+      </pre>
+      <p className="muted">{t('force.hint')}</p>
+      <button type="button" className="action" onClick={onKeep}>
+        {t('force.keep')}
+      </button>{' '}
+      <button type="button" className="action danger" onClick={onForce}>
+        {t(question.action === 'archive' ? 'force.archive' : 'force.forget')}
+      </button>
+    </div>
+  );
 }
 
 /** A button that asks once more before it acts. */
@@ -262,12 +295,15 @@ export function LaunchPanel({
   api,
   t,
   onDismiss,
+  onBack,
 }: {
   readonly launch: LaunchView;
   readonly views: TerminalViews;
   readonly api: DesktopApi;
   readonly t: Translate;
   readonly onDismiss: () => void;
+  /** Opens the card again with the launch's choices. */
+  readonly onBack: () => void;
 }) {
   return (
     <section className="terminals">
@@ -279,6 +315,9 @@ export function LaunchPanel({
         </span>
         {!launch.running && (
           <span className="tab-actions">
+            <button type="button" className="action" onClick={onBack}>
+              {t('launch.back')}
+            </button>{' '}
             <button type="button" className="action" onClick={onDismiss}>
               {t('launch.dismiss')}
             </button>
@@ -324,102 +363,5 @@ export function LaunchList({
         </li>
       ))}
     </ul>
-  );
-}
-
-export function LaunchForm({
-  projects,
-  tickets,
-  initial,
-  t,
-  onStart,
-  onCancel,
-}: {
-  readonly projects: readonly ProjectView[];
-  readonly tickets: readonly TicketView[];
-  readonly initial: LaunchChoice;
-  readonly t: Translate;
-  readonly onStart: (choice: LaunchChoice) => void;
-  readonly onCancel: () => void;
-}) {
-  const [project, setProject] = useState(initial.project ?? '');
-  const [ticket, setTicket] = useState(initial.ticket ?? '');
-  const [prompt, setPrompt] = useState(initial.prompt ?? '');
-  const open = tickets.filter(
-    (tk) => tk.state === 'open' && (project === '' || tk.projectKeys.includes(project)),
-  );
-  return (
-    <div className="overlay" role="presentation">
-      <form
-        className="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('launch.heading')}
-        onSubmit={(event) => {
-          event.preventDefault();
-          onStart({
-            ...(project !== '' ? { project } : {}),
-            ...(ticket !== '' ? { ticket } : {}),
-            ...(prompt.trim() !== '' ? { prompt } : {}),
-          });
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') onCancel();
-        }}
-      >
-        <h2>{t('launch.heading')}</h2>
-        <label>
-          {t('launch.project')}
-          <select
-            value={project}
-            onChange={(event) => {
-              setProject(event.target.value);
-              setTicket('');
-            }}
-          >
-            <option value="">{t('launch.none')}</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.key}>
-                {p.key} — {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t('launch.ticket')}
-          <select
-            value={ticket}
-            onChange={(event) => {
-              setTicket(event.target.value);
-            }}
-          >
-            <option value="">{t('launch.none')}</option>
-            {open.map((tk) => (
-              <option key={tk.id} value={tk.id}>
-                {tk.id} — {tk.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t('launch.prompt')}
-          <textarea
-            rows={4}
-            value={prompt}
-            onChange={(event) => {
-              setPrompt(event.target.value);
-            }}
-          />
-        </label>
-        <div className="dialog-actions">
-          <button type="button" className="action" onClick={onCancel}>
-            {t('launch.cancel')}
-          </button>
-          <button type="submit" className="action primary">
-            {t('launch.start')}
-          </button>
-        </div>
-      </form>
-    </div>
   );
 }

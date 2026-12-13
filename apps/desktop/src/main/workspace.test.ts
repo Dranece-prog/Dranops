@@ -162,7 +162,13 @@ describe('Workspace', () => {
       args: ['start', 'id-1'],
     });
     expect(t.last()?.launches).toEqual([
-      { instanceId: 'id-1', terminalId: 'session-id-1', running: true, label: 'API-1' },
+      {
+        instanceId: 'id-1',
+        terminalId: 'session-id-1',
+        running: true,
+        label: 'API-1',
+        choice: { ticket: 'API-1' },
+      },
     ]);
     t.workspace.overview([view('id-1', { status: 'ended' })]);
     expect(t.last()?.launches).toEqual([]);
@@ -250,7 +256,7 @@ describe('Workspace', () => {
       ready: true,
     });
     expect(t.last()?.launches).toEqual([
-      { instanceId: 'id-2', terminalId: 'session-id-2', running: false, label: '' },
+      { instanceId: 'id-2', terminalId: 'session-id-2', running: false, label: '', choice: {} },
     ]);
     t.flush();
     expect(t.stored()[0]?.sessionOpen).toBe(false);
@@ -322,6 +328,13 @@ describe('Workspace', () => {
     expect(await t.workspace.lifecycle('a', 'forget')).toEqual({ ok: true });
     t.flush();
     expect(t.stored()).toEqual([]);
+  });
+
+  it('asks the command line to force when told to', async () => {
+    const t = setup();
+    await t.workspace.init([view('a')]);
+    await t.workspace.lifecycle('a', 'archive', true);
+    expect(t.cliCalls).toEqual([['archive', 'a', '--force']]);
   });
 
   it('refuses to put aside an instance whose session runs in the app', async () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { HOST, wsl } from '../domain/environment.js';
 import type { Project } from '../domain/project.js';
+import type { Ticket } from '../domain/ticket.js';
 import { decodeCollection, encodeCollection, type CollectionSpec } from './collection.js';
 import { instancesSpec, projectsSpec, ticketsSpec } from './collections.js';
 
@@ -51,7 +52,7 @@ describe('collection codec', () => {
     const result = decodeCollection(projectsSpec, JSON.stringify({ version: 99, items: [] }));
     expect(result).toEqual({
       ok: false,
-      error: 'projects: written by a newer Dranops (format 99, this build reads up to 1)',
+      error: 'projects: written by a newer Dranops (format 99, this build reads up to 2)',
     });
   });
 
@@ -105,6 +106,53 @@ describe('collection codec', () => {
   });
 });
 
+describe('format 2 of projects, tickets and instances', () => {
+  const local: Ticket = {
+    ref: { source: 'local', id: 'APP-1' },
+    title: 'x',
+    body: '',
+    state: 'open',
+    projectIds: ['p1'],
+    createdAt: 'a',
+    updatedAt: 'a',
+  };
+
+  it('reads what format 1 stored, unchanged', () => {
+    const tickets = JSON.stringify({ version: 1, items: [local] });
+    expect(decodeCollection(ticketsSpec, tickets)).toEqual({ ok: true, value: [local] });
+    const projects = JSON.stringify({ version: 1, items: [project] });
+    expect(decodeCollection(projectsSpec, projects)).toEqual({ ok: true, value: [project] });
+  });
+
+  it('keeps a GitHub issue with what its source tells, and a linked project', () => {
+    const issue: Ticket = {
+      ...local,
+      ref: { source: 'github', id: 'EXR-12' },
+      labels: ['bug'],
+      assignees: ['user-a'],
+      milestone: 'Cycle 4',
+      url: 'https://github.com/example-owner/example-repo/issues/12',
+    };
+    expect(decodeCollection(ticketsSpec, encodeCollection(ticketsSpec, [issue]))).toEqual({
+      ok: true,
+      value: [issue],
+    });
+    const linked = { ...project, github: { repo: 'example-owner/example-repo', key: 'EXR' } };
+    expect(decodeCollection(projectsSpec, encodeCollection(projectsSpec, [linked]))).toEqual({
+      ok: true,
+      value: [linked],
+    });
+  });
+
+  it('is refused by a build that only reads format 1', () => {
+    const older = { ...ticketsSpec, version: 1 };
+    expect(decodeCollection(older, encodeCollection(ticketsSpec, [local]))).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('written by a newer Dranops') as string,
+    });
+  });
+});
+
 describe('instances collection', () => {
   const stored = {
     id: 'i1',
@@ -116,6 +164,12 @@ describe('instances collection', () => {
     createdAt: '2026-01-01T00:00:00.000Z',
     lastSeenAt: '2026-01-01T00:00:00.000Z',
   };
+
+  it('reads an instance on a GitHub ticket', () => {
+    const onIssue = { ...stored, ticket: { source: 'github', id: 'EXR-12' } };
+    const text = JSON.stringify({ version: 2, items: [onIssue] });
+    expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [onIssue] });
+  });
 
   it('reads an instance outside any project and without a ticket', () => {
     const text = JSON.stringify({ version: 1, items: [stored] });

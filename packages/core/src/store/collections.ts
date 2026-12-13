@@ -2,7 +2,9 @@ import { parseEnvironment } from '../domain/environment.js';
 import type { VerifiedVersion } from '../app/doctor.js';
 import type { Instance } from '../domain/instance.js';
 import { AGENT_SIDES, PROJECT_KEY_PATTERN, type Project } from '../domain/project.js';
-import { TICKET_CODE_PATTERN, type Ticket } from '../domain/ticket.js';
+import type { PullRequest, TicketSync } from '../domain/pull-request.js';
+import { TICKET_CODE_PATTERN, TICKET_SOURCES, type Ticket } from '../domain/ticket.js';
+import type { TicketFilterSetting } from '../app/ticket-filter.js';
 import {
   arrayOf,
   isNonEmptyString,
@@ -29,10 +31,19 @@ const isEnvironment: Check = (v) => {
   return 'expected an environment';
 };
 
+/** Format 2 adds what earlier builds cannot read: they refuse it rather than drop it. */
+const unchanged = (items: unknown[]): unknown[] => items;
+
+const isTicketRef: Check = object({
+  source: isOneOf([...TICKET_SOURCES]),
+  id: matches(TICKET_CODE_PATTERN),
+});
+
 export const projectsSpec: CollectionSpec<Project> = {
   name: 'projects',
-  version: 1,
-  migrations: {},
+  // 2: the GitHub link.
+  version: 2,
+  migrations: { 1: unchanged },
   validate: validator<Project>(
     object(
       {
@@ -43,28 +54,88 @@ export const projectsSpec: CollectionSpec<Project> = {
         path: isNonEmptyString,
         baseBranch: isNonEmptyString,
         agentSide: isOneOf([...AGENT_SIDES]),
+        github: object({ repo: isNonEmptyString, key: matches(PROJECT_KEY_PATTERN) }),
         createdAt: isNonEmptyString,
       },
-      ['baseBranch', 'agentSide'],
+      ['baseBranch', 'agentSide', 'github'],
     ),
   ),
 };
 
 export const ticketsSpec: CollectionSpec<Ticket> = {
   name: 'tickets',
+  // 2: GitHub issues, with their labels, assignees, milestone and address.
+  version: 2,
+  migrations: { 1: unchanged },
+  validate: validator<Ticket>(
+    object(
+      {
+        ref: isTicketRef,
+        title: isNonEmptyString,
+        body: isString,
+        state: isOneOf(['open', 'closed']),
+        projectIds: arrayOf(isNonEmptyString, { nonEmpty: true }),
+        createdAt: isNonEmptyString,
+        updatedAt: isNonEmptyString,
+        labels: arrayOf(isNonEmptyString),
+        assignees: arrayOf(isNonEmptyString),
+        milestone: isNonEmptyString,
+        url: isString,
+      },
+      ['labels', 'assignees', 'milestone', 'url'],
+    ),
+  ),
+};
+
+const isCount: Check = (v) =>
+  typeof v === 'number' && Number.isInteger(v) && v > 0 ? undefined : 'expected a number';
+
+/** The pull requests of the projects linked to GitHub, as last synced. */
+export const pullsSpec: CollectionSpec<PullRequest> = {
+  name: 'pulls',
   version: 1,
   migrations: {},
-  validate: validator<Ticket>(
-    object({
-      ref: object({ source: isOneOf(['local']), id: matches(TICKET_CODE_PATTERN) }),
-      title: isNonEmptyString,
-      body: isString,
-      state: isOneOf(['open', 'closed']),
-      projectIds: arrayOf(isNonEmptyString, { nonEmpty: true }),
-      createdAt: isNonEmptyString,
-      updatedAt: isNonEmptyString,
-    }),
+  validate: validator<PullRequest>(
+    object(
+      {
+        projectId: isNonEmptyString,
+        number: isCount,
+        title: isString,
+        state: isOneOf(['open', 'closed', 'merged']),
+        branch: isString,
+        draft: isBoolean,
+        url: isString,
+        updatedAt: isString,
+        closes: arrayOf(isNonEmptyString),
+      },
+      ['closes'],
+    ),
   ),
+};
+
+export const ticketSyncsSpec: CollectionSpec<TicketSync> = {
+  name: 'ticket-syncs',
+  version: 1,
+  migrations: {},
+  validate: validator<TicketSync>(
+    object(
+      {
+        projectId: isNonEmptyString,
+        syncedAt: isNonEmptyString,
+        failure: object({ at: isNonEmptyString, reason: isString }),
+        login: isNonEmptyString,
+      },
+      ['syncedAt', 'failure', 'login'],
+    ),
+  ),
+};
+
+/** The filter each ticket list was left with. */
+export const ticketFiltersSpec: CollectionSpec<TicketFilterSetting> = {
+  name: 'ticket-filters',
+  version: 1,
+  migrations: {},
+  validate: validator<TicketFilterSetting>(object({ scope: isNonEmptyString, text: isString })),
 };
 
 export const seenSpec: CollectionSpec<SeenMark> = {
@@ -76,14 +147,15 @@ export const seenSpec: CollectionSpec<SeenMark> = {
 
 export const instancesSpec: CollectionSpec<Instance> = {
   name: 'instances',
-  version: 1,
-  migrations: {},
+  // 2: instances on GitHub tickets.
+  version: 2,
+  migrations: { 1: unchanged },
   validate: validator<Instance>(
     object(
       {
         id: isNonEmptyString,
         projectIds: arrayOf(isNonEmptyString),
-        ticket: object({ source: isOneOf(['local']), id: matches(TICKET_CODE_PATTERN) }),
+        ticket: isTicketRef,
         sessionIds: arrayOf(isNonEmptyString),
         environment: isEnvironment,
         cwd: isNonEmptyString,

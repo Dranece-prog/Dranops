@@ -69,19 +69,28 @@ test('every visible string comes from the translations', async () => {
   const { page } = running;
   await page.locator('.instances button.row').first().click();
   // Text outside data elements must be marked as translated.
-  const bare = await page.evaluate(() => {
-    const found: string[] = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const value = node.textContent?.trim() ?? '';
-      // Symbols on buttons that carry a translated label.
-      if (value === '' || /^[\s()·,+×⇹]*$/.test(value)) continue;
-      if (node.parentElement?.closest('[data-data]')) continue;
-      if (!value.includes('⟦')) found.push(value);
-    }
-    return found;
-  });
-  expect(bare).toEqual([]);
+  const bareText = () =>
+    page.evaluate(() => {
+      const found: string[] = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const value = node.textContent?.trim() ?? '';
+        // Symbols on buttons that carry a translated label.
+        if (value === '' || /^[\s()·,+×⇹]*$/.test(value)) continue;
+        if (node.parentElement?.closest('[data-data]')) continue;
+        if (!value.includes('⟦')) found.push(value);
+      }
+      return found;
+    });
+  expect(await bareText()).toEqual([]);
+  // A ticket with branches and a pull request, and its list with something hidden.
+  await page.locator('.ticket-row', { hasText: 'SHOP-41' }).click();
+  await expect(page.locator('.ticket-detail .pulls')).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  // The launch card, with what the start would do and why it would be refused.
+  await page.locator('.ticket-detail .action.primary').click();
+  await expect(page.locator('.dispatch .blockers')).toBeVisible();
+  expect(await bareText()).toEqual([]);
 });
 
 test('a second launch exits and leaves the first window in place', async () => {
@@ -243,4 +252,96 @@ test('hides sleeping instances until asked', async () => {
   await expect(list).not.toContainText('WEB-2');
   await list.getByLabel('Show sleeping instances (1)').check();
   await expect(list).toContainText('WEB-2');
+});
+
+test('filters the tickets, counts the hidden ones, and shows a ticket with its links', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const panel = page.locator('.ticket-panel');
+  await expect(panel).toContainText('example-owner/web-shop');
+  await expect(panel).toContainText('synced 3h ago');
+  // The default filter hides the closed tickets.
+  await expect(panel.locator('.tickets')).not.toContainText('SHOP-38');
+  await expect(panel).toContainText('2 hidden');
+  const filter = panel.getByRole('searchbox');
+  await filter.fill('state:open label:bug -label:wontfix');
+  await filter.press('Enter');
+  await expect(panel.locator('.tickets li')).toHaveCount(1);
+  await expect(panel.locator('.tickets')).toContainText('SHOP-41');
+  await expect(panel).toContainText('8 hidden');
+  await panel.getByRole('button', { name: 'show all' }).click();
+  await expect(panel.locator('.tickets li')).toHaveCount(9);
+  await panel.getByRole('button', { name: 'filter again' }).click();
+  await expect(panel.locator('.tickets li')).toHaveCount(1);
+  // A filter that cannot be read is said so, and not kept.
+  await filter.fill('owner:me');
+  await expect(panel.locator('.filter-error')).toContainText('Unknown filter');
+
+  await panel.locator('.ticket-row', { hasText: 'SHOP-41' }).click();
+  const detail = page.locator('.ticket-detail');
+  await expect(detail).toContainText('Cart total wrong with two discounts');
+  await expect(detail).toContainText('fix/SHOP-41_cart-total (local and on origin)');
+  await expect(detail).toContainText('fix/SHOP-41-rounding (on origin only)');
+  await expect(detail).toContainText('#57 SHOP-41: cart total with two discounts (open, draft)');
+
+  // Syncing is the only way the list gets younger.
+  await panel.getByRole('button', { name: 'Sync with GitHub' }).click();
+  await expect(panel).toContainText(/synced \d+s ago/);
+});
+
+test('the launch card shows what a start would do, and keeps its choices when refused', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.ticket-row', { hasText: 'SHOP-41' }).click();
+  await page.locator('.ticket-detail').getByRole('button', { name: 'Start a session' }).click();
+  const card = page.getByRole('dialog', { name: 'Start a session' });
+  const start = card.getByRole('button', { name: 'Start', exact: true });
+  // Two live branches: the start would be refused until one is chosen.
+  await expect(card.locator('.blockers')).toContainText('Several branches exist for SHOP-41');
+  await expect(start).toBeDisabled();
+  await card.getByLabel('Branch', { exact: true }).fill('fix/SHOP-41_cart-total');
+  await expect(card.locator('.plan')).toContainText(
+    'in a new worktree in C:\\Users\\user\\.dranops\\worktrees\\WEB, on branch fix/SHOP-41_cart-total',
+  );
+  await expect(start).toBeEnabled();
+  // Fetching is asked for, never done by the check.
+  await card.getByRole('button', { name: 'Fetch origin for WEB' }).click();
+  await expect(card.locator('.preview')).toContainText('Origin fetched for WEB.');
+  await card.getByLabel('Job', { exact: true }).selectOption('review');
+  await card.getByLabel('Effort', { exact: true }).selectOption('high');
+  // The demo starts nothing: the refusal brings the card back as it was.
+  await start.click();
+  await expect(page.locator('.notice')).toHaveText('Not available in demo mode.');
+  await expect(card.getByLabel('Branch', { exact: true })).toHaveValue('fix/SHOP-41_cart-total');
+  await expect(card.getByLabel('Job', { exact: true })).toHaveValue('review');
+  await expect(card.getByLabel('Effort', { exact: true })).toHaveValue('high');
+});
+
+test('a review shares the branch the development instance holds', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.ticket-row', { hasText: 'WEB-1' }).click();
+  await page.locator('.ticket-detail').getByRole('button', { name: 'Start a session' }).click();
+  const card = page.getByRole('dialog', { name: 'Start a session' });
+  await expect(card.locator('.blockers')).toContainText('git cannot check it out twice');
+  await card.getByLabel('Job', { exact: true }).selectOption('review');
+  await expect(card.locator('.plan')).toContainText('on no branch, at fix/WEB-1_checkout-button');
+  await expect(card.locator('.warnings')).toContainText('cannot commit on it');
+  await expect(card.locator('.blockers')).toHaveCount(0);
+});
+
+test('a ticket across two sides proposes one instance per side', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.ticket-row', { hasText: 'DOCS-1' }).click();
+  await page.locator('.ticket-detail').getByRole('button', { name: 'Start a session' }).click();
+  const card = page.getByRole('dialog', { name: 'Start a session' });
+  await expect(card.locator('.preview')).toContainText(
+    'Ubuntu is stopped: its branches are read when the session starts it.',
+  );
+  await expect(card.locator('.left-out')).toContainText('WEB is on another side');
+  await card.getByRole('button', { name: 'Prepare it' }).click();
+  await expect(card.getByLabel('Project', { exact: true })).toHaveValue('WEB');
+  await expect(card.getByLabel('Ticket', { exact: true })).toHaveValue('DOCS-1');
+  await expect(card.locator('.plan')).toContainText('WEB');
 });

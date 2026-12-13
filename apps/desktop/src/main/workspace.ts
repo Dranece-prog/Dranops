@@ -103,6 +103,7 @@ interface Session {
   quietTimer?: unknown;
   /** Set while it is a launch not yet listed as an instance. */
   launchLabel?: string;
+  launchChoice?: LaunchChoice;
 }
 
 const sessionTerminal = (key: string) => `session-${key}`;
@@ -228,7 +229,10 @@ export class Workspace {
     const opened = await this.openSession(key, { kind: 'start', id: key, ...choice });
     if (!opened.ok) return opened;
     const session = this.sessions.get(key);
-    if (session) session.launchLabel = choice.ticket ?? choice.project ?? '';
+    if (session) {
+      session.launchLabel = choice.ticket ?? choice.project ?? '';
+      session.launchChoice = choice;
+    }
     this.publish();
     return { ok: true, key };
   }
@@ -268,7 +272,7 @@ export class Workspace {
     this.publish();
   }
 
-  async lifecycle(key: string, action: LifecycleAction): Promise<Outcome> {
+  async lifecycle(key: string, action: LifecycleAction, force = false): Promise<Outcome> {
     if (this.sessions.get(key)?.running === true) {
       return { ok: false, error: { key: 'error.session-running' } };
     }
@@ -283,7 +287,7 @@ export class Workspace {
       this.deps.terminals.close(session.terminalId);
       this.sessions.delete(key);
     }
-    const outcome = await this.deps.runCli([action, key]);
+    const outcome = await this.deps.runCli([action, key, ...(force ? ['--force'] : [])]);
     if (outcome.ok && action === 'forget') {
       this.layouts = this.layouts.filter((l) => l.instanceId !== key);
       this.save();
@@ -359,6 +363,7 @@ export class Workspace {
           terminalId: session.terminalId,
           running: session.running,
           label: session.launchLabel,
+          choice: session.launchChoice ?? {},
         });
         continue;
       }

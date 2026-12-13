@@ -11,16 +11,20 @@ import type {
   Message,
   Outcome,
   Overview,
+  TicketDetail,
   WorkspaceView,
 } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { TerminalViews } from './terminal-views.js';
-import { Data, InstanceDetail, InstanceList, MessageText, Quotas, TicketList } from './views.js';
+import { TicketDetailView, TicketPanel } from './tickets.js';
+import { Data, InstanceDetail, InstanceList, MessageText, Quotas } from './views.js';
+import { DispatchCard } from './dispatch.js';
 import {
-  LaunchForm,
+  ForceConfirm,
   LaunchList,
   LaunchPanel,
   TerminalsPanel,
+  type ForceQuestion,
   type TerminalActions,
 } from './workspace-pane.js';
 import { staleTerminals } from './workspace-state.js';
@@ -36,9 +40,16 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [project, setProject] = useState<string | undefined>();
   const [selected, setSelected] = useState<string | undefined>();
   const [notice, setNotice] = useState<Message | undefined>();
+  /** An archive or forget refused for uncommitted work, waiting for the user's choice. */
+  const [force, setForce] = useState<ForceQuestion | undefined>();
   const [showSleeping, setShowSleeping] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceView>({ instances: {}, launches: [] });
   const [launching, setLaunching] = useState<LaunchChoice | undefined>();
+  /** The ticket shown in the detail pane, in place of an instance. */
+  const [ticketId, setTicketId] = useState<string | undefined>();
+  const [ticketDetail, setTicketDetail] = useState<
+    { id: string; detail?: TicketDetail; error?: Message } | undefined
+  >();
   const views = useMemo(() => new TerminalViews(api), [api]);
   const shownWorkspace = useRef<WorkspaceView | undefined>(undefined);
 
@@ -70,6 +81,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
     const stopUpdates = api.on('overview:update', setOverview);
     const stopFocus = api.on('instance:focus', (key) => {
       setProject(undefined);
+      setTicketId(undefined);
       setSelected(key);
     });
     return () => {
@@ -78,6 +90,21 @@ export function App({ api }: { readonly api: DesktopApi }) {
       stopFocus();
     };
   }, [api]);
+
+  // A ticket's branches are read when it is shown (git runs for it), not at every pass.
+  useEffect(() => {
+    if (ticketId === undefined) return undefined;
+    let live = true;
+    void api.invoke('ticket:detail', ticketId).then((result) => {
+      if (!live) return;
+      setTicketDetail(
+        result.ok ? { id: ticketId, detail: result.detail } : { id: ticketId, error: result.error },
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [api, ticketId]);
 
   // The main process needs to know what is on screen: for "seen" and notifications.
   useEffect(() => {
@@ -109,8 +136,12 @@ export function App({ api }: { readonly api: DesktopApi }) {
       stopSession: (key) => {
         void api.invoke('instance:stop-session', key);
       },
-      lifecycle: (key, action) => {
-        void api.invoke('instance:lifecycle', key, action).then((outcome) => {
+      lifecycle: (key, action, forced) => {
+        void api.invoke('instance:lifecycle', key, action, forced === true).then((outcome) => {
+          if (!outcome.ok && outcome.force === true && action !== 'sleep') {
+            setForce({ key, action, changes: String(outcome.error.params?.changes ?? '') });
+            return;
+          }
           report(outcome, { key: DONE[action] });
         });
       },
@@ -132,14 +163,21 @@ export function App({ api }: { readonly api: DesktopApi }) {
     [api, report],
   );
 
+  const preview = useCallback(
+    (choice: LaunchChoice) => api.invoke('launch:preview', choice),
+    [api],
+  );
   const startLaunch = (choice: LaunchChoice) => {
     setLaunching(undefined);
     void api.invoke('instance:launch', choice).then((outcome) => {
       if (outcome.ok) {
         setNotice(undefined);
+        setTicketId(undefined);
         setSelected(outcome.key);
       } else {
+        // Refused before any terminal opened: the card comes back as it was.
         setNotice(outcome.error);
+        setLaunching(choice);
       }
     });
   };
@@ -154,9 +192,17 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const visible = { ...overview, instances };
   const current = overview.instances.find((i) => i.key === selected);
   const launch = workspace.launches.find((l) => l.instanceId === selected);
-  const tickets = overview.tickets.filter(
-    (ticket) => project === undefined || ticket.projectKeys.includes(project),
-  );
+  const shownTicket =
+    ticketId === undefined ? undefined : overview.tickets.find((tk) => tk.id === ticketId);
+  const startTicket = (id: string) => {
+    const ticket = overview.tickets.find((tk) => tk.id === id);
+    const key = project ?? ticket?.projectKeys[0];
+    setLaunching({ ticket: id, ...(key !== undefined ? { project: key } : {}) });
+  };
+  const selectInstance = (key: string | undefined) => {
+    setTicketId(undefined);
+    setSelected(key);
+  };
 
   return (
     <div className="app">
@@ -165,17 +211,16 @@ export function App({ api }: { readonly api: DesktopApi }) {
         {overview.demo && <p className="banner">{t('app.demo')}</p>}
         <Quotas overview={overview} t={t} />
         <div className="tools">
-          {!overview.demo && (
-            <button
-              type="button"
-              className="action primary"
-              onClick={() => {
-                setLaunching(project !== undefined ? { project } : {});
-              }}
-            >
-              {t('launch.new')}
-            </button>
-          )}
+          {/* The demo opens the card too: its preview is fabricated, and it starts nothing. */}
+          <button
+            type="button"
+            className="action primary"
+            onClick={() => {
+              setLaunching(project !== undefined ? { project } : {});
+            }}
+          >
+            {t('launch.new')}
+          </button>
           <button
             type="button"
             className="action"
@@ -229,6 +274,19 @@ export function App({ api }: { readonly api: DesktopApi }) {
           ))}
         </div>
       )}
+      {force && (
+        <ForceConfirm
+          question={force}
+          t={t}
+          onKeep={() => {
+            setForce(undefined);
+          }}
+          onForce={() => {
+            setForce(undefined);
+            act.lifecycle(force.key, force.action, true);
+          }}
+        />
+      )}
       <main>
         <nav className="projects" aria-label={t('projects.heading')}>
           <h2>{t('projects.heading')}</h2>
@@ -266,15 +324,26 @@ export function App({ api }: { readonly api: DesktopApi }) {
               ))}
             </ul>
           )}
-          <h2>{t('tickets.heading')}</h2>
-          <TicketList
-            tickets={tickets}
+          <TicketPanel
+            // Another list, or its filter changed: it starts from what is remembered.
+            key={`${project ?? '*'} ${overview.ticketFilters[project ?? '*'] ?? ''}`}
+            overview={overview}
+            project={project}
+            selected={ticketId}
             t={t}
-            canStart={!overview.demo}
-            onStart={(ticketId) => {
-              const ticket = overview.tickets.find((tk) => tk.id === ticketId);
-              const key = project ?? ticket?.projectKeys[0];
-              setLaunching({ ticket: ticketId, ...(key !== undefined ? { project: key } : {}) });
+            onSelect={(id) => {
+              setSelected(undefined);
+              setTicketId(id);
+            }}
+            onStart={startTicket}
+            onFilter={(scope, text) => {
+              void api.invoke('tickets:filter', scope, text).then((outcome) => {
+                if (!outcome.ok) setNotice(outcome.error);
+              });
+            }}
+            onSync={async (key) => {
+              const outcome = await api.invoke('tickets:sync', key);
+              setNotice(outcome.ok ? { key: 'tickets.synced-now' } : outcome.error);
             }}
           />
         </nav>
@@ -284,9 +353,9 @@ export function App({ api }: { readonly api: DesktopApi }) {
             launches={workspace.launches}
             selected={selected}
             t={t}
-            onSelect={setSelected}
+            onSelect={selectInstance}
           />
-          <InstanceList overview={visible} selected={selected} t={t} onSelect={setSelected} />
+          <InstanceList overview={visible} selected={selected} t={t} onSelect={selectInstance} />
           {sleeping > 0 && (
             <label className="toggle">
               <input
@@ -310,19 +379,42 @@ export function App({ api }: { readonly api: DesktopApi }) {
               onDismiss={() => {
                 void api.invoke('launch:dismiss', launch.instanceId);
               }}
+              onBack={() => {
+                // A refused start: the card comes back with every choice made.
+                void api.invoke('launch:dismiss', launch.instanceId);
+                setLaunching(launch.choice);
+              }}
             />
           )}
-          <InstanceDetail
-            instance={current}
-            now={overview.now}
-            t={t}
-            onOpenTerminal={(key) => {
-              void api.invoke('instance:open-terminal', key).then((outcome) => {
-                report(outcome, { key: 'detail.opened' });
-              });
-            }}
-          />
-          {current?.instanceId !== undefined && (
+          {shownTicket ? (
+            <TicketDetailView
+              ticket={shownTicket}
+              detail={ticketDetail?.id === shownTicket.id ? ticketDetail.detail : undefined}
+              error={
+                ticketDetail?.id === shownTicket.id && ticketDetail.error
+                  ? t(ticketDetail.error.key, ticketDetail.error.params)
+                  : undefined
+              }
+              t={t}
+              canStart
+              onStart={startTicket}
+              onSelectInstance={(key) => {
+                selectInstance(key);
+              }}
+            />
+          ) : (
+            <InstanceDetail
+              instance={current}
+              now={overview.now}
+              t={t}
+              onOpenTerminal={(key) => {
+                void api.invoke('instance:open-terminal', key).then((outcome) => {
+                  report(outcome, { key: 'detail.opened' });
+                });
+              }}
+            />
+          )}
+          {!shownTicket && current?.instanceId !== undefined && (
             <TerminalsPanel
               instance={current}
               terminals={workspace.instances[current.key]}
@@ -335,15 +427,21 @@ export function App({ api }: { readonly api: DesktopApi }) {
         </section>
       </main>
       {launching && (
-        <LaunchForm
+        <DispatchCard
+          // A new card for each choice it opens with: its fields start from it.
+          key={JSON.stringify(launching)}
           projects={overview.projects}
           tickets={overview.tickets}
+          efforts={overview.efforts}
           initial={launching}
           t={t}
+          preview={preview}
           onStart={startLaunch}
           onCancel={() => {
             setLaunching(undefined);
           }}
+          onAnother={setLaunching}
+          onFetch={(key) => api.invoke('project:fetch', key)}
         />
       )}
     </div>

@@ -22,7 +22,8 @@ import { app, BrowserWindow, clipboard, Menu, Notification, utilityProcess } fro
 import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
-import { runCli } from './cli-runner.js';
+import { runCli, runCliOutput } from './cli-runner.js';
+import { cleanChoice } from './launch-choice.js';
 import { screenText } from './screen-text.js';
 import { DEMO_SCREENS, demoSource } from './demo-source.js';
 import { appUserModelId } from './identity.js';
@@ -87,6 +88,18 @@ function start(): void {
     : realSource({
         dataDir,
         terminal: { cli, dataDir, dataDirFromEnv: process.env.DRANOPS_DATA_DIR !== undefined },
+        cli: async (args, timeoutMs) => {
+          found.node ??= await findAgentExecutable('node', []);
+          return runCliOutput(
+            {
+              node: found.node,
+              cli,
+              ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+            },
+            args,
+            timeoutMs,
+          );
+        },
       });
 
   let win: BrowserWindow | undefined;
@@ -350,6 +363,25 @@ function start(): void {
       return instance ? source.openTerminal(instance) : unknown();
     },
     'instance:longest-wait': () => jumpToLongestWait(),
+    'tickets:filter': async (scope, text) => {
+      if (typeof scope !== 'string' || typeof text !== 'string') return unknown();
+      const outcome = await source.setTicketFilter(scope, text);
+      scheduler.trigger();
+      return outcome;
+    },
+    'tickets:sync': async (projectKey) => {
+      const outcome = await source.syncTickets(
+        typeof projectKey === 'string' ? projectKey : undefined,
+      );
+      scheduler.trigger();
+      return outcome;
+    },
+    'project:fetch': (projectKey) =>
+      typeof projectKey === 'string' ? source.fetchOrigin(projectKey) : unknown(),
+    'ticket:detail': (id) =>
+      typeof id === 'string'
+        ? source.ticketDetail(id)
+        : Promise.resolve({ ok: false, error: { key: 'error.gone' } } as const),
     'terminal:attach': (id) => terminals.replay(id),
     'terminal:write': (id, data) => {
       if (typeof data === 'string') workspace.input(id, data);
@@ -365,26 +397,16 @@ function start(): void {
       await workspaceReady;
       return workspace.view();
     },
-    'instance:launch': (choice) => {
-      const text = (v: unknown) =>
-        typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
-      const project = text(choice.project);
-      const ticket = text(choice.ticket);
-      const prompt = text(choice.prompt);
-      return workspace.launch({
-        ...(project !== undefined ? { project } : {}),
-        ...(ticket !== undefined ? { ticket } : {}),
-        ...(prompt !== undefined ? { prompt } : {}),
-      });
-    },
+    'instance:launch': (choice) => workspace.launch(cleanChoice(choice)),
+    'launch:preview': (choice) => source.previewStart(cleanChoice(choice)),
     'instance:resume': (key) => (known(key) ? workspace.resume(key) : unknown()),
     'instance:stop-session': (key) => {
       workspace.stopSession(key);
       return undefined;
     },
-    'instance:lifecycle': async (key, action) => {
+    'instance:lifecycle': async (key, action, force) => {
       if (!known(key) || !['sleep', 'archive', 'forget'].includes(action)) return unknown();
-      const outcome = await workspace.lifecycle(key, action);
+      const outcome = await workspace.lifecycle(key, action, force === true);
       scheduler.trigger();
       return outcome;
     },
