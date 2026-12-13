@@ -114,6 +114,8 @@ export interface TicketLinksView {
   }[];
   /** Projects of the ticket whose repository git could not read. */
   readonly unreadable: readonly string[];
+  /** Projects in a WSL distribution that is stopped: not read, so as not to start it. */
+  readonly stopped: readonly { readonly project: string; readonly distro: string }[];
 }
 
 /**
@@ -128,9 +130,16 @@ async function linksOf(
   const keyOf = (id: string) => projects.find((p) => p.id === id)?.key ?? '(removed)';
   const repos: ProjectBranches[] = [];
   const unreadable: string[] = [];
+  const stopped: { project: string; distro: string }[] = [];
+  const running = await ctx.runningDistros();
   for (const id of ticket.projectIds) {
     const project = projects.find((p) => p.id === id);
     if (!project) continue;
+    const { environment } = project;
+    if (environment.kind === 'wsl' && !running.includes(environment.distro)) {
+      stopped.push({ project: project.key, distro: environment.distro });
+      continue;
+    }
     const state = await ctx.git(project.environment).state(project.path);
     if (state === undefined) {
       unreadable.push(project.key);
@@ -175,6 +184,7 @@ async function linksOf(
       })),
     })),
     unreadable,
+    stopped,
   };
 }
 
@@ -201,6 +211,11 @@ function describeLinks(links: TicketLinksView): string[] {
     );
   });
   for (const key of links.unreadable) lines.push(`  git could not read the repository of ${key}.`);
+  for (const { project, distro } of links.stopped) {
+    lines.push(
+      `  ${distro} is stopped: the branches of ${project} are not read, so as not to start it.`,
+    );
+  }
   return lines;
 }
 
