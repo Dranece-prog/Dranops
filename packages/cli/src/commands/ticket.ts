@@ -16,6 +16,10 @@ import {
   ticketFiltersSpec,
   ticketsSpec,
   ticketSyncsSpec,
+  instancesSpec,
+  pullsSpec,
+  ticketLinks,
+  type ProjectBranches,
   type Project,
   type Ticket,
   type TicketChanges,
@@ -77,6 +81,126 @@ function syncLines(project: Project, sync: TicketSync | undefined, now: string):
       `  The last sync failed ${formatAge(sync.failure.at, now)} ago: ${sync.failure.reason}`,
     );
   }
+  return lines;
+}
+
+/** What a ticket is tied to: its branches, pull requests and instances. */
+export interface TicketLinksView {
+  readonly branches: readonly {
+    readonly project: string;
+    readonly name: string;
+    readonly local: boolean;
+    readonly remote: boolean;
+  }[];
+  readonly pullRequests: readonly {
+    readonly project: string;
+    readonly number: number;
+    readonly title: string;
+    readonly state: string;
+    readonly draft: boolean;
+    readonly branch: string;
+    readonly branchKnown: boolean;
+    readonly url: string;
+  }[];
+  readonly instances: readonly {
+    readonly id: string;
+    readonly state: string;
+    readonly folders: readonly {
+      readonly project: string;
+      readonly path: string;
+      readonly worktree: boolean;
+      readonly branch?: string;
+    }[];
+  }[];
+  /** Projects of the ticket whose repository git could not read. */
+  readonly unreadable: readonly string[];
+}
+
+/**
+ * Reads, without the network, the branches of the ticket's projects (as last
+ * fetched), the pull requests as last synced, and the instances on the ticket.
+ */
+async function linksOf(
+  ctx: Context,
+  ticket: Ticket,
+  projects: readonly Project[],
+): Promise<TicketLinksView> {
+  const keyOf = (id: string) => projects.find((p) => p.id === id)?.key ?? '(removed)';
+  const repos: ProjectBranches[] = [];
+  const unreadable: string[] = [];
+  for (const id of ticket.projectIds) {
+    const project = projects.find((p) => p.id === id);
+    if (!project) continue;
+    const state = await ctx.git(project.environment).state(project.path);
+    if (state === undefined) {
+      unreadable.push(project.key);
+      continue;
+    }
+    repos.push({
+      projectId: project.id,
+      branches: state.branches,
+      ...(state.baseBranch !== undefined ? { baseBranch: state.baseBranch } : {}),
+    });
+  }
+  const pulls = await loadOrFail(ctx.store, pullsSpec);
+  const links = ticketLinks(ticket, repos, pulls);
+  const instances = (await loadOrFail(ctx.store, instancesSpec)).filter(
+    (i) => i.ticket?.id === ticket.ref.id,
+  );
+  return {
+    branches: links.branches.map((b) => ({
+      project: keyOf(b.projectId),
+      name: b.name,
+      local: b.local,
+      remote: b.remote,
+    })),
+    pullRequests: links.pulls.map((p) => ({
+      project: keyOf(p.projectId),
+      number: p.number,
+      title: p.title,
+      state: p.state,
+      draft: p.draft,
+      branch: p.branch,
+      branchKnown: p.branchKnown,
+      url: p.url,
+    })),
+    instances: instances.map((i) => ({
+      id: i.id,
+      state: i.state,
+      folders: (i.folders ?? []).map((f) => ({
+        project: keyOf(f.projectId),
+        path: f.path,
+        worktree: f.worktree,
+        ...(f.branch !== undefined ? { branch: f.branch } : {}),
+      })),
+    })),
+    unreadable,
+  };
+}
+
+function describeLinks(links: TicketLinksView): string[] {
+  const lines: string[] = [];
+  const where = (b: { local: boolean; remote: boolean }) =>
+    b.local && b.remote ? 'local and origin' : b.local ? 'local only' : 'origin only';
+  links.branches.forEach((b, i) => {
+    lines.push(`  ${i === 0 ? 'branches' : '        '}  ${b.project} ${b.name} (${where(b)})`);
+  });
+  links.pullRequests.forEach((p, i) => {
+    const state = `${p.state}${p.draft ? ', draft' : ''}${p.branchKnown ? '' : ', branch not here'}`;
+    lines.push(
+      `  ${i === 0 ? 'pulls   ' : '        '}  ${p.project} #${String(p.number)} (${state}) ${p.title}`,
+    );
+  });
+  links.instances.forEach((inst, i) => {
+    const folder = inst.folders[0];
+    const place = folder
+      ? ` ${folder.worktree ? 'worktree ' : ''}${folder.path}${folder.branch !== undefined ? ` on ${folder.branch}` : ''}`
+      : '';
+    lines.push(
+      `  ${i === 0 ? 'instances' : '         '} ${inst.id.slice(0, 8)} ${inst.state}${place}`,
+    );
+  });
+  for (const key of links.unreadable) lines.push(`  git could not read the repository of ${key}.`);
   return lines;
 }
 
@@ -256,8 +380,9 @@ export async function ticketCommand(args: readonly string[], ctx: Context): Prom
     }
     case 'show': {
       const ticket = target();
+      const links = await linksOf(ctx, ticket, projects);
       if (values.json) {
-        ctx.io.out(json(ticket));
+        ctx.io.out(json({ ...ticket, ...links }));
         return;
       }
       ctx.io.out(`${ticket.ref.id}  ${ticket.title}`);
@@ -274,6 +399,7 @@ export async function ticketCommand(args: readonly string[], ctx: Context): Prom
         if (ticket.milestone !== undefined) ctx.io.out(`  cycle     ${ticket.milestone}`);
       }
       ctx.io.out(`  updated   ${ticket.updatedAt}`);
+      for (const line of describeLinks(links)) ctx.io.out(line);
       if (ticket.body !== '') {
         ctx.io.out('');
         for (const line of ticket.body.split(/\r?\n/)) ctx.io.out(`  ${line}`);
