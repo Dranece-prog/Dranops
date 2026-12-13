@@ -1,10 +1,17 @@
-import { addShell, emptyLayout, type ShellTab, type TerminalLayout } from '@dranops/core';
+import {
+  addShell,
+  AGENT_MARK,
+  AGENT_MARK_ENV,
+  emptyLayout,
+  type ShellTab,
+  type TerminalLayout,
+} from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
 import type { InstanceView, Message, Outcome, WorkspaceView } from '../shared/contract.js';
 import type { HostEvent, TerminalSpec } from './pty-host.js';
 import type { Terminals } from './terminals.js';
-import { Workspace, type WorkspaceDeps } from './workspace.js';
+import { AGENT_QUIET_MS, Workspace, type WorkspaceDeps } from './workspace.js';
 
 /** Terminals that record what they are asked; the test speaks for their programs. */
 class FakeTerminals implements Terminals {
@@ -73,7 +80,7 @@ function setup(
   const views: WorkspaceView[] = [];
   const notices: Message[] = [];
   const cliCalls: string[][] = [];
-  const pending: (() => void)[] = [];
+  const pending: { run: () => void; ms: number }[] = [];
   let ids = 0;
   const deps: WorkspaceDeps = {
     terminals,
@@ -105,12 +112,12 @@ function setup(
       return `id-${String(ids)}`;
     },
     timers: {
-      set: (run) => {
-        pending.push(run);
+      set: (run, ms) => {
+        pending.push({ run, ms });
         return run;
       },
       clear: (handle) => {
-        const at = pending.indexOf(handle as () => void);
+        const at = pending.findIndex((p) => p.run === handle);
         if (at >= 0) pending.splice(at, 1);
       },
     },
@@ -119,7 +126,13 @@ function setup(
   };
   const workspace = new Workspace(deps);
   const flush = () => {
-    for (const run of pending.splice(0)) run();
+    for (const { run } of pending.splice(0)) run();
+  };
+  /** The terminal has been quiet long enough: only those timers run. */
+  const quiet = () => {
+    const due = pending.filter((p) => p.ms === AGENT_QUIET_MS);
+    for (const p of due) pending.splice(pending.indexOf(p), 1);
+    for (const { run } of due) run();
   };
   const event = (e: HostEvent) => {
     workspace.terminalEvent(e);
@@ -130,6 +143,7 @@ function setup(
     notices,
     cliCalls,
     flush,
+    quiet,
     event,
     stored: () => layouts,
     last: () => views.at(-1),
@@ -187,6 +201,28 @@ describe('Workspace', () => {
     expect(t.last()?.instances['id-1']?.session?.ready).toBe(true);
     t.workspace.input('shell-nope', 'x');
     expect(t.terminals.written).toHaveLength(1);
+  });
+
+  it('lets what is typed through once the agent has drawn something and waits, before its hooks run', async () => {
+    // The agent may ask a question (trust this folder?) before any hook runs.
+    const t = setup();
+    await t.workspace.init([]);
+    await t.workspace.launch({});
+    const out = (data: string) => {
+      t.event({ type: 'data', id: 'session-id-1', data, seq: 1 });
+    };
+    t.workspace.input('session-id-1', '\x1b[B\r');
+    out('Instance id-1 starting\r\n');
+    t.quiet();
+    expect(t.terminals.written).toEqual([]);
+    out(`${AGENT_MARK}`);
+    t.quiet();
+    expect(t.terminals.written).toEqual([]);
+    out('Trust this folder?');
+    out(' > No  Yes');
+    t.quiet();
+    expect(t.terminals.written).toEqual(['session-id-1: \x1b[B\r']);
+    expect(t.terminals.opened.get('session-id-1')?.env).toMatchObject({ [AGENT_MARK_ENV]: '1' });
   });
 
   it('tells the user when a session never got ready', async () => {
