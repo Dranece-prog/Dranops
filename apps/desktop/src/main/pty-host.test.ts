@@ -83,14 +83,6 @@ describe('ptyHost', () => {
     expect(host.replay('t1')).toBeUndefined();
   });
 
-  it('shows the intro first, then what the program prints', () => {
-    const { host, ptys, events, flush } = setup();
-    host.open('t1', { ...spec, intro: 'before\r\n' });
-    ptys[0]?.say('after');
-    flush();
-    expect(events).toEqual([{ type: 'data', id: 't1', data: 'before\r\nafter', seq: 1 }]);
-  });
-
   it('refuses a second terminal with the same id', () => {
     const { host } = setup();
     host.open('t1', spec);
@@ -110,7 +102,7 @@ describe('ptyHost', () => {
       { type: 'data', id: 't1', data: 'ab', seq: 1 },
       { type: 'data', id: 't1', data: 'c', seq: 2 },
     ]);
-    expect(host.replay('t1')).toEqual({ text: 'abc', seq: 2 });
+    expect(host.replay('t1')).toEqual({ text: 'abc', seq: 2, cols: spec.cols });
   });
 
   it('replays only what was sent, so a later batch is neither lost nor doubled', () => {
@@ -119,7 +111,7 @@ describe('ptyHost', () => {
     ptys[0]?.say('sent');
     flush();
     ptys[0]?.say(' pending');
-    expect(host.replay('t1')).toEqual({ text: 'sent', seq: 1 });
+    expect(host.replay('t1')).toEqual({ text: 'sent', seq: 1, cols: spec.cols });
     flush();
     expect(events.at(-1)).toEqual({ type: 'data', id: 't1', data: ' pending', seq: 2 });
   });
@@ -157,7 +149,7 @@ describe('ptyHost', () => {
       { type: 'data', id: 't1', data: 'bye', seq: 1 },
       { type: 'exit', id: 't1', code: 3 },
     ]);
-    expect(host.replay('t1')).toEqual({ text: 'bye', seq: 1, exitCode: 3 });
+    expect(host.replay('t1')).toEqual({ text: 'bye', seq: 1, cols: spec.cols, exitCode: 3 });
     host.resize('t1', 100, 40);
     expect(ptys[0]?.sizes).toEqual([]);
   });

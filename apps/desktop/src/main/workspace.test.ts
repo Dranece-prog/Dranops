@@ -20,7 +20,7 @@ class FakeTerminals implements Terminals {
   }
   replay(id: string) {
     return Promise.resolve(
-      this.opened.has(id) ? { text: this.outputs.get(id) ?? '', seq: 1 } : undefined,
+      this.opened.has(id) ? { text: this.outputs.get(id) ?? '', seq: 1, cols: 100 } : undefined,
     );
   }
   write(id: string, data: string) {
@@ -85,6 +85,7 @@ function setup(options: { stored?: TerminalLayout[]; cli?: (args: string[]) => O
       cliCalls.push(args);
       return Promise.resolve(options.cli?.(args) ?? { ok: true });
     },
+    screenText: (output, cols) => Promise.resolve(`${String(cols)}: ${output}`),
     newId: () => {
       ids += 1;
       return `id-${String(ids)}`;
@@ -328,7 +329,8 @@ describe('Workspace', () => {
     await t.workspace.init([view('a', { status: 'ended' }), view('b', { status: 'idle' })]);
     expect([...t.terminals.opened.keys()]).toEqual(['session-a', 'shell-sh']);
     expect(t.terminals.opened.get('shell-sh')).toMatchObject({ cwd: 'C:\\work\\api\\src' });
-    expect(t.terminals.opened.get('shell-sh')?.intro).toContain('PS> dir');
+    // Shown above the shell: a new shell's console starts on a clear screen.
+    expect(t.last()?.instances.a?.shells[0]?.previous).toBe('PS> dir\r\n');
     expect(t.last()?.instances.a?.active).toBe('sh');
   });
 
@@ -336,9 +338,10 @@ describe('Workspace', () => {
     const t = setup();
     await t.workspace.init([view('a')]);
     await t.workspace.openShell('a');
-    t.terminals.outputs.set('shell-id-1', '\x1b[32mPS C:\\work>\x1b[0m git status\r\n');
+    t.terminals.outputs.set('shell-id-1', 'PS C:\\work> git status');
     await t.workspace.saveTails();
     t.flush();
-    expect(t.stored()[0]?.shells[0]?.tail).toBe('PS C:\\work> git status\r\n');
+    expect(t.stored()[0]?.shells[0]?.tail).toBe('100: PS C:\\work> git status');
+    expect(t.last()?.instances.a?.shells[0]?.previous).toBeUndefined();
   });
 });
