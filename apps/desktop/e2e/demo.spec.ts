@@ -103,6 +103,10 @@ test('shows the session in a terminal, which answers what is typed', async () =>
   page.on('console', (message) => {
     if (message.text().includes('Content Security Policy')) refused.push(message.text());
   });
+  // A small screen, as on a CI runner: the terminal must still be in view.
+  await running.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setSize(800, 600),
+  );
   await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
   const terminal = page.locator('.terminals .xterm-rows');
   await expect(terminal).toContainText('The layout test passes.');
