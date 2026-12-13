@@ -159,7 +159,7 @@ describe('a second instance on a project', () => {
     const [first] = await instances(ctx);
     await ok(ctx, 'sleep', short(first?.id));
     expect((await refused(ctx, 'start', '--ticket', 'API-1')).split('\n')).toEqual([
-      'feat/API-1_rate-limit is checked out in the project folder: git cannot check it out twice. Choose another with --branch <name>.',
+      'feat/API-1_rate-limit is checked out in the project folder: git cannot check it out twice. Archive the instance working there first, or choose another branch with --branch <name>.',
       `Instance ${short(first?.id)} already works on API-1: continue it with dranops resume API-1.`,
       'Or start on the current branch with --no-branch.',
     ]);

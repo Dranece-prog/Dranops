@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   branchName,
   branchSlug,
+  branchSuggestions,
+  freeBranchName,
   isValidBranchName,
   preflight,
   ticketBranches,
@@ -292,6 +294,91 @@ describe('preflight', () => {
   it('notes a detached HEAD when it is about to change', () => {
     expect(preflight(state({ current: undefined }), request, NOW).warnings).toEqual([
       'HEAD is detached (not on any branch).',
+    ]);
+  });
+});
+
+describe('branch suggestions', () => {
+  const branches = [
+    main,
+    local('feat/API-1_rate-limit'),
+    remoteOnly('fix/API-1-retry'),
+    local('feat/API-1_old'),
+  ];
+
+  it('leaves out branches merged into the base and those of a pull request closed unmerged', () => {
+    const found = branchSuggestions(
+      'API-1',
+      { branches, merged: ['feat/API-1_old'], baseBranch: 'main' },
+      ['fix/API-1-retry'],
+    );
+    expect(found.map((b) => b.name)).toEqual(['feat/API-1_rate-limit']);
+  });
+
+  it('joins the only branch left, rather than asking to choose', () => {
+    const result = preflight(
+      state({ branches, merged: ['feat/API-1_old'] }),
+      { ...request, exclude: ['fix/API-1-retry'] },
+      NOW,
+    );
+    expect(result.plan).toEqual({ mode: 'join', name: 'feat/API-1_rate-limit', remoteOnly: false });
+  });
+
+  it('creates a new branch when the only one is merged, under a name not taken', () => {
+    const done = local('feat/API-1_rate-limit');
+    const result = preflight(state({ branches: [main, done], merged: [done.name] }), request, NOW);
+    expect(result.plan).toEqual({ mode: 'create', name: 'feat/API-1_rate-limit-2', from: 'main' });
+  });
+
+  it('finds a free name', () => {
+    expect(freeBranchName('feat/x', [local('feat/x'), local('feat/x-2')])).toBe('feat/x-3');
+    expect(freeBranchName('feat/y', [local('feat/x')])).toBe('feat/y');
+  });
+});
+
+describe('preflight for a job that only reads', () => {
+  const branch = local('feat/API-1_rate-limit');
+  const readOnly = { ...request, readOnly: true };
+
+  it('joins the ticket branch, and creates none', () => {
+    expect(preflight(state({ branches: [main, branch] }), readOnly, NOW).plan).toEqual({
+      mode: 'join',
+      name: branch.name,
+      remoteOnly: false,
+    });
+    const none = preflight(state(), readOnly, NOW);
+    expect(none.plan).toEqual({ mode: 'stay' });
+    expect(none.warnings).toContain('No branch carries API-1 yet: this job looks at main.');
+  });
+
+  it('takes the branch at its commit, on no branch, when the project folder holds it', () => {
+    const held = state({ current: branch.name, branches: [main, branch] });
+    const result = preflight(held, { ...readOnly, worktree: true }, NOW);
+    expect(result.plan).toEqual({ mode: 'detached', from: branch.name });
+    expect(result.blockers).toEqual([]);
+    expect(result.warnings[0]).toBe(
+      'feat/API-1_rate-limit is checked out in the project folder: this job gets a worktree at its last commit, on no branch, and cannot commit on it.',
+    );
+  });
+
+  it('does the same when another worktree holds it', () => {
+    const held = state({
+      branches: [main, branch],
+      worktrees: [{ path: '/data/worktrees/API/1', branch: branch.name }],
+    });
+    expect(preflight(held, readOnly, NOW).plan).toEqual({ mode: 'detached', from: branch.name });
+  });
+
+  it('still refuses a job that commits on a branch held elsewhere, saying what to do', () => {
+    const held = state({ current: branch.name, branches: [main, branch] });
+    expect(preflight(held, { ...request, worktree: true }, NOW).blockers).toEqual([
+      'feat/API-1_rate-limit is checked out in the project folder: git cannot check it out twice. Archive the instance working there first, or choose another branch with --branch <name>.',
+    ]);
+  });
+
+  it('refuses a branch that does not exist rather than creating it', () => {
+    expect(preflight(state(), { ...readOnly, branch: 'feat/none' }, NOW).blockers).toEqual([
+      'feat/none does not exist: a job that only reads a branch does not create one.',
     ]);
   });
 });

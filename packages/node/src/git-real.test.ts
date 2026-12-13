@@ -207,3 +207,24 @@ describe('worktrees on real repositories', () => {
     await probe.removeWorktree(root, place, false);
   });
 });
+
+describe('merged branches on real repositories', () => {
+  const probe = hostGit();
+
+  it('names a branch merged into the base, not one just made from it nor one with its own work', async () => {
+    const repo = path.join(base, 'merged');
+    mkdirSync(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    commit(repo, 'a.txt', 'one\n');
+    git(repo, 'switch', '-q', '-c', 'feat/API-3_done');
+    commit(repo, 'b.txt', 'done\n');
+    git(repo, 'switch', '-q', 'main');
+    git(repo, 'merge', '-q', '--no-ff', '-m', 'merge', 'feat/API-3_done');
+    git(repo, 'branch', '-q', 'feat/API-4_fresh');
+    git(repo, 'switch', '-q', '-c', 'feat/API-5_open');
+    commit(repo, 'c.txt', 'open\n');
+    git(repo, 'switch', '-q', 'main');
+    const state = await probe.state((await probe.root(repo)) ?? '');
+    expect(state?.merged).toEqual(['feat/API-3_done']);
+  });
+});

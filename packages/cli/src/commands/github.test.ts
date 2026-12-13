@@ -341,3 +341,46 @@ describe('ticket show for a project in WSL', () => {
     );
   });
 });
+
+describe('start on a GitHub ticket', () => {
+  it('leaves out branches merged, and the branch of a pull request closed unmerged', async () => {
+    const ctx = await linked({
+      gitStates: {
+        'host /work/web-shop': {
+          current: 'main',
+          tracked: 0,
+          untracked: 0,
+          baseBranch: 'main',
+          hasRemote: true,
+          branches: [
+            { name: 'main', local: true, remote: true },
+            { name: 'feat/GH-12_fix', local: true, remote: true },
+            { name: 'fix/GH-12-retry', local: false, remote: true },
+            { name: 'feat/GH-12_first', local: true, remote: true },
+          ],
+          merged: ['feat/GH-12_first'],
+          fetchedAt: '2025-12-31T00:00:00Z',
+        },
+      },
+      gh: answers(
+        [issue(12)],
+        [],
+        [
+          {
+            number: 41,
+            title: 'GH-12: retry',
+            state: 'CLOSED',
+            headRefName: 'fix/GH-12-retry',
+            isDraft: false,
+            url: `https://github.com/${REPO}/pull/41`,
+            updatedAt: 'd',
+          },
+        ],
+      ),
+      wslAgents: {},
+    });
+    await ok(ctx, 'project', 'set', 'web', '--github', REPO, '--ticket-key', 'GH');
+    await ok(ctx, 'ticket', 'sync');
+    expect(await ok(ctx, 'start', '--ticket', 'GH-12')).toContain('On branch feat/GH-12_fix.');
+  });
+});

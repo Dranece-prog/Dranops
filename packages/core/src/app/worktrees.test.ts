@@ -137,7 +137,7 @@ describe('preflight for a worktree', () => {
 
   it('refuses a branch already checked out in the project folder', () => {
     expect(preflight(state, { code: 'API-1', title: 'First', ...worktree }, NOW).blockers).toEqual([
-      'feat/API-1_first is checked out in the project folder: git cannot check it out twice. Choose another with --branch <name>.',
+      'feat/API-1_first is checked out in the project folder: git cannot check it out twice. Archive the instance working there first, or choose another branch with --branch <name>.',
     ]);
   });
 
@@ -149,13 +149,13 @@ describe('preflight for a worktree', () => {
       worktrees: [{ path: '/data/worktrees/API/aaaa', branch: 'feat/API-3_x' }],
     };
     expect(preflight(elsewhere, { code: 'API-3', title: 'x', ...worktree }, NOW).blockers).toEqual([
-      'feat/API-3_x is checked out in /data/worktrees/API/aaaa: git cannot check it out twice. Choose another with --branch <name>.',
+      'feat/API-3_x is checked out in /data/worktrees/API/aaaa: git cannot check it out twice. Archive the instance working there first, or choose another branch with --branch <name>.',
     ]);
     // Switching the project folder to it is refused the same way.
     expect(
       preflight({ ...elsewhere, tracked: 0 }, { code: 'API-3', title: 'x' }, NOW).blockers,
     ).toEqual([
-      'feat/API-3_x is checked out in /data/worktrees/API/aaaa: git cannot check it out twice. Choose another with --branch <name>.',
+      'feat/API-3_x is checked out in /data/worktrees/API/aaaa: git cannot check it out twice. Archive the instance working there first, or choose another branch with --branch <name>.',
     ]);
   });
 
