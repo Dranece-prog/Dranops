@@ -132,3 +132,53 @@ test('stops a session after asking, and resumes it', async () => {
   await panel.getByRole('button', { name: 'Resume here' }).click();
   await expect(panel.locator('.xterm-rows')).toContainText('three sections');
 });
+
+test('copies and pastes text with accents through the clipboard, and searches', async () => {
+  running = await launchDemo();
+  const { page, app } = running;
+  // The user's clipboard is put back as it was.
+  const saved = await app.evaluate(({ clipboard }) => clipboard.readText());
+  try {
+    await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
+    const panel = page.locator('.terminals');
+    await panel.locator('.xterm').click();
+    await page.keyboard.type('café déjà');
+    await panel.getByRole('button', { name: 'Copy all' }).click();
+    await expect(panel.getByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain('> café déjà');
+
+    await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), 'naïve ü\nsecond');
+    await panel.locator('.xterm').click();
+    await page.keyboard.press('Control+V');
+    const rows = panel.locator('.xterm-rows');
+    await expect(rows).toContainText('café déjànaïve ü');
+    await expect(rows).toContainText('> second');
+
+    await page.keyboard.press('Control+Shift+F');
+    const search = panel.getByRole('searchbox', { name: 'Search' });
+    await search.fill('layout test');
+    await search.press('Enter');
+    await expect(panel).not.toContainText('Not found');
+    await search.fill('nowhere to be seen');
+    await search.press('Enter');
+    await expect(panel).toContainText('Not found');
+  } finally {
+    await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), saved);
+  }
+});
+
+test('shows messages over the window, without moving the terminals', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.instances button.row', { hasText: 'DOCS-1' }).click();
+  const before = await page.locator('.terminals').boundingBox();
+  // In the demo, archiving is refused with a message.
+  await page.locator('.terminals').getByRole('button', { name: 'Stop the session' }).click();
+  await page
+    .locator('.terminals')
+    .getByRole('button', { name: 'Stop it: the agent is closed' })
+    .click();
+  await page.locator('.terminals').getByRole('button', { name: 'Archive' }).click();
+  await expect(page.locator('.messages')).toContainText('demo');
+  expect(await page.locator('.terminals').boundingBox()).toEqual(before);
+});
