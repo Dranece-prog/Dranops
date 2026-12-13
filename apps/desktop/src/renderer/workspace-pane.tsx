@@ -217,14 +217,7 @@ export function TerminalsPanel({
       {shown ? (
         <div className="terminal-body">
           {!shown.running && <p className="muted terminal-note">{t('shell.ended')}</p>}
-          {shown.previous !== undefined && (
-            <details className="previous" open>
-              <summary>{t('shell.previous')}</summary>
-              <pre>
-                <Data>{shown.previous}</Data>
-              </pre>
-            </details>
-          )}
+          <Previous text={shown.previous} t={t} />
           <TerminalPane id={shown.terminalId} views={views} api={api} wsl={shellWsl} t={t} />
         </div>
       ) : session ? (
@@ -238,6 +231,7 @@ export function TerminalsPanel({
           </div>
           {pinned && (
             <div className="terminal-column">
+              <Previous text={pinned.previous} t={t} />
               <TerminalPane id={pinned.terminalId} views={views} api={api} wsl={shellWsl} t={t} />
             </div>
           )}
@@ -246,6 +240,19 @@ export function TerminalsPanel({
         <p className="empty">{t('session.closed')}</p>
       )}
     </section>
+  );
+}
+
+/** What a reopened shell showed before the restart: its new console starts on a clear screen. */
+function Previous({ text, t }: { readonly text: string | undefined; readonly t: Translate }) {
+  if (text === undefined) return null;
+  return (
+    <details className="previous" open>
+      <summary>{t('shell.previous')}</summary>
+      <pre>
+        <Data>{text}</Data>
+      </pre>
+    </details>
   );
 }
 

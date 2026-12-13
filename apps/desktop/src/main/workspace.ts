@@ -83,6 +83,8 @@ export const AGENT_QUIET_MS = 1000;
 
 /** Layouts are written this long after the last change, not on every keystroke. */
 const SAVE_DELAY_MS = 500;
+/** Lines of a shell's output kept for after a restart, as `screenText` keeps them. */
+const TAIL_LINES = 300;
 const COLS = 120;
 const ROWS = 30;
 
@@ -313,7 +315,13 @@ export class Workspace {
     for (const [terminalId, shell] of this.shells) {
       const replay = await this.deps.terminals.replay(terminalId);
       if (replay === undefined) continue;
-      const text = await this.deps.screenText(replay.text, replay.cols);
+      const now = await this.deps.screenText(replay.text, replay.cols);
+      // What came before the last restart stays, under what this shell has shown since.
+      const before = this.previous.get(shell.shellId);
+      const text =
+        before === undefined
+          ? now
+          : [...before.split('\n'), ...now.split('\n')].slice(-TAIL_LINES).join('\n');
       this.change(shell.key, (l) => shellTail(l, shell.shellId, text));
     }
   }
