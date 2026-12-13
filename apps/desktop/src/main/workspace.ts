@@ -33,7 +33,7 @@ import type {
 import { InputGate } from './input-gate.js';
 import type { HostEvent, TerminalSpec } from './pty-host.js';
 import type { Timers } from './scheduler.js';
-import { cwdFromOutput, plainTail, type Launch, type Program } from './shells.js';
+import { cwdFromOutput, type Launch, type Program } from './shells.js';
 import type { Terminals } from './terminals.js';
 
 export interface WorkspaceDeps {
@@ -54,6 +54,8 @@ export interface WorkspaceDeps {
   };
   /** Runs `dranops <args>` without a terminal. */
   readonly runCli: (args: string[]) => Promise<Outcome>;
+  /** The lines an output shows on a screen this wide. */
+  readonly screenText: (output: string, cols: number) => Promise<string>;
   readonly newId: () => string;
   readonly timers: Timers;
   readonly push: (view: WorkspaceView) => void;
@@ -80,17 +82,13 @@ interface Session {
 const sessionTerminal = (key: string) => `session-${key}`;
 const shellTerminal = (shellId: string) => `shell-${shellId}`;
 
-/** What a reopened shell shows first: its last output, dimmed, then a line. */
-function intro(tail: string | undefined): string | undefined {
-  if (tail === undefined || tail === '') return undefined;
-  return `\x1b[2m${tail.replace(/\r?\n/g, '\r\n')}\x1b[0m\r\n\x1b[2m${'─'.repeat(40)}\x1b[0m\r\n`;
-}
-
 export class Workspace {
   private layouts: TerminalLayout[] = [];
   private readonly sessions = new Map<string, Session>();
   /** Shell terminal id → its instance and shell. */
   private readonly shells = new Map<string, { key: string; shellId: string; running: boolean }>();
+  /** What reopened shells showed before the restart, by shell id. */
+  private readonly previous = new Map<string, string>();
   private views = new Map<string, InstanceView>();
   private saveTimer: unknown;
 
@@ -116,7 +114,10 @@ export class Workspace {
     this.layouts = [...plan.layouts];
     for (const key of plan.resume) await this.openSession(key, { kind: 'resume', id: key });
     for (const { instanceId, shell } of plan.shells) {
-      await this.startShell(instanceId, shell.id, shell.environment, shell.cwd, intro(shell.tail));
+      const started = await this.startShell(instanceId, shell.id, shell.environment, shell.cwd);
+      if (started.ok && shell.tail !== undefined && shell.tail !== '') {
+        this.previous.set(shell.id, shell.tail);
+      }
     }
     if (plan.layouts.length !== stored.length) this.save();
     this.publish();
@@ -245,7 +246,7 @@ export class Workspace {
     const environment = place ? parseEnvironment(place.environment) : undefined;
     if (!place || !environment) return { ok: false, error: { key: 'error.gone' } };
     const shellId = this.deps.newId();
-    const outcome = await this.startShell(key, shellId, environment, place.path, undefined);
+    const outcome = await this.startShell(key, shellId, environment, place.path);
     if (!outcome.ok) return outcome;
     this.change(key, (l) => addShell(l, { id: shellId, cwd: place.path, environment }));
     this.publish();
@@ -256,6 +257,7 @@ export class Workspace {
     const terminalId = shellTerminal(shellId);
     this.deps.terminals.close(terminalId);
     this.shells.delete(terminalId);
+    this.previous.delete(shellId);
     this.change(key, (l) => closeShell(l, shellId));
     this.publish();
   }
@@ -275,7 +277,8 @@ export class Workspace {
     for (const [terminalId, shell] of this.shells) {
       const replay = await this.deps.terminals.replay(terminalId);
       if (replay === undefined) continue;
-      this.change(shell.key, (l) => shellTail(l, shell.shellId, plainTail(replay.text)));
+      const text = await this.deps.screenText(replay.text, replay.cols);
+      this.change(shell.key, (l) => shellTail(l, shell.shellId, text));
     }
   }
 
@@ -314,11 +317,13 @@ export class Workspace {
           : {}),
         shells: layout.shells.map((s) => {
           const terminalId = shellTerminal(s.id);
+          const previous = this.previous.get(s.id);
           return {
             id: s.id,
             terminalId,
             cwd: s.cwd,
             running: this.shells.get(terminalId)?.running === true,
+            ...(previous !== undefined ? { previous } : {}),
           };
         }),
         active: layout.active,
@@ -363,15 +368,11 @@ export class Workspace {
     shellId: string,
     environment: { kind: string; distro?: string },
     cwd: string,
-    shown: string | undefined,
   ): Promise<Outcome> {
     const side = environment.kind === 'wsl' ? `wsl:${environment.distro ?? ''}` : 'host';
     const program = this.deps.programs.shell(side, cwd);
     const terminalId = shellTerminal(shellId);
-    const opened = await this.deps.terminals.open(terminalId, {
-      ...this.spec(program),
-      ...(shown !== undefined ? { intro: shown } : {}),
-    });
+    const opened = await this.deps.terminals.open(terminalId, this.spec(program));
     if (!opened.ok) {
       return { ok: false, error: { key: 'error.terminal', params: { reason: opened.error } } };
     }

@@ -85,6 +85,8 @@ export interface TerminalReplay {
   readonly text: string;
   /** Output batches numbered up to this one are in the text; later ones come as events. */
   readonly seq: number;
+  /** The width its output was drawn for. */
+  readonly cols: number;
   /** Set once the program has ended. */
   readonly exitCode?: number;
 }
@@ -104,6 +106,8 @@ export interface InstanceTerminals {
     /** The folder the shell is in. */
     readonly cwd: string;
     readonly running: boolean;
+    /** What it showed before the app restarted; its new console starts on a clear screen. */
+    readonly previous?: string;
   }[];
   /** `session` or a shell's id. */
   readonly active: string;

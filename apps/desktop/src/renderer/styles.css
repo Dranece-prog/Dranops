@@ -479,3 +479,16 @@ button {
   margin-top: 12px;
   color: var(--muted);
 }
+
+.previous {
+  margin: 4px 8px;
+  color: var(--muted);
+}
+
+.previous pre {
+  max-height: 30vh;
+  margin: 4px 0 0;
+  overflow: auto;
+  font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+}

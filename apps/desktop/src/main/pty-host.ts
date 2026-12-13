@@ -24,8 +24,6 @@ export interface TerminalSpec {
   readonly env?: Readonly<Record<string, string>>;
   readonly cols: number;
   readonly rows: number;
-  /** Shown before the program's own output: what a reopened shell printed last time. */
-  readonly intro?: string;
 }
 
 export type HostEvent =
@@ -36,6 +34,8 @@ export interface Replay {
   readonly text: string;
   /** The number of the last batch the text holds: later batches come as events. */
   readonly seq: number;
+  /** The width the output was drawn for. */
+  readonly cols: number;
   readonly exitCode?: number;
 }
 
@@ -89,13 +89,12 @@ export function ptyHost(deps: {
       const t: Running = {
         pty,
         buffer: new OutputBuffer(deps.bufferChars ?? BUFFER_CHARS),
-        pending: spec.intro ?? '',
+        pending: '',
         seq: 0,
         cols: spec.cols,
         rows: spec.rows,
       };
       terminals.set(id, t);
-      if (t.pending !== '') timer ??= deps.timers.set(flushAll, FLUSH_MS);
       pty.onData((data) => {
         if (terminals.get(id) !== t) return;
         t.pending += data;
@@ -134,6 +133,7 @@ export function ptyHost(deps: {
       return {
         text: t.buffer.text(),
         seq: t.seq,
+        cols: t.cols,
         ...(t.exitCode !== undefined ? { exitCode: t.exitCode } : {}),
       };
     },

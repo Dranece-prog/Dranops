@@ -23,7 +23,7 @@ export function demoTerminals(emit: (event: HostEvent) => void): Terminals & {
   script(id: string, text: string): void;
 } {
   const scripts = new Map<string, string>();
-  const open = new Map<string, { text: string; seq: number; line: string }>();
+  const open = new Map<string, { text: string; seq: number; line: string; cols: number }>();
 
   function say(id: string, data: string): void {
     const t = open.get(id);
@@ -40,13 +40,13 @@ export function demoTerminals(emit: (event: HostEvent) => void): Terminals & {
     open(id, spec) {
       if (open.has(id))
         return Promise.resolve({ ok: false, error: `Terminal ${id} is already open.` });
-      open.set(id, { text: '', seq: 0, line: '' });
-      say(id, (spec.intro ?? '') + (scripts.get(id) ?? '> '));
+      open.set(id, { text: '', seq: 0, line: '', cols: spec.cols });
+      say(id, scripts.get(id) ?? '> ');
       return Promise.resolve({ ok: true });
     },
     replay(id) {
       const t = open.get(id);
-      return Promise.resolve(t ? { text: t.text, seq: t.seq } : undefined);
+      return Promise.resolve(t ? { text: t.text, seq: t.seq, cols: t.cols } : undefined);
     },
     write(id, data) {
       const t = open.get(id);

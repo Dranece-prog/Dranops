@@ -1,7 +1,7 @@
 import { HOST, wsl } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
-import { cwdFromOutput, launchArgs, plainTail, shellProgram } from './shells.js';
+import { cwdFromOutput, launchArgs, shellProgram } from './shells.js';
 
 describe('shellProgram', () => {
   it('runs PowerShell on Windows, the newer one when installed, reporting its folder', () => {
@@ -50,14 +50,6 @@ describe('cwdFromOutput', () => {
     expect(cwdFromOutput('\x1b]7;file://box/home/user/my%20api\x07$ ')).toBe('/home/user/my api');
     expect(cwdFromOutput('\x1b]9;9;C:\\a\x07 \x1b]9;9;C:\\b\x07')).toBe('C:\\b');
     expect(cwdFromOutput('no folder here')).toBeUndefined();
-  });
-});
-
-describe('plainTail', () => {
-  it('keeps the text of the last lines, without colours or cursor moves', () => {
-    expect(plainTail('\x1b[32mok\x1b[0m\r\n\x1b[2K\x1b]0;title\x07PS C:\\work> dir\r\n')).toBe(
-      'ok\r\nPS C:\\work> dir\r\n',
-    );
   });
 });
 

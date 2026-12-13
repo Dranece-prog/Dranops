@@ -22,6 +22,7 @@ import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
 import { runCli } from './cli-runner.js';
+import { screenText } from './screen-text.js';
 import { DEMO_SCREENS, demoSource } from './demo-source.js';
 import { appUserModelId } from './identity.js';
 import { handleAll, push } from './ipc.js';
@@ -169,6 +170,7 @@ function start(): void {
             },
             args,
           ),
+    screenText,
     newId: () => randomUUID(),
     timers,
     push: (view) => {

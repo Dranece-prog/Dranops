@@ -217,6 +217,14 @@ export function TerminalsPanel({
       {shown ? (
         <div className="terminal-body">
           {!shown.running && <p className="muted terminal-note">{t('shell.ended')}</p>}
+          {shown.previous !== undefined && (
+            <details className="previous" open>
+              <summary>{t('shell.previous')}</summary>
+              <pre>
+                <Data>{shown.previous}</Data>
+              </pre>
+            </details>
+          )}
           <TerminalPane id={shown.terminalId} views={views} api={api} wsl={shellWsl} t={t} />
         </div>
       ) : session ? (

@@ -83,17 +83,6 @@ export function cwdFromOutput(output: string): string | undefined {
   return found?.path === '' ? undefined : found?.path;
 }
 
-// Escape sequences: OSC (to BEL or ESC \), CSI, then any other two-byte one.
-const SEQUENCES = new RegExp(
-  `\\x1b\\][^\\x07\\x1b]*${ST}|\\x1b\\[[0-?]*[ -/]*[@-~]|\\x1b[@-Z\\\\-_]`,
-  'g',
-);
-
-/** Output as plain text: colours, titles and cursor moves removed. */
-export function plainTail(output: string): string {
-  return output.replace(SEQUENCES, '');
-}
-
 export type Launch =
   | {
       readonly kind: 'start';

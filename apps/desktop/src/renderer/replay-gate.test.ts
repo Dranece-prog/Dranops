@@ -9,7 +9,7 @@ describe('ReplayGate', () => {
     gate.data('b', 2);
     gate.data('c', 3);
     expect(written).toEqual([]);
-    gate.replay({ text: 'ab', seq: 2 });
+    gate.replay({ text: 'ab', seq: 2, cols: 80 });
     expect(written).toEqual(['ab', 'c']);
     gate.data('d', 4);
     expect(written).toEqual(['ab', 'c', 'd']);
@@ -18,7 +18,7 @@ describe('ReplayGate', () => {
   it('drops a batch it has already written', () => {
     const written: string[] = [];
     const gate = new ReplayGate((data) => written.push(data));
-    gate.replay({ text: 'x', seq: 1 });
+    gate.replay({ text: 'x', seq: 1, cols: 80 });
     gate.data('x', 1);
     gate.data('y', 2);
     gate.data('y', 2);
