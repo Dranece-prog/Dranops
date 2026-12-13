@@ -178,6 +178,47 @@ test('copies and pastes text with accents through the clipboard, and searches', 
   }
 });
 
+test('a terminal still follows its output after it changed height while hidden', async () => {
+  running = await launchDemo();
+  const { page, app } = running;
+  const resizeTo = (height: number) =>
+    app.evaluate(
+      ({ BrowserWindow }, h) => BrowserWindow.getAllWindows()[0]?.setSize(1000, h),
+      height,
+    );
+  await resizeTo(800);
+  await page.locator('.instances button.row', { hasText: 'API-1' }).click();
+  const panel = page.locator('.terminals');
+  await panel.getByRole('button', { name: 'New shell' }).click();
+  const shellTab = panel.getByRole('tab', { name: 'api' });
+  await expect(shellTab).toHaveAttribute('aria-selected', 'true');
+  const shell = panel.locator('.terminal-surface');
+  const id = (await shell.getAttribute('data-terminal')) ?? '';
+  // Output the program writes on its own: typing in the terminal would scroll it down.
+  const output = (lines: string[]) =>
+    page.evaluate(
+      async ({ terminal, data }) => {
+        const api = (
+          window as unknown as { dranops: { invoke: (...args: string[]) => Promise<unknown> } }
+        ).dranops;
+        await api.invoke('terminal:write', terminal, data);
+      },
+      { terminal: id, data: lines.map((line) => `${line}\r`).join('') },
+    );
+  const numbered = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => `line-${String(from + index)}`);
+  await output(numbered(1, 40));
+  await expect(shell.locator('.xterm-rows')).toContainText('line-40');
+
+  await panel.getByRole('tab', { name: 'Session' }).click();
+  await output(numbered(41, 10));
+  await resizeTo(740);
+  await shellTab.click();
+  await expect(shell.locator('.xterm-rows')).toContainText('line-50');
+  await output(numbered(51, 40));
+  await expect(shell.locator('.xterm-rows')).toContainText('line-90');
+});
+
 test('shows messages over the window, without moving the terminals', async () => {
   running = await launchDemo();
   const { page } = running;
