@@ -44,6 +44,28 @@ async function withTicket(extra: TestSetup = {}): Promise<TestContext> {
 }
 
 describe('start', () => {
+  it('takes the id of the new instance when given, as the desktop app does', async () => {
+    const ctx = await withTicket();
+    const id = '0b6f1c2e-5d4a-4e8b-9a37-2f1e6c8d9b10';
+    await ok(ctx, 'start', '--ticket', 'API-1', '--id', id);
+    expect((await instances(ctx))[0]?.id).toBe(id);
+    expect(ctx.launches[0]?.instanceId).toBe(id);
+  });
+
+  it('refuses an id that is not a UUID, or one already taken, before anything starts', async () => {
+    const ctx = await withTicket();
+    expect(await refused(ctx, 'start', '--ticket', 'API-1', '--id', 'mine')).toBe(
+      '"mine" is not an instance id (a UUID).',
+    );
+    const id = '0b6f1c2e-5d4a-4e8b-9a37-2f1e6c8d9b10';
+    await ok(ctx, 'start', '--ticket', 'API-1', '--id', id, '--no-branch');
+    expect(await refused(ctx, 'start', '--project', 'API', '--id', id)).toBe(
+      'An instance with the id 0b6f1c2e-5d4a-4e8b-9a37-2f1e6c8d9b10 already exists.',
+    );
+    expect(await instances(ctx)).toHaveLength(1);
+    expect(ctx.launches).toHaveLength(1);
+  });
+
   it('creates an instance tied to the ticket and launches the agent in its project', async () => {
     const ctx = await withTicket();
     const lines = await ok(ctx, 'start', '--ticket', 'api-1', '--model', 'sonnet');

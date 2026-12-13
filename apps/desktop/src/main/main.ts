@@ -1,23 +1,40 @@
 // The desktop app's main process: one window, the status engine, notifications.
 // Everything with a side effect happens here; the window only displays.
 
+import { randomUUID } from 'node:crypto';
 import { watch, mkdirSync, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { LANGUAGES, type AlertMemory, type Language } from '@dranops/core';
-import { resolveDataDir } from '@dranops/node';
-import { app, BrowserWindow, Menu, Notification } from 'electron';
+import os from 'node:os';
+
+import {
+  LANGUAGES,
+  instancesSpec,
+  layoutsSpec,
+  parseEnvironment,
+  type AlertMemory,
+  type Language,
+} from '@dranops/core';
+import { FileStore, findAgentExecutable, resolveDataDir, runningDistros } from '@dranops/node';
+import { app, BrowserWindow, clipboard, Menu, Notification, utilityProcess } from 'electron';
 
 import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
-import { demoSource } from './demo-source.js';
+import { runCli } from './cli-runner.js';
+import { screenText } from './screen-text.js';
+import { DEMO_SCREENS, demoSource } from './demo-source.js';
 import { appUserModelId } from './identity.js';
 import { handleAll, push } from './ipc.js';
+import { ptyClient, type HostPort } from './pty-client.js';
+import type { HostEvent } from './pty-host.js';
 import { realSource } from './real-source.js';
 import { passScheduler } from './scheduler.js';
 import type { Source } from './source.js';
+import { launchArgs, shellProgram } from './shells.js';
+import { demoTerminals, type Terminals } from './terminals.js';
+import { Workspace, type WorkspaceDeps } from './workspace.js';
 import { failedOverview, longestWait } from './views.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,6 +53,29 @@ if (!app.requestSingleInstanceLock()) {
   start();
 }
 
+/** The utility process that runs the pseudo-terminals. */
+function forkTerminalHost(): HostPort {
+  const child = utilityProcess.fork(path.join(here, '..', 'pty', 'pty-process.js'), [], {
+    serviceName: 'Dranops terminals',
+  });
+  return {
+    post: (request) => {
+      child.postMessage(request);
+    },
+    onMessage: (listener) => {
+      child.on('message', listener);
+    },
+    onExit: (listener) => {
+      child.on('exit', () => {
+        listener();
+      });
+    },
+    kill: () => {
+      child.kill();
+    },
+  };
+}
+
 function start(): void {
   const dataDir = resolveDataDir();
   // The command line run in terminals lives outside the app archive.
@@ -50,6 +90,113 @@ function start(): void {
       });
 
   let win: BrowserWindow | undefined;
+  const scripted = demo
+    ? demoTerminals((event) => {
+        terminalEvent(event);
+      })
+    : undefined;
+  const terminals: Terminals =
+    scripted ??
+    ptyClient(forkTerminalHost, (event) => {
+      terminalEvent(event);
+    });
+  if (scripted)
+    for (const [id, screen] of Object.entries(DEMO_SCREENS)) scripted.script(id, screen);
+
+  // Found once the app is ready: Node.js runs the command line, PowerShell 7 the shells.
+  const found: { node?: string | undefined; pwsh?: string | undefined } = {};
+  const chosenDataDir = process.env.DRANOPS_DATA_DIR !== undefined ? dataDir : undefined;
+  const timers = {
+    set: (run: () => void, ms: number) => setTimeout(run, ms),
+    clear: (handle: unknown) => {
+      clearTimeout(handle as ReturnType<typeof setTimeout> | undefined);
+    },
+  };
+  const layoutStore = new FileStore(dataDir);
+  let demoLayouts: readonly import('@dranops/core').TerminalLayout[] = [];
+  const workspaceDeps: WorkspaceDeps = {
+    terminals,
+    instances: async () => {
+      if (demo) return undefined;
+      const result = await layoutStore.load(instancesSpec);
+      return result.ok ? result.value : undefined;
+    },
+    runningDistros: () => (demo ? Promise.resolve(undefined) : runningDistros()),
+    layouts: demo
+      ? {
+          load: () => Promise.resolve(demoLayouts),
+          save: (items) => {
+            demoLayouts = items;
+            return Promise.resolve();
+          },
+        }
+      : {
+          load: async () => {
+            const result = await layoutStore.load(layoutsSpec);
+            return result.ok ? result.value : [];
+          },
+          save: async (items) => {
+            await layoutStore.update(layoutsSpec, () => items);
+          },
+        },
+    programs: {
+      session: (launch) => {
+        // The demo shows its sessions, and starts none.
+        if (demo) {
+          return launch.kind === 'start'
+            ? { ok: false, error: { key: 'error.demo' } }
+            : { ok: true, program: { file: 'demo', args: [], cwd: os.homedir() } };
+        }
+        if (found.node === undefined) return { ok: false, error: { key: 'error.no-node' } };
+        return {
+          ok: true,
+          program: {
+            file: found.node,
+            args: launchArgs(cli, launch),
+            cwd: os.homedir(),
+            ...(chosenDataDir !== undefined ? { env: { DRANOPS_DATA_DIR: chosenDataDir } } : {}),
+          },
+        };
+      },
+      shell: (environment, cwd) =>
+        shellProgram(parseEnvironment(environment) ?? { kind: 'host' }, cwd, {
+          platform: process.platform,
+          ...(found.pwsh !== undefined ? { pwsh: found.pwsh } : {}),
+          ...(process.env.SHELL !== undefined ? { shell: process.env.SHELL } : {}),
+          home: os.homedir(),
+        }),
+    },
+    runCli: (args) =>
+      demo
+        ? Promise.resolve({ ok: false, error: { key: 'error.demo' } })
+        : runCli(
+            {
+              node: found.node,
+              cli,
+              ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+            },
+            args,
+          ),
+    screenText,
+    newId: () => randomUUID(),
+    timers,
+    push: (view) => {
+      push(win?.webContents, 'workspace:update', view);
+    },
+    notice: (message) => {
+      push(win?.webContents, 'workspace:notice', message);
+    },
+  };
+  const workspace = new Workspace(workspaceDeps);
+  let workspaceReady: Promise<void> | undefined;
+  function terminalEvent(event: HostEvent): void {
+    workspace.terminalEvent(event);
+    if (event.type === 'data') {
+      push(win?.webContents, 'terminal:data', { id: event.id, data: event.data, seq: event.seq });
+    } else {
+      push(win?.webContents, 'terminal:exit', { id: event.id, code: event.code });
+    }
+  }
   let latest: Overview | undefined;
   let memory: AlertMemory | undefined;
   let displayed: string | undefined;
@@ -101,6 +248,18 @@ function start(): void {
     }
     push(win?.webContents, 'overview:update', latest);
     firstPass?.();
+    const instances = latest.instances;
+    workspaceReady ??= (async () => {
+      found.node = await findAgentExecutable('node', []);
+      if (process.platform === 'win32') found.pwsh = await findAgentExecutable('pwsh', []);
+      await workspace.init(instances);
+      // The demo opens its scripted sessions, as if the app had held them.
+      if (demo)
+        for (const i of instances)
+          if (i.instanceId !== undefined && i.status !== 'sleeping') await workspace.resume(i.key);
+    })();
+    await workspaceReady;
+    workspace.overview(instances);
     const attention = {
       focused: win?.isFocused() === true,
       ...(displayed !== undefined ? { displayed } : {}),
@@ -170,6 +329,10 @@ function start(): void {
   }
 
   const unknown = (): Outcome => ({ ok: false, error: { key: 'error.gone' } });
+  /** An instance of the last overview: the window only names those. */
+  const known = (key: unknown): key is string =>
+    typeof key === 'string' &&
+    latest?.instances.some((i) => i.key === key && i.instanceId !== undefined) === true;
 
   handleAll({
     'overview:get': async () => {
@@ -186,11 +349,66 @@ function start(): void {
       const instance = latest?.instances.find((i) => i.key === key);
       return instance ? source.openTerminal(instance) : unknown();
     },
-    'ticket:start-terminal': (ticketId) => {
-      const known = latest?.tickets.some((ticket) => ticket.id === ticketId) === true;
-      return known ? source.startTicket(ticketId) : unknown();
-    },
     'instance:longest-wait': () => jumpToLongestWait(),
+    'terminal:attach': (id) => terminals.replay(id),
+    'terminal:write': (id, data) => {
+      if (typeof data === 'string') workspace.input(id, data);
+      return undefined;
+    },
+    'clipboard:read': () => clipboard.readText(),
+    'clipboard:write': async (text) => {
+      if (typeof text === 'string') await clipboard.writeText(text);
+      return undefined;
+    },
+    'workspace:get': async () => {
+      await ready;
+      await workspaceReady;
+      return workspace.view();
+    },
+    'instance:launch': (choice) => {
+      const text = (v: unknown) =>
+        typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
+      const project = text(choice.project);
+      const ticket = text(choice.ticket);
+      const prompt = text(choice.prompt);
+      return workspace.launch({
+        ...(project !== undefined ? { project } : {}),
+        ...(ticket !== undefined ? { ticket } : {}),
+        ...(prompt !== undefined ? { prompt } : {}),
+      });
+    },
+    'instance:resume': (key) => (known(key) ? workspace.resume(key) : unknown()),
+    'instance:stop-session': (key) => {
+      workspace.stopSession(key);
+      return undefined;
+    },
+    'instance:lifecycle': async (key, action) => {
+      if (!known(key) || !['sleep', 'archive', 'forget'].includes(action)) return unknown();
+      const outcome = await workspace.lifecycle(key, action);
+      scheduler.trigger();
+      return outcome;
+    },
+    'shell:open': (key) => (known(key) ? workspace.openShell(key) : unknown()),
+    'shell:close': (key, shellId) => {
+      workspace.closeShell(key, shellId);
+      return undefined;
+    },
+    'layout:show': (key, tab) => {
+      workspace.show(key, tab);
+      return undefined;
+    },
+    'layout:pin': (key, shellId) => {
+      workspace.pin(key, typeof shellId === 'string' ? shellId : undefined);
+      return undefined;
+    },
+    'launch:dismiss': (instanceId) => {
+      workspace.dismissLaunch(instanceId);
+      return undefined;
+    },
+    'terminal:resize': (id, cols, rows) => {
+      if (Number.isFinite(cols) && Number.isFinite(rows)) terminals.resize(id, cols, rows);
+      return undefined;
+    },
     'settings:language': async (next) => {
       if (!LANGUAGES.includes(next)) return unknown();
       const outcome = await source.setLanguage(next);
@@ -208,9 +426,26 @@ function start(): void {
   app.on('window-all-closed', () => {
     app.quit();
   });
-  app.on('before-quit', () => {
+  // Shell output is kept now and then, and once more on the way out.
+  const tails = setInterval(() => {
+    void workspace.saveTails();
+  }, 30_000);
+  let leaving = false;
+  app.on('before-quit', (event) => {
+    if (leaving) return;
+    event.preventDefault();
+    leaving = true;
+    clearInterval(tails);
     scheduler.stop();
-    for (const watcher of watchers) watcher.close();
+    void workspace
+      .saveTails()
+      .then(() => workspace.flush())
+      .catch(() => undefined)
+      .finally(() => {
+        terminals.shutdown();
+        for (const watcher of watchers) watcher.close();
+        app.quit();
+      });
   });
 
   void app.whenReady().then(() => {

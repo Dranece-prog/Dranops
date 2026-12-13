@@ -58,6 +58,15 @@ export function instanceView(row: SessionRow): InstanceView {
   const { facts, status, instance } = row;
   const branch = branchOf(row);
   const cwd = instance?.cwd ?? facts.cwd;
+  const main = instance?.folders?.[0];
+  const place = main
+    ? {
+        environment: environmentText(row.project?.environment ?? instance.environment),
+        path: main.path,
+      }
+    : instance
+      ? { environment: environmentText(instance.environment), path: instance.cwd }
+      : undefined;
   return {
     key: instance?.id ?? facts.sessionId,
     sessionId: facts.sessionId,
@@ -77,6 +86,7 @@ export function instanceView(row: SessionRow): InstanceView {
     ...(facts.lastAnswer !== undefined ? { lastAnswer: facts.lastAnswer } : {}),
     ...(facts.lastAnswerAt !== undefined ? { lastAnswerAt: facts.lastAnswerAt } : {}),
     ...(cwd !== undefined ? { cwd } : {}),
+    ...(place ? { place } : {}),
   };
 }
 

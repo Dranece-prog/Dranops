@@ -3,7 +3,23 @@ import path from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { hookScript } from './launch.js';
+import { AGENT_MARK, AGENT_MARK_ENV } from '@dranops/core';
+
+import { agentEnvironment, hookScript, markAgentStart } from './launch.js';
+
+describe('markAgentStart', () => {
+  it("marks where the agent's output starts, in a terminal of the desktop app only", async () => {
+    const written: string[] = [];
+    await markAgentStart({}, (text) => written.push(text), 0);
+    expect(written).toEqual([]);
+    await markAgentStart({ [AGENT_MARK_ENV]: '1' }, (text) => written.push(text), 0);
+    expect(written).toEqual([AGENT_MARK]);
+  });
+
+  it('does not hand the request on to the agent', () => {
+    expect(agentEnvironment({ [AGENT_MARK_ENV]: '1', PATH: 'p' })).toEqual({ PATH: 'p' });
+  });
+});
 
 describe('hookScript', () => {
   afterEach(() => {

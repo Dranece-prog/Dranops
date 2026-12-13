@@ -15,6 +15,7 @@ import {
   isBoolean,
 } from './check.js';
 import type { SeenMark } from '../app/sessions.js';
+import type { TerminalLayout } from '../app/layouts.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
 import type { CollectionSpec } from './collection.js';
 
@@ -112,6 +113,35 @@ export const verifiedSpec: CollectionSpec<VerifiedVersion> = {
   migrations: {},
   validate: validator<VerifiedVersion>(
     object({ side: isNonEmptyString, version: isNonEmptyString, at: isNonEmptyString }),
+  ),
+};
+
+/** How each instance's terminals are arranged in the desktop app. */
+export const layoutsSpec: CollectionSpec<TerminalLayout> = {
+  name: 'layouts',
+  version: 1,
+  migrations: {},
+  validate: validator<TerminalLayout>(
+    object(
+      {
+        instanceId: isNonEmptyString,
+        shells: arrayOf(
+          object(
+            {
+              id: isNonEmptyString,
+              cwd: isNonEmptyString,
+              environment: isEnvironment,
+              tail: isString,
+            },
+            ['tail'],
+          ),
+        ),
+        active: isNonEmptyString,
+        pinned: isNonEmptyString,
+        sessionOpen: isBoolean,
+      },
+      ['pinned'],
+    ),
   ),
 };
 

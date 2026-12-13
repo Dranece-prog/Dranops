@@ -1,0 +1,85 @@
+import { HOST, wsl } from '@dranops/core';
+import { describe, expect, it } from 'vitest';
+
+import { cwdFromOutput, launchArgs, shellProgram } from './shells.js';
+
+describe('shellProgram', () => {
+  it('runs PowerShell on Windows, the newer one when installed, reporting its folder', () => {
+    const newer = shellProgram(HOST, 'C:\\work', { platform: 'win32', pwsh: 'C:\\pwsh\\pwsh.exe' });
+    expect(newer.file).toBe('C:\\pwsh\\pwsh.exe');
+    expect(newer.args.slice(0, 3)).toEqual(['-NoLogo', '-NoExit', '-Command']);
+    expect(newer.args[3]).toContain(']9;9;');
+    expect(newer.cwd).toBe('C:\\work');
+    expect(shellProgram(HOST, 'C:\\work', { platform: 'win32' }).file).toBe('powershell.exe');
+  });
+
+  it("runs the user's shell elsewhere, reporting its folder", () => {
+    const program = shellProgram(HOST, '/work', { platform: 'linux', shell: '/bin/zsh' });
+    expect(program).toMatchObject({ file: '/bin/zsh', args: [], cwd: '/work' });
+    expect(program.env?.PROMPT_COMMAND).toContain(']7;file://');
+    expect(shellProgram(HOST, '/work', { platform: 'darwin' }).file).toBe('/bin/bash');
+  });
+
+  it('opens a WSL shell in its distribution and folder, with bash reporting its folder', () => {
+    const program = shellProgram(wsl('Ubuntu-22.04'), '/home/user/api', {
+      platform: 'win32',
+      home: 'C:\\Users\\user',
+    });
+    expect(program.file).toBe('wsl.exe');
+    expect(program.args.slice(0, 7)).toEqual([
+      '-d',
+      'Ubuntu-22.04',
+      '--cd',
+      '/home/user/api',
+      '--exec',
+      'bash',
+      '-c',
+    ]);
+    expect(program.args[7]).toContain('--rcfile');
+    expect(program.args[7]).toContain(']7;file://');
+    // wsl.exe runs from a Windows folder; the shell then goes to --cd.
+    expect(program.cwd).toBe('C:\\Users\\user');
+  });
+});
+
+describe('cwdFromOutput', () => {
+  it('reads the last folder a shell reported, in either form', () => {
+    expect(cwdFromOutput('PS> \x1b]9;9;C:\\work\\api\x1b\\PS C:\\work\\api> ')).toBe(
+      'C:\\work\\api',
+    );
+    expect(cwdFromOutput('\x1b]7;file://box/home/user/my%20api\x07$ ')).toBe('/home/user/my api');
+    expect(cwdFromOutput('\x1b]9;9;C:\\a\x07 \x1b]9;9;C:\\b\x07')).toBe('C:\\b');
+    expect(cwdFromOutput('no folder here')).toBeUndefined();
+  });
+});
+
+describe('launchArgs', () => {
+  const cli = 'C:\\app\\cli\\bin.mjs';
+
+  it('starts an instance with the id the app chose and only what the user gave', () => {
+    expect(launchArgs(cli, { kind: 'start', id: 'abc', ticket: 'API-1' })).toEqual([
+      cli,
+      'start',
+      '--id',
+      'abc',
+      '--ticket',
+      'API-1',
+    ]);
+    expect(
+      launchArgs(cli, { kind: 'start', id: 'abc', project: 'API', prompt: 'Fix the "login" page' }),
+    ).toEqual([
+      cli,
+      'start',
+      '--id',
+      'abc',
+      '--project',
+      'API',
+      '--prompt',
+      'Fix the "login" page',
+    ]);
+  });
+
+  it('resumes an instance by its id', () => {
+    expect(launchArgs(cli, { kind: 'resume', id: 'abc' })).toEqual([cli, 'resume', 'abc']);
+  });
+});

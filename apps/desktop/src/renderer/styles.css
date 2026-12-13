@@ -96,6 +96,23 @@ h3 {
   gap: 16px;
 }
 
+/* Messages float over the window: one appearing never moves a terminal's text. */
+.messages {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  max-width: min(520px, 80vw);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
+.messages p:last-child {
+  border-bottom: none;
+}
+
 .messages p {
   margin: 0;
   padding: 6px 16px;
@@ -109,7 +126,7 @@ h3 {
 main {
   flex: 1;
   display: grid;
-  grid-template-columns: 260px 1fr 1.2fr;
+  grid-template-columns: 220px minmax(260px, 320px) 1fr;
   min-height: 0;
 }
 
@@ -253,4 +270,242 @@ button {
 
 .loading {
   padding: 16px;
+}
+
+.action:disabled {
+  border-color: var(--line);
+  color: var(--muted);
+  cursor: default;
+}
+
+.action.primary {
+  background: var(--accent);
+  color: var(--panel);
+}
+
+.action.danger {
+  border-color: var(--needs);
+  color: var(--needs);
+}
+
+.detail-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.terminals {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 380px;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  background: none;
+  cursor: pointer;
+}
+
+.tab.selected {
+  border-color: var(--line);
+  background: var(--bg);
+}
+
+.tab-label,
+.tab-tool {
+  padding: 0 3px;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.tab-tool {
+  color: var(--muted);
+}
+
+.tab-tool[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+.tab-new {
+  font-weight: 600;
+}
+
+.tab-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  padding-bottom: 4px;
+}
+
+.tab-actions .action {
+  margin-top: 0;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.terminal-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.terminal-body.split {
+  flex-direction: row;
+  gap: 4px;
+}
+
+.terminal-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.terminal-note {
+  margin: 4px 8px;
+}
+
+.terminal-frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.terminal-tools {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 2px 6px;
+}
+
+.tool {
+  padding: 0 6px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tool:hover {
+  color: var(--accent);
+}
+
+.terminal-search input.missing {
+  outline: 1px solid var(--needs);
+}
+
+.terminal-pane {
+  flex: 1;
+  min-height: 0;
+  padding: 4px;
+  overflow: hidden;
+}
+
+.terminal-surface {
+  height: 100%;
+}
+
+.terminals > .empty {
+  padding: 12px;
+}
+
+.launches {
+  margin-bottom: 8px;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 35%);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(520px, 90vw);
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.dialog h2 {
+  margin: 0;
+}
+
+.dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dialog select,
+.dialog textarea {
+  font: inherit;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.toggle {
+  display: block;
+  margin-top: 12px;
+  color: var(--muted);
+}
+
+.previous {
+  margin: 4px 8px;
+  color: var(--muted);
+}
+
+.previous pre {
+  max-height: 30vh;
+  margin: 4px 0 0;
+  overflow: auto;
+  font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+}
+
+/* With terminals below, the details scroll on their own: the terminal stays in view. */
+.detail-pane:has(.terminals) {
+  overflow: hidden;
+}
+
+.detail-pane:has(.terminals) > .detail {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 38%;
+  overflow: auto;
+}
+
+.detail-pane .terminals {
+  min-height: 240px;
 }

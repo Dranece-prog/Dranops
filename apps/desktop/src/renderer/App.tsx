@@ -1,19 +1,66 @@
 // The window: receives the overview from the main process and keeps only what
 // the user chose (project filter, selected instance) as its own state.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { LANGUAGES, type Language } from '@dranops/core';
 
-import type { DesktopApi, Message, Outcome, Overview } from '../shared/contract.js';
+import type {
+  DesktopApi,
+  LaunchChoice,
+  Message,
+  Outcome,
+  Overview,
+  WorkspaceView,
+} from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
+import { TerminalViews } from './terminal-views.js';
 import { Data, InstanceDetail, InstanceList, MessageText, Quotas, TicketList } from './views.js';
+import {
+  LaunchForm,
+  LaunchList,
+  LaunchPanel,
+  TerminalsPanel,
+  type TerminalActions,
+} from './workspace-pane.js';
+import { staleTerminals } from './workspace-state.js';
+
+const DONE = {
+  sleep: 'action.done-sleep',
+  archive: 'action.done-archive',
+  forget: 'action.done-forget',
+} as const;
 
 export function App({ api }: { readonly api: DesktopApi }) {
   const [overview, setOverview] = useState<Overview | undefined>();
   const [project, setProject] = useState<string | undefined>();
   const [selected, setSelected] = useState<string | undefined>();
   const [notice, setNotice] = useState<Message | undefined>();
+  const [showSleeping, setShowSleeping] = useState(false);
+  const [workspace, setWorkspace] = useState<WorkspaceView>({ instances: {}, launches: [] });
+  const [launching, setLaunching] = useState<LaunchChoice | undefined>();
+  const views = useMemo(() => new TerminalViews(api), [api]);
+  const shownWorkspace = useRef<WorkspaceView | undefined>(undefined);
+
+  useEffect(() => {
+    let live = true;
+    const apply = (next: WorkspaceView) => {
+      // A terminal closed, or started again under its id, starts on a clean screen.
+      for (const id of staleTerminals(shownWorkspace.current, next)) views.dispose(id);
+      shownWorkspace.current = next;
+      setWorkspace(next);
+    };
+    void api.invoke('workspace:get').then((first) => {
+      if (live && shownWorkspace.current === undefined) apply(first);
+    });
+    const stopUpdates = api.on('workspace:update', apply);
+    const stopNotices = api.on('workspace:notice', setNotice);
+    return () => {
+      live = false;
+      stopUpdates();
+      stopNotices();
+    };
+  }, [api, views]);
 
   useEffect(() => {
     let live = true;
@@ -37,17 +84,76 @@ export function App({ api }: { readonly api: DesktopApi }) {
     void api.invoke('instance:show', selected);
   }, [api, selected]);
 
-  const report = useCallback((outcome: Outcome, done: Message) => {
+  // A notice goes away by itself: it floats over the terminals.
+  useEffect(() => {
+    if (notice === undefined) return undefined;
+    const timer = setTimeout(() => {
+      setNotice(undefined);
+    }, 10_000);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [notice]);
+
+  const report = useCallback((outcome: Outcome, done: Message | undefined) => {
     setNotice(outcome.ok ? done : outcome.error);
   }, []);
 
+  const act = useMemo<TerminalActions>(
+    () => ({
+      resume: (key) => {
+        void api.invoke('instance:resume', key).then((outcome) => {
+          report(outcome, undefined);
+        });
+      },
+      stopSession: (key) => {
+        void api.invoke('instance:stop-session', key);
+      },
+      lifecycle: (key, action) => {
+        void api.invoke('instance:lifecycle', key, action).then((outcome) => {
+          report(outcome, { key: DONE[action] });
+        });
+      },
+      openShell: (key) => {
+        void api.invoke('shell:open', key).then((outcome) => {
+          report(outcome, undefined);
+        });
+      },
+      closeShell: (key, shellId) => {
+        void api.invoke('shell:close', key, shellId);
+      },
+      show: (key, tab) => {
+        void api.invoke('layout:show', key, tab);
+      },
+      pin: (key, shellId) => {
+        void api.invoke('layout:pin', key, shellId);
+      },
+    }),
+    [api, report],
+  );
+
+  const startLaunch = (choice: LaunchChoice) => {
+    setLaunching(undefined);
+    void api.invoke('instance:launch', choice).then((outcome) => {
+      if (outcome.ok) {
+        setNotice(undefined);
+        setSelected(outcome.key);
+      } else {
+        setNotice(outcome.error);
+      }
+    });
+  };
+
   if (!overview) return <p className="loading">{translator('en')('app.loading')}</p>;
   const t = translator(overview.language, overview.pseudo);
-  const instances = overview.instances.filter(
+  const inProject = overview.instances.filter(
     (i) => project === undefined || i.projectKey === project,
   );
+  const sleeping = inProject.filter((i) => i.status === 'sleeping').length;
+  const instances = showSleeping ? inProject : inProject.filter((i) => i.status !== 'sleeping');
   const visible = { ...overview, instances };
   const current = overview.instances.find((i) => i.key === selected);
+  const launch = workspace.launches.find((l) => l.instanceId === selected);
   const tickets = overview.tickets.filter(
     (ticket) => project === undefined || ticket.projectKeys.includes(project),
   );
@@ -59,6 +165,17 @@ export function App({ api }: { readonly api: DesktopApi }) {
         {overview.demo && <p className="banner">{t('app.demo')}</p>}
         <Quotas overview={overview} t={t} />
         <div className="tools">
+          {!overview.demo && (
+            <button
+              type="button"
+              className="action primary"
+              onClick={() => {
+                setLaunching(project !== undefined ? { project } : {});
+              }}
+            >
+              {t('launch.new')}
+            </button>
+          )}
           <button
             type="button"
             className="action"
@@ -155,17 +272,46 @@ export function App({ api }: { readonly api: DesktopApi }) {
             t={t}
             canStart={!overview.demo}
             onStart={(ticketId) => {
-              void api.invoke('ticket:start-terminal', ticketId).then((outcome) => {
-                report(outcome, { key: 'ticket.started' });
-              });
+              const ticket = overview.tickets.find((tk) => tk.id === ticketId);
+              const key = project ?? ticket?.projectKeys[0];
+              setLaunching({ ticket: ticketId, ...(key !== undefined ? { project: key } : {}) });
             }}
           />
         </nav>
         <section className="instances" aria-label={t('instances.heading')}>
           <h2>{t('instances.heading')}</h2>
+          <LaunchList
+            launches={workspace.launches}
+            selected={selected}
+            t={t}
+            onSelect={setSelected}
+          />
           <InstanceList overview={visible} selected={selected} t={t} onSelect={setSelected} />
+          {sleeping > 0 && (
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={showSleeping}
+                onChange={(event) => {
+                  setShowSleeping(event.target.checked);
+                }}
+              />{' '}
+              {t('instances.show-sleeping', { count: sleeping })}
+            </label>
+          )}
         </section>
         <section className="detail-pane">
+          {launch && (
+            <LaunchPanel
+              launch={launch}
+              views={views}
+              api={api}
+              t={t}
+              onDismiss={() => {
+                void api.invoke('launch:dismiss', launch.instanceId);
+              }}
+            />
+          )}
           <InstanceDetail
             instance={current}
             now={overview.now}
@@ -176,8 +322,30 @@ export function App({ api }: { readonly api: DesktopApi }) {
               });
             }}
           />
+          {current?.instanceId !== undefined && (
+            <TerminalsPanel
+              instance={current}
+              terminals={workspace.instances[current.key]}
+              views={views}
+              api={api}
+              t={t}
+              act={act}
+            />
+          )}
         </section>
       </main>
+      {launching && (
+        <LaunchForm
+          projects={overview.projects}
+          tickets={overview.tickets}
+          initial={launching}
+          t={t}
+          onStart={startLaunch}
+          onCancel={() => {
+            setLaunching(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }

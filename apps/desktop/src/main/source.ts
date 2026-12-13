@@ -14,7 +14,6 @@ export interface Source {
   markSeen(sessionIds: readonly string[]): Promise<void>;
   setLanguage(language: Language): Promise<Outcome>;
   openTerminal(instance: InstanceView): Promise<Outcome>;
-  startTicket(ticketId: string): Promise<Outcome>;
   /** Folders whose changes call for a pass at once (on this machine only). */
   readonly watched: readonly string[];
 }

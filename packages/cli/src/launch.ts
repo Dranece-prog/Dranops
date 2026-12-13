@@ -4,7 +4,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { agentArguments, sessionSettings, userStatusLine } from '@dranops/agent-claude';
-import { fail, ok, toMntPath, toWslUnc, type LaunchRequest } from '@dranops/core';
+import {
+  AGENT_MARK,
+  AGENT_MARK_ENV,
+  fail,
+  ok,
+  toMntPath,
+  toWslUnc,
+  type LaunchRequest,
+} from '@dranops/core';
 import {
   hostAgentProgram,
   runInTerminal,
@@ -24,6 +32,33 @@ export const hookScript = (name: string): string => {
   const folder = process.env.DRANOPS_HOOKS_DIR;
   if (folder !== undefined && folder !== '') return path.join(folder, name);
   return fileURLToPath(import.meta.resolve(`@dranops/hooks/${name}`));
+};
+
+/** Long enough for what the command line wrote to reach the terminal before the mark. */
+const MARK_PAUSE_MS = 50;
+
+/**
+ * In a terminal of the desktop app, marks where the agent's output starts: the
+ * app reads it to know when the agent has drawn something and waits. Written on
+ * its own, after a pause: ConPTY may send an OSC ahead of text written with it.
+ */
+export async function markAgentStart(
+  env: NodeJS.ProcessEnv,
+  write: (text: string) => void,
+  pauseMs: number = MARK_PAUSE_MS,
+): Promise<void> {
+  if (env[AGENT_MARK_ENV] !== '1') return;
+  await new Promise((resolve) => setTimeout(resolve, pauseMs));
+  write(AGENT_MARK);
+}
+
+/** The environment the agent CLI gets: the mark request is the command line's only. */
+export function agentEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => name !== AGENT_MARK_ENV));
+}
+
+const writeOut = (text: string): void => {
+  process.stdout.write(text);
 };
 
 /** Git for Windows' bash, which the agent CLI uses to run commands there. */
@@ -109,7 +144,8 @@ async function launchInWsl(
   );
   const args = agentArguments({ ...request, settingsFile: fromWsl(settingsFile) });
   const command = wslAgentCommand({ distro, cwd: where.cwd, agent: tools.agent, args });
-  const env = wslEnvironment(process.env, where.instanceId);
+  const env = wslEnvironment(agentEnvironment(process.env), where.instanceId);
+  if (request.nonInteractive !== true) await markAgentStart(process.env, writeOut);
   return runInTerminal(command.program, command.args, {
     cwd: os.homedir(),
     env,
@@ -141,8 +177,9 @@ export function hostLaunch(dataFolder: string): Context['launch'] {
         ],
         ...(bash !== undefined ? { bash } : {}),
       });
-      const env = { ...process.env, DRANOPS_INSTANCE: where.instanceId };
+      const env = { ...agentEnvironment(process.env), DRANOPS_INSTANCE: where.instanceId };
       const args = agentArguments({ ...request, settingsFile });
+      if (request.nonInteractive !== true) await markAgentStart(process.env, writeOut);
       return ok(
         await runInTerminal(program, args, {
           cwd: where.cwd,

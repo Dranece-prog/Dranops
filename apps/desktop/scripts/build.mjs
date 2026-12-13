@@ -30,7 +30,8 @@ function nodeBundle(entry, outDir, fileName, format, extra = {}) {
       target: 'node22',
       sourcemap: true,
       rollupOptions: {
-        external: ['electron'],
+        // node-pty is a native module: loaded from node_modules at run time.
+        external: ['electron', 'node-pty'],
         output: { format, entryFileNames: fileName, ...extra },
       },
     },
@@ -50,6 +51,7 @@ await build({
 });
 
 await nodeBundle('src/main/main.ts', path.join(dist, 'main'), 'main.js', 'es');
+await nodeBundle('src/main/pty-process.ts', path.join(dist, 'pty'), 'pty-process.js', 'es');
 await nodeBundle('src/preload/preload.ts', path.join(dist, 'preload'), 'preload.cjs', 'cjs');
 
 // The command line, with its hook scripts beside it: it finds them through

@@ -91,6 +91,30 @@ describe('instanceView', () => {
       lastAnswer: 'Done.',
       lastAnswerAt: '2026-01-01T09:59:00.000Z',
       cwd: 'C:\\work\\web',
+      place: { environment: 'host', path: 'C:\\work\\web' },
+    });
+  });
+
+  it("opens shells on the project's side, even when the agent runs on Windows", () => {
+    const linux: Project = { ...project, environment: wsl('Ubuntu'), path: '/home/user/web' };
+    const [row] = sessionRows(
+      [facts('s-i1', { alive: true })],
+      [linux],
+      [],
+      NOW,
+      rules,
+      [
+        instance('i1', {
+          cwd: '\\\\wsl.localhost\\Ubuntu\\home\\user\\web',
+          folders: [{ projectId: 'p1', path: '/home/user/web', worktree: false }],
+        }),
+      ],
+      new Map(),
+      new Map(),
+    );
+    expect(row && instanceView(row).place).toEqual({
+      environment: 'wsl:Ubuntu',
+      path: '/home/user/web',
     });
   });
 

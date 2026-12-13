@@ -49,7 +49,7 @@ import { loadSettings } from './config.js';
 
 export const INSTANCE_USAGE = [
   'dranops start [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
-  '              [--branch <name> | --no-branch]',
+  '              [--branch <name> | --no-branch] [--id <uuid>]',
   'dranops resume <instance|ticket>',
   'dranops sleep <instance|ticket>',
   'dranops archive <instance|ticket> [--force]',
@@ -57,6 +57,8 @@ export const INSTANCE_USAGE = [
 ];
 
 export const short = (id: string): string => id.slice(0, 8);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function label(instance: Instance): string {
   const ticket = instance.ticket ? ` (${instance.ticket.id})` : '';
@@ -401,8 +403,17 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       model: { type: 'string' },
       branch: { type: 'string' },
       'no-branch': { type: 'boolean', default: false },
+      id: { type: 'string' },
     },
   });
+  // The desktop app names the instance it starts, to find it again in its terminal.
+  if (values.id !== undefined) {
+    if (!UUID.test(values.id)) {
+      throw new CommandError(`"${values.id}" is not an instance id (a UUID).`);
+    }
+    const taken = (await loadOrFail(ctx.store, instancesSpec)).some((i) => i.id === values.id);
+    if (taken) throw new CommandError(`An instance with the id ${values.id} already exists.`);
+  }
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const tickets = await loadOrFail(ctx.store, ticketsSpec);
   const plan = unwrap(planStart(values, projects, tickets, { environment: HOST, cwd: ctx.cwd }));
@@ -426,7 +437,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       `Warning: ${key} is not on the side this session runs on and is left out: start another instance with --ticket ${ticket?.ref.id ?? ''} --project ${key}.`,
     );
   }
-  const instanceId = ctx.newId();
+  const instanceId = values.id ?? ctx.newId();
   const options = { branch: values.branch, noBranch: values['no-branch'] };
   const inPlan = plan.projectIds
     .map((id) => projects.find((p) => p.id === id))
