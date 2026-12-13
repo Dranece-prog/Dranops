@@ -1,3 +1,5 @@
+import { holdsCode } from '../domain/ticket.js';
+
 /** A branch of the repository, as the local and the origin copies. */
 export interface BranchInfo {
   readonly name: string;
@@ -70,9 +72,7 @@ export function isValidBranchName(name: string): boolean {
 
 /** Branches whose name holds exactly this ticket code (`API-1` is not in `API-12`). */
 export function ticketBranches(code: string, branches: readonly BranchInfo[]): BranchInfo[] {
-  const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'i');
-  return branches.filter((b) => pattern.test(b.name));
+  return branches.filter((b) => holdsCode(b.name, code));
 }
 
 export type BranchPlan =

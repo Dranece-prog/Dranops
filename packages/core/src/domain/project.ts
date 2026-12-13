@@ -1,4 +1,5 @@
 import type { Environment } from './environment.js';
+import { ticketKey } from './ticket.js';
 
 export interface Project {
   readonly id: string;
@@ -15,7 +16,34 @@ export interface Project {
    * one, else Windows.
    */
   readonly agentSide?: AgentSide;
+  /** Set when the project's tickets also come from its GitHub issues. */
+  readonly github?: GithubLink;
   readonly createdAt: string;
+}
+
+/** A project's GitHub repository, and the key of its issues' ticket ids. */
+export interface GithubLink {
+  /** `<owner>/<name>`. */
+  readonly repo: string;
+  /** Issue 12 is the ticket `<key>-12`; never a project key nor another link's. */
+  readonly key: string;
+}
+
+/** Every key a new ticket key must differ from: projects', links' and existing tickets'. */
+export function takenTicketKeys(
+  projects: readonly Project[],
+  ticketIds: readonly string[] = [],
+): Set<string> {
+  const taken = new Set<string>();
+  for (const p of projects) {
+    taken.add(p.key);
+    if (p.github) taken.add(p.github.key);
+  }
+  for (const id of ticketIds) {
+    const key = ticketKey(id);
+    if (key !== undefined) taken.add(key);
+  }
+  return taken;
 }
 
 export const AGENT_SIDES = ['windows', 'wsl'] as const;

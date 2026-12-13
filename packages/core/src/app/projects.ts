@@ -3,6 +3,7 @@ import { sameEnvironment } from '../domain/environment.js';
 import {
   deriveProjectKey,
   PROJECT_KEY_PATTERN,
+  takenTicketKeys,
   uniqueProjectKey,
   type Project,
 } from '../domain/project.js';
@@ -46,7 +47,7 @@ export function addProject(
   );
   if (twin) return fail(`This folder is already registered as project "${twin.name}".`);
 
-  const taken = new Set(existing.map((p) => p.key));
+  const taken = takenTicketKeys(existing);
   let key: string;
   if (input.key !== undefined) {
     key = input.key.toUpperCase();
