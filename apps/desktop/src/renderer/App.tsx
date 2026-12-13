@@ -83,6 +83,17 @@ export function App({ api }: { readonly api: DesktopApi }) {
     void api.invoke('instance:show', selected);
   }, [api, selected]);
 
+  // A notice goes away by itself: it floats over the terminals.
+  useEffect(() => {
+    if (notice === undefined) return undefined;
+    const timer = setTimeout(() => {
+      setNotice(undefined);
+    }, 10_000);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [notice]);
+
   const report = useCallback((outcome: Outcome, done: Message | undefined) => {
     setNotice(outcome.ok ? done : outcome.error);
   }, []);
@@ -279,6 +290,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
             <LaunchPanel
               launch={launch}
               views={views}
+              api={api}
               t={t}
               onDismiss={() => {
                 void api.invoke('launch:dismiss', launch.instanceId);
@@ -300,6 +312,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
               instance={current}
               terminals={workspace.instances[current.key]}
               views={views}
+              api={api}
               t={t}
               act={act}
             />

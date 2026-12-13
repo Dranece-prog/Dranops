@@ -1,7 +1,7 @@
 // Runs in the window's isolated world: exposes `window.dranops` and forwards the
 // contract's channels only. The window never gets Node.js or Electron itself.
 
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 
 import {
   EVENT_CHANNELS,
@@ -28,6 +28,9 @@ const api: DesktopApi = {
     return () => {
       ipcRenderer.removeListener(channel, forward);
     };
+  },
+  pathForFile(file: File) {
+    return webUtils.getPathForFile(file);
   },
 };
 

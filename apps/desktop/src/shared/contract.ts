@@ -148,6 +148,9 @@ export interface Invokes {
   'instance:longest-wait': { args: []; result: string | undefined };
   'settings:language': { args: [language: Language]; result: Outcome };
   'workspace:get': { args: []; result: WorkspaceView };
+  /** The system clipboard, through the main process: the window has no access of its own. */
+  'clipboard:read': { args: []; result: string };
+  'clipboard:write': { args: [text: string]; result: undefined };
   /** Starts a session in a terminal of the window, as `dranops start`. */
   'instance:launch': {
     args: [choice: LaunchChoice];
@@ -198,6 +201,8 @@ export const INVOKE_CHANNELS = [
   'terminal:write',
   'terminal:resize',
   'workspace:get',
+  'clipboard:read',
+  'clipboard:write',
   'instance:launch',
   'instance:resume',
   'instance:stop-session',
@@ -226,4 +231,6 @@ export interface DesktopApi {
   ): Promise<Invokes[K]['result']>;
   /** Returns the function that stops listening. */
   on<K extends EventChannel>(channel: K, listener: (payload: Events[K]) => void): () => void;
+  /** Where a file dropped on the window lives; empty when it is not a file on disk. */
+  pathForFile(file: File): string;
 }

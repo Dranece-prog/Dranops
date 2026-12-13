@@ -4,6 +4,7 @@
 import { useState } from 'react';
 
 import type {
+  DesktopApi,
   InstanceTerminals,
   InstanceView,
   LaunchChoice,
@@ -70,15 +71,19 @@ export function TerminalsPanel({
   instance,
   terminals,
   views,
+  api,
   t,
   act,
 }: {
   readonly instance: InstanceView;
   readonly terminals: InstanceTerminals | undefined;
   readonly views: TerminalViews;
+  readonly api: DesktopApi;
   readonly t: Translate;
   readonly act: TerminalActions;
 }) {
+  const shellWsl = instance.place?.environment.startsWith('wsl:') === true;
+  const sessionWsl = instance.environment.startsWith('wsl:');
   const key = instance.key;
   const session = terminals?.session;
   const shells = terminals?.shells ?? [];
@@ -212,7 +217,7 @@ export function TerminalsPanel({
       {shown ? (
         <div className="terminal-body">
           {!shown.running && <p className="muted terminal-note">{t('shell.ended')}</p>}
-          <TerminalPane id={shown.terminalId} views={views} />
+          <TerminalPane id={shown.terminalId} views={views} api={api} wsl={shellWsl} t={t} />
         </div>
       ) : session ? (
         <div className={pinned ? 'terminal-body split' : 'terminal-body'}>
@@ -221,11 +226,11 @@ export function TerminalsPanel({
             {session.running && !session.ready && (
               <p className="muted terminal-note">{t('session.waiting')}</p>
             )}
-            <TerminalPane id={session.terminalId} views={views} />
+            <TerminalPane id={session.terminalId} views={views} api={api} wsl={sessionWsl} t={t} />
           </div>
           {pinned && (
             <div className="terminal-column">
-              <TerminalPane id={pinned.terminalId} views={views} />
+              <TerminalPane id={pinned.terminalId} views={views} api={api} wsl={shellWsl} t={t} />
             </div>
           )}
         </div>
@@ -239,11 +244,13 @@ export function TerminalsPanel({
 export function LaunchPanel({
   launch,
   views,
+  api,
   t,
   onDismiss,
 }: {
   readonly launch: LaunchView;
   readonly views: TerminalViews;
+  readonly api: DesktopApi;
   readonly t: Translate;
   readonly onDismiss: () => void;
 }) {
@@ -265,7 +272,7 @@ export function LaunchPanel({
       </div>
       <div className="terminal-body">
         {!launch.running && <p className="muted terminal-note">{t('launch.stopped')}</p>}
-        <TerminalPane id={launch.terminalId} views={views} />
+        <TerminalPane id={launch.terminalId} views={views} api={api} wsl={false} t={t} />
       </div>
     </section>
   );

@@ -16,7 +16,7 @@ import {
   type Language,
 } from '@dranops/core';
 import { FileStore, findAgentExecutable, resolveDataDir } from '@dranops/node';
-import { app, BrowserWindow, Menu, Notification, utilityProcess } from 'electron';
+import { app, BrowserWindow, clipboard, Menu, Notification, utilityProcess } from 'electron';
 
 import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
@@ -344,6 +344,11 @@ function start(): void {
     'terminal:attach': (id) => terminals.replay(id),
     'terminal:write': (id, data) => {
       if (typeof data === 'string') workspace.input(id, data);
+      return undefined;
+    },
+    'clipboard:read': () => clipboard.readText(),
+    'clipboard:write': async (text) => {
+      if (typeof text === 'string') await clipboard.writeText(text);
       return undefined;
     },
     'workspace:get': async () => {

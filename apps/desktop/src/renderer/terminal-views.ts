@@ -9,6 +9,9 @@ import '@xterm/xterm/css/xterm.css';
 
 import type { DesktopApi } from '../shared/contract.js';
 import { ReplayGate } from './replay-gate.js';
+import { keyAction, NEWLINE, pasteData } from './terminal-input.js';
+
+const PLATFORM = navigator.userAgent.includes('Mac') ? 'darwin' : 'other';
 
 export interface TerminalView {
   readonly id: string;
@@ -46,6 +49,7 @@ function theme(): ITheme {
 export class TerminalViews {
   private readonly entries = new Map<string, Entry>();
   private readonly exitListeners = new Set<(id: string, code: number) => void>();
+  private readonly searchListeners = new Set<(id: string) => void>();
 
   constructor(private readonly api: DesktopApi) {
     api.on('terminal:data', ({ id, data, seq }) => {
@@ -61,6 +65,52 @@ export class TerminalViews {
   onExit(listener: (id: string, code: number) => void): () => void {
     this.exitListeners.add(listener);
     return () => this.exitListeners.delete(listener);
+  }
+
+  /** Told when the user asks to search a terminal from the keyboard. */
+  onSearch(listener: (id: string) => void): () => void {
+    this.searchListeners.add(listener);
+    return () => this.searchListeners.delete(listener);
+  }
+
+  /** Sends text as a paste: in one piece, bracketed when the program asked for it. */
+  paste(id: string, text: string): void {
+    const entry = this.entries.get(id);
+    if (!entry || text === '') return;
+    const data = pasteData(text, entry.term.modes.bracketedPasteMode);
+    void this.api.invoke('terminal:write', id, data);
+    entry.term.focus();
+  }
+
+  /** The whole output, scrollback included, as plain text. */
+  text(id: string): string {
+    const entry = this.entries.get(id);
+    if (!entry) return '';
+    const buffer = entry.term.buffer.active;
+    const lines: string[] = [];
+    for (let row = 0; row < buffer.length; row += 1) {
+      const line = buffer.getLine(row);
+      if (!line) continue;
+      const text = line.translateToString(true);
+      // A wrapped row continues the one before it.
+      const previous = lines.pop();
+      if (previous === undefined) lines.push(text);
+      else if (line.isWrapped) lines.push(previous + text);
+      else lines.push(previous, text);
+    }
+    while (lines.at(-1) === '') lines.pop();
+    return lines.join('\n');
+  }
+
+  clear(id: string): void {
+    this.entries.get(id)?.term.clear();
+  }
+
+  /** Finds the next (or previous) match; false when there is none. */
+  find(id: string, query: string, backwards: boolean): boolean {
+    const entry = this.entries.get(id);
+    if (!entry || query === '') return false;
+    return backwards ? entry.search.findPrevious(query) : entry.search.findNext(query);
   }
 
   get(id: string): TerminalView {
@@ -89,6 +139,41 @@ export class TerminalViews {
     });
     term.onData((data) => {
       void this.api.invoke('terminal:write', id, data);
+    });
+    // Selecting copies, as in most terminals.
+    term.onSelectionChange(() => {
+      const selected = term.getSelection();
+      if (selected !== '') void this.api.invoke('clipboard:write', selected);
+    });
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== 'keydown') return true;
+      const action = keyAction(
+        {
+          key: event.key,
+          ctrl: event.ctrlKey,
+          shift: event.shiftKey,
+          alt: event.altKey,
+          meta: event.metaKey,
+        },
+        term.hasSelection(),
+        PLATFORM,
+      );
+      if (action === 'pass') return true;
+      event.preventDefault();
+      if (action === 'copy') {
+        const selected = term.getSelection();
+        if (selected !== '') void this.api.invoke('clipboard:write', selected);
+        term.clearSelection();
+      } else if (action === 'paste') {
+        void this.api.invoke('clipboard:read').then((text) => {
+          this.paste(id, text);
+        });
+      } else if (action === 'newline') {
+        void this.api.invoke('terminal:write', id, NEWLINE);
+      } else {
+        for (const listener of this.searchListeners) listener(id);
+      }
+      return false;
     });
     const entry: Entry = { id, term, fit, search, element, gate, opened: false };
     this.entries.set(id, entry);

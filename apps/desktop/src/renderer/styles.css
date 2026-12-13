@@ -96,6 +96,23 @@ h3 {
   gap: 16px;
 }
 
+/* Messages float over the window: one appearing never moves a terminal's text. */
+.messages {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  max-width: min(520px, 80vw);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
+.messages p:last-child {
+  border-bottom: none;
+}
+
 .messages p {
   margin: 0;
   padding: 6px 16px;
@@ -364,6 +381,37 @@ button {
 
 .terminal-note {
   margin: 4px 8px;
+}
+
+.terminal-frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.terminal-tools {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 2px 6px;
+}
+
+.tool {
+  padding: 0 6px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tool:hover {
+  color: var(--accent);
+}
+
+.terminal-search input.missing {
+  outline: 1px solid var(--needs);
 }
 
 .terminal-pane {
