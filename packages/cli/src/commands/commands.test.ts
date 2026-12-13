@@ -118,7 +118,10 @@ describe('ticket commands', () => {
     await ok(ctx, 'ticket', 'add', '--project', 'web', '--title', 'One');
     await ok(ctx, 'ticket', 'add', '--project', 'api', '--title', 'Two');
     expect(await ok(ctx, 'ticket', 'close', 'WEB-1')).toEqual(['Closed WEB-1.']);
-    expect((await ok(ctx, 'ticket', 'list')).slice(1)).toEqual(['API-1  open   API       Two']);
+    expect((await ok(ctx, 'ticket', 'list')).slice(1)).toEqual([
+      'API-1  open   API       Two',
+      '1 hidden by "state:open" (--all shows them).',
+    ]);
     expect(
       (await ok(ctx, 'ticket', 'list', '--state', 'all', '--project', 'web')).slice(1),
     ).toEqual(['WEB-1  closed  WEB       One']);
