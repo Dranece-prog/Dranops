@@ -84,6 +84,7 @@ describe('demo tickets', () => {
     await source.setTicketFilter('WEB', 'label:bug');
     now += 1000;
     await source.syncTickets('WEB');
+    expect(await source.fetchOrigin('WEB')).toEqual({ ok: true });
     const after = await source.collect();
     expect(after.ticketFilters).toEqual({ WEB: 'label:bug' });
     expect(after.ticketSyncs[0]?.syncedAt).toBe(new Date(now).toISOString());

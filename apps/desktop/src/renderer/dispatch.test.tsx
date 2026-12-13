@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { StartPreviewView, TicketView } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
-import { describePlan, DispatchCard, otherProjects, toggleProject } from './dispatch.js';
+import {
+  describePlan,
+  DispatchCard,
+  otherProjects,
+  PreviewPanel,
+  toggleProject,
+} from './dispatch.js';
 
 const en = translator('en');
 
@@ -64,6 +70,61 @@ describe('describePlan', () => {
   });
 });
 
+describe('PreviewPanel', () => {
+  const preview: StartPreviewView = {
+    environment: 'host',
+    scope: 'full',
+    leftOut: [],
+    warnings: [],
+    blockers: [],
+    projects: [
+      {
+        key: 'API',
+        path: '/work/api',
+        worktree: false,
+        plan: { mode: 'stay' },
+        suggestions: [],
+      },
+      {
+        key: 'DOC',
+        path: '/work/doc',
+        worktree: false,
+        plan: { mode: 'stay' },
+        suggestions: [],
+      },
+    ],
+  };
+  const panel = (fetching?: Parameters<typeof PreviewPanel>[0]['fetching']) =>
+    renderToStaticMarkup(
+      <PreviewPanel
+        result={{ ok: true, preview }}
+        t={en}
+        onAnother={() => undefined}
+        onFetch={() => undefined}
+        fetching={fetching}
+      />,
+    );
+
+  it('offers to fetch origin for each repository of the start', () => {
+    const markup = panel();
+    expect(markup).toContain('>Fetch origin for API</button>');
+    expect(markup).toContain('>Fetch origin for DOC</button>');
+  });
+
+  it('says a fetch is running, done, or why it failed', () => {
+    expect(panel({ project: 'API', state: 'busy' })).toMatch(
+      /disabled=""[^>]*>Fetching…<\/button>/,
+    );
+    expect(panel({ project: 'API', state: 'done' })).toContain('Origin fetched for API.');
+    const failed = panel({
+      project: 'DOC',
+      state: { key: 'error.command', params: { reason: 'no route to host' } },
+    });
+    expect(failed).toContain('The fetch failed:');
+    expect(failed).toContain('no route to host');
+  });
+});
+
 describe('DispatchCard', () => {
   it('opens with every field of the choice it is given, and checks the repositories', () => {
     const markup = renderToStaticMarkup(
@@ -88,6 +149,7 @@ describe('DispatchCard', () => {
         onStart={() => undefined}
         onCancel={() => undefined}
         onAnother={() => undefined}
+        onFetch={() => Promise.resolve({ ok: true })}
       />,
     );
     expect(markup).toContain('<option value="review" selected="">Review only</option>');

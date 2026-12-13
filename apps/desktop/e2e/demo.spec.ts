@@ -304,6 +304,9 @@ test('the launch card shows what a start would do, and keeps its choices when re
     'in a new worktree in C:\\Users\\user\\.dranops\\worktrees\\WEB, on branch fix/SHOP-41_cart-total',
   );
   await expect(start).toBeEnabled();
+  // Fetching is asked for, never done by the check.
+  await card.getByRole('button', { name: 'Fetch origin for WEB' }).click();
+  await expect(card.locator('.preview')).toContainText('Origin fetched for WEB.');
   await card.getByLabel('Job', { exact: true }).selectOption('review');
   await card.getByLabel('Effort', { exact: true }).selectOption('high');
   // The demo starts nothing: the refusal brings the card back as it was.
