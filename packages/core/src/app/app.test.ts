@@ -36,6 +36,11 @@ describe('addProject', () => {
     });
   });
 
+  it('never takes the key of a GitHub link', () => {
+    const linked = { ...value(add([], { name: 'shop' })), github: { repo: 'o/r', key: 'APP' } };
+    expect(value(add([linked], { name: 'app', path: 'C:\\other' })).key).toBe('APPB');
+  });
+
   it('makes a derived key unique', () => {
     const first = value(add([], { name: 'app' }));
     expect(value(add([first], { name: 'App 2', path: 'C:\\other' })).key).toBe('APPB');
@@ -135,6 +140,18 @@ describe('tickets', () => {
     expect(editTicket(t, projects, { removeProjects: ['app'] }, NOW)).toEqual({
       ok: false,
       error: 'A ticket needs at least one project.',
+    });
+  });
+
+  it('adds projects to a GitHub issue but leaves its text to GitHub', () => {
+    const issue: Ticket = { ...ticket(['app']), ref: { source: 'github', id: 'EXR-4' } };
+    expect(value(editTicket(issue, projects, { addProjects: ['web'] }, NOW)).projectIds).toEqual([
+      'app',
+      'web',
+    ]);
+    expect(editTicket(issue, projects, { title: 'New' }, NOW)).toEqual({
+      ok: false,
+      error: 'EXR-4 is a GitHub issue: change its title or text on GitHub.',
     });
   });
 
