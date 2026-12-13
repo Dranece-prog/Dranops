@@ -155,12 +155,13 @@ test('copies and pastes text with accents through the clipboard, and searches', 
 
     await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), 'naïve ü\nsecond');
     await panel.locator('.xterm').click();
-    await page.keyboard.press('Control+V');
+    // macOS uses Cmd for the shortcuts, and leaves Ctrl to the program.
+    await page.keyboard.press('ControlOrMeta+V');
     const rows = panel.locator('.xterm-rows');
     await expect(rows).toContainText('café déjànaïve ü');
     await expect(rows).toContainText('> second');
 
-    await page.keyboard.press('Control+Shift+F');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+F' : 'Control+Shift+F');
     const search = panel.getByRole('searchbox', { name: 'Search' });
     await search.fill('layout test');
     await search.press('Enter');
