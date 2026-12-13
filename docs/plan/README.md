@@ -22,7 +22,7 @@ agents and keeping a clear overview of what needs a human.
   delivery). Each step is either **automatic** or **human**. When configuring an
   instance, the user validates which steps are automatic, starting from a
   **workflow template**; the analysis step may propose adjustments based on the
-  ticket's complexity and goal. The user can change any step's mode throughout
+  ticket's complexity and goal, including the model each step runs on. The user can change any step's mode throughout
   the instance's life. An agent may switch an automatic step back to human when
   it sees a risk, never the reverse. Automatic steps need no click.
 - **Workflows are configurable.** Steps, their order, modes, agents and models
