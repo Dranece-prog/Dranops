@@ -173,6 +173,11 @@ export function realSource(options: {
       return result.ok ? { ok: true } : result;
     },
 
+    async fetchOrigin(projectKey) {
+      const result = await options.cli(['fetch', projectKey], SYNC_TIMEOUT_MS);
+      return result.ok ? { ok: true } : result;
+    },
+
     async previewStart(choice) {
       const result = await options.cli(['start', ...startArgs(choice), '--dry-run', '--json']);
       if (!result.ok) return result;

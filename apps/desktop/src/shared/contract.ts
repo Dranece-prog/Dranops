@@ -265,6 +265,8 @@ export interface Invokes {
   'tickets:filter': { args: [scope: string, text: string]; result: Outcome };
   /** Reads GitHub again for one project, or all linked ones: the only call that does. */
   'tickets:sync': { args: [projectKey: string | undefined]; result: Outcome };
+  /** Fetches origin into a project's repository: asked for, never done by a check. */
+  'project:fetch': { args: [projectKey: string]; result: Outcome };
   'ticket:detail': {
     args: [id: string];
     result:
@@ -336,6 +338,7 @@ export const INVOKE_CHANNELS = [
   'workspace:get',
   'tickets:filter',
   'tickets:sync',
+  'project:fetch',
   'ticket:detail',
   'clipboard:read',
   'clipboard:write',

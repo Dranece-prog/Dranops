@@ -26,6 +26,8 @@ export interface Source {
   setTicketFilter(scope: string, text: string): Promise<Outcome>;
   /** Reads GitHub again for a project, or for all linked ones. */
   syncTickets(projectKey: string | undefined): Promise<Outcome>;
+  /** Fetches origin into the project's repository, on its side. */
+  fetchOrigin(projectKey: string): Promise<Outcome>;
   ticketDetail(
     id: string,
   ): Promise<{ ok: true; detail: TicketDetail } | { ok: false; error: Message }>;

@@ -8,6 +8,7 @@ import type {
   BranchPlanView,
   LaunchChoice,
   Message,
+  Outcome,
   ProjectView,
   StartPreviewView,
   TicketView,
@@ -101,14 +102,24 @@ export function describePlan(project: StartPreviewView['projects'][number], t: T
   }
 }
 
-function PreviewPanel({
+/** A fetch asked from the card: running, done, or why it failed. */
+export interface Fetching {
+  readonly project: string;
+  readonly state: 'busy' | 'done' | Message;
+}
+
+export function PreviewPanel({
   result,
   t,
   onAnother,
+  onFetch,
+  fetching,
 }: {
   readonly result: PreviewResult | undefined;
   readonly t: Translate;
   readonly onAnother: (project: string) => void;
+  readonly onFetch: (project: string) => void;
+  readonly fetching: Fetching | undefined;
 }) {
   if (result === undefined) return <p className="muted preview">{t('launch.checking')}</p>;
   if (!result.ok) {
@@ -128,10 +139,30 @@ function PreviewPanel({
         <ul className="plan">
           {preview.projects.map((p) => (
             <li key={p.key}>
-              <Data>{p.key}</Data> <Data>{describePlan(p, t)}</Data>
+              <Data>{p.key}</Data> <Data>{describePlan(p, t)}</Data>{' '}
+              <button
+                type="button"
+                className="link"
+                disabled={fetching?.state === 'busy'}
+                onClick={() => {
+                  onFetch(p.key);
+                }}
+              >
+                {fetching?.project === p.key && fetching.state === 'busy'
+                  ? t('launch.fetching')
+                  : t('launch.fetch', { project: p.key })}
+              </button>
             </li>
           ))}
         </ul>
+      )}
+      {fetching?.state === 'done' && (
+        <p className="muted">{t('launch.fetched', { project: fetching.project })}</p>
+      )}
+      {fetching !== undefined && typeof fetching.state === 'object' && (
+        <p className="error">
+          {t('launch.fetch-failed')} <Data>{t(fetching.state.key, fetching.state.params)}</Data>
+        </p>
       )}
       {preview.leftOut.map((key) => (
         <p key={key} className="left-out">
@@ -179,6 +210,7 @@ export function DispatchCard({
   onStart,
   onCancel,
   onAnother,
+  onFetch,
 }: {
   readonly projects: readonly ProjectView[];
   readonly tickets: readonly TicketView[];
@@ -191,10 +223,22 @@ export function DispatchCard({
   readonly onCancel: () => void;
   /** Opens a card for one more instance, on a project of another side. */
   readonly onAnother: (choice: LaunchChoice) => void;
+  /** Fetches origin for a project, when the user asks. */
+  readonly onFetch: (project: string) => Promise<Outcome>;
 }) {
   const [choice, setChoice] = useState<LaunchChoice>(initial);
   const [result, setResult] = useState<{ for: string; value: PreviewResult } | undefined>();
-  const asked = JSON.stringify(choice);
+  const [fetching, setFetching] = useState<Fetching | undefined>();
+  /** Counts the fetches done: the repositories are checked again after each. */
+  const [round, setRound] = useState(0);
+  const asked = `${String(round)} ${JSON.stringify(choice)}`;
+  const fetch = (project: string) => {
+    setFetching({ project, state: 'busy' });
+    void onFetch(project).then((outcome) => {
+      setFetching({ project, state: outcome.ok ? 'done' : outcome.error });
+      if (outcome.ok) setRound((n) => n + 1);
+    });
+  };
   // A new preview a moment after the last change; an older answer is dropped.
   useEffect(() => {
     let live = true;
@@ -435,6 +479,8 @@ export function DispatchCard({
         <PreviewPanel
           result={current}
           t={t}
+          onFetch={fetch}
+          fetching={fetching}
           onAnother={(key) => {
             onAnother({
               project: key,

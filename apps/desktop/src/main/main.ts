@@ -376,6 +376,8 @@ function start(): void {
       scheduler.trigger();
       return outcome;
     },
+    'project:fetch': (projectKey) =>
+      typeof projectKey === 'string' ? source.fetchOrigin(projectKey) : unknown(),
     'ticket:detail': (id) =>
       typeof id === 'string'
         ? source.ticketDetail(id)

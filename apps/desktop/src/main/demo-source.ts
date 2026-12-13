@@ -456,6 +456,11 @@ export function demoSource(clock: () => number = Date.now): Source {
       return Promise.resolve({ ok: true });
     },
 
+    // Nothing is fetched: the demo has no repository.
+    fetchOrigin() {
+      return Promise.resolve({ ok: true });
+    },
+
     previewStart(choice) {
       return Promise.resolve({ ok: true, preview: demoPreview(choice) });
     },

@@ -441,6 +441,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
             setLaunching(undefined);
           }}
           onAnother={setLaunching}
+          onFetch={(key) => api.invoke('project:fetch', key)}
         />
       )}
     </div>
