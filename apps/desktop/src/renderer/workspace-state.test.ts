@@ -11,7 +11,7 @@ const view = (sessionRunning: boolean, shells: string[] = []): WorkspaceView => 
       active: 'session',
     },
   },
-  launches: [{ instanceId: 'b', terminalId: 'session-b', running: false, label: '' }],
+  launches: [{ instanceId: 'b', terminalId: 'session-b', running: false, label: '', choice: {} }],
 });
 
 describe('workspace state', () => {

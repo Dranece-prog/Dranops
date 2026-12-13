@@ -44,6 +44,7 @@ function overview(extra: Partial<Overview> = {}): Overview {
     tickets: TICKETS,
     ticketSyncs: [{ projectKey: 'WEB', repo: 'example-owner/web', login: 'user-a' }],
     ticketFilters: {},
+    efforts: [],
     instances: [],
     quotas: [],
     notes: [],

@@ -34,6 +34,7 @@ function overview(instances: InstanceView[]): Overview {
     tickets: [],
     ticketSyncs: [],
     ticketFilters: {},
+    efforts: [],
     instances,
     quotas: [],
     notes: [],

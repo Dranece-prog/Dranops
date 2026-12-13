@@ -121,6 +121,7 @@ describe('start --dry-run', () => {
           worktree: true,
           plan: { mode: 'detached', from: BRANCH },
           current: BRANCH,
+          suggestions: [BRANCH],
         },
       ],
     });
