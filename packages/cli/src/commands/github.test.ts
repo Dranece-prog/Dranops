@@ -325,3 +325,19 @@ describe('ticket show with its links', () => {
     expect(shown.instances).toEqual([expect.objectContaining({ state: 'active' })]);
   });
 });
+
+describe('ticket show for a project in WSL', () => {
+  it('does not read a stopped distribution, which would start it', async () => {
+    const ctx = testContext({
+      distros: ['Ubuntu'],
+      folders: ['\\\\wsl.localhost\\Ubuntu\\home\\user\\shop'],
+      repos: { 'wsl:Ubuntu /home/user/shop': '/home/user/shop' },
+    });
+    await ok(ctx, 'project', 'add', '--wsl', 'Ubuntu', '/home/user/shop', '--key', 'SHOP');
+    await ok(ctx, 'ticket', 'add', '--project', 'shop', '--title', 'One');
+    ctx.setDistros([]);
+    expect((await ok(ctx, 'ticket', 'show', 'SHOP-1')).at(-1)).toBe(
+      '  Ubuntu is stopped: the branches of SHOP are not read, so as not to start it.',
+    );
+  });
+});
