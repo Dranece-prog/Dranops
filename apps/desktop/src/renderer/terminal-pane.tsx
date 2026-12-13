@@ -28,6 +28,8 @@ export function TerminalPane({
   const [query, setQuery] = useState('');
   const [missing, setMissing] = useState(false);
   const [copied, setCopied] = useState(false);
+  // A session started again under the same id is a new terminal: mount it.
+  const generation = views.generation(id);
 
   useEffect(() => {
     const container = ref.current;
@@ -36,7 +38,7 @@ export function TerminalPane({
     return () => {
       views.unmount(id, container);
     };
-  }, [id, views]);
+  }, [id, views, generation]);
 
   useEffect(
     () =>

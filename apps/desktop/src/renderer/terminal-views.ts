@@ -50,6 +50,12 @@ export class TerminalViews {
   private readonly entries = new Map<string, Entry>();
   private readonly exitListeners = new Set<(id: string, code: number) => void>();
   private readonly searchListeners = new Set<(id: string) => void>();
+  /** Raised each time a terminal is dropped, so a place still showing it mounts the new one. */
+  private readonly generations = new Map<string, number>();
+
+  generation(id: string): number {
+    return this.generations.get(id) ?? 0;
+  }
 
   constructor(private readonly api: DesktopApi) {
     api.on('terminal:data', ({ id, data, seq }) => {
@@ -220,5 +226,6 @@ export class TerminalViews {
     entry.element.remove();
     entry.term.dispose();
     this.entries.delete(id);
+    this.generations.set(id, this.generation(id) + 1);
   }
 }
