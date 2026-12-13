@@ -4,11 +4,11 @@ import { InputGate, READY_TIMEOUT_MS } from './input-gate.js';
 
 function setup() {
   const sent: string[] = [];
-  const failures: string[] = [];
+  const failures: number[] = [];
   let timeout: (() => void) | undefined;
   const gate = new InputGate({
     send: (data) => sent.push(data),
-    failed: (reason) => failures.push(reason),
+    failed: (seconds) => failures.push(seconds),
     timers: {
       set: (run) => {
         timeout = run;
@@ -45,9 +45,7 @@ describe('InputGate', () => {
     const { gate, sent, failures, fire } = setup();
     gate.write('lost');
     fire();
-    expect(failures).toEqual([
-      `The session was not ready after ${String(READY_TIMEOUT_MS / 1000)} s: what was typed was not sent.`,
-    ]);
+    expect(failures).toEqual([READY_TIMEOUT_MS / 1000]);
     expect(sent).toEqual([]);
     gate.ready();
     expect(sent).toEqual([]);
