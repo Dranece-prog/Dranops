@@ -41,3 +41,4 @@ export * from './app/preflight.js';
 export * from './app/worktrees.js';
 export * from './app/doctor.js';
 export * from './agent/status-file.js';
+export * from './agent/terminal-mark.js';

@@ -215,7 +215,7 @@ describe('Workspace', () => {
     out('Instance id-1 starting\r\n');
     t.quiet();
     expect(t.terminals.written).toEqual([]);
-    out(`${AGENT_MARK}`);
+    out(AGENT_MARK);
     t.quiet();
     expect(t.terminals.written).toEqual([]);
     out('Trust this folder?');

@@ -5,6 +5,8 @@
 
 import {
   addShell,
+  AGENT_MARK,
+  AGENT_MARK_ENV,
   closeShell,
   emptyLayout,
   layoutOf,
@@ -73,6 +75,12 @@ export interface WorkspaceDeps {
 /** Statuses an agent shows once it is up, waiting for the user or working. */
 const DOWN = new Set(['ended', 'blocked', 'sleeping', 'archived']);
 
+/**
+ * The agent has drawn something and stopped writing for this long: it waits for
+ * the user, at its prompt or at a question it asks before any hook runs.
+ */
+export const AGENT_QUIET_MS = 1000;
+
 /** Layouts are written this long after the last change, not on every keystroke. */
 const SAVE_DELAY_MS = 500;
 const COLS = 120;
@@ -83,6 +91,9 @@ interface Session {
   readonly gate: InputGate;
   running: boolean;
   ready: boolean;
+  /** The command line has marked where the agent's output starts. */
+  agentStarted: boolean;
+  quietTimer?: unknown;
   /** Set while it is a launch not yet listed as an instance. */
   launchLabel?: string;
 }
@@ -151,8 +162,7 @@ export class Workspace {
         changed = true;
       }
       if (!session.ready && session.running && !DOWN.has(view.status)) {
-        session.ready = true;
-        session.gate.ready();
+        this.markReady(session);
         changed = true;
       }
     }
@@ -174,7 +184,10 @@ export class Workspace {
       }
       return;
     }
-    if (event.type !== 'exit') return;
+    if (event.type !== 'exit') {
+      this.agentOutput(event.id, event.data);
+      return;
+    }
     for (const [key, session] of this.sessions) {
       if (session.terminalId !== event.id) continue;
       session.running = false;
@@ -356,6 +369,33 @@ export class Workspace {
     return { instances, launches };
   }
 
+  /** Output before the hooks say the agent is up: drawn, then quiet, counts as ready. */
+  private agentOutput(terminalId: string, data: string): void {
+    for (const session of this.sessions.values()) {
+      if (session.terminalId !== terminalId) continue;
+      if (session.ready) return;
+      const at = data.indexOf(AGENT_MARK);
+      if (at >= 0) session.agentStarted = true;
+      const drawn = at >= 0 ? data.slice(at + AGENT_MARK.length) : data;
+      if (!session.agentStarted || drawn === '') return;
+      this.deps.timers.clear(session.quietTimer);
+      session.quietTimer = this.deps.timers.set(() => {
+        session.quietTimer = undefined;
+        if (!session.running || session.ready) return;
+        this.markReady(session);
+        this.publish();
+      }, AGENT_QUIET_MS);
+      return;
+    }
+  }
+
+  private markReady(session: Session): void {
+    this.deps.timers.clear(session.quietTimer);
+    delete session.quietTimer;
+    session.ready = true;
+    session.gate.ready();
+  }
+
   private remember(instances: readonly InstanceView[]): void {
     this.views = new Map(instances.map((i) => [i.key, i]));
   }
@@ -369,7 +409,9 @@ export class Workspace {
     const terminalId = sessionTerminal(key);
     // An ended session terminal of the same instance gives way to the new one.
     if (this.sessions.has(key)) this.deps.terminals.close(terminalId);
-    const opened = await this.deps.terminals.open(terminalId, this.spec(program.program));
+    // The command line marks where the agent's output starts.
+    const marked = { ...program.program, env: { ...program.program.env, [AGENT_MARK_ENV]: '1' } };
+    const opened = await this.deps.terminals.open(terminalId, this.spec(marked));
     if (!opened.ok) {
       return { ok: false, error: { key: 'error.terminal', params: { reason: opened.error } } };
     }
@@ -382,7 +424,7 @@ export class Workspace {
       },
       timers: this.deps.timers,
     });
-    this.sessions.set(key, { terminalId, gate, running: true, ready: false });
+    this.sessions.set(key, { terminalId, gate, running: true, ready: false, agentStarted: false });
     return { ok: true };
   }
 
