@@ -70,6 +70,63 @@ describe('ticketLinks', () => {
   });
 });
 
+describe("GitHub's own links", () => {
+  const issue = {
+    ref: { source: 'github', id: 'GH-12' },
+    url: 'https://github.com/example-owner/web/issues/12',
+    projectIds: ['web'],
+  } as const;
+  const linkedRepos: ProjectBranches[] = [
+    {
+      projectId: 'web',
+      github: 'example-owner/web',
+      baseBranch: 'main',
+      branches: [
+        { name: 'main', local: true, remote: true },
+        { name: '12-empty-list', local: false, remote: true },
+        { name: '120-other', local: true, remote: false },
+        { name: 'fix/12-columns', local: true, remote: false },
+      ],
+    },
+    {
+      projectId: 'docs',
+      github: 'example-owner/docs',
+      branches: [{ name: '12-unrelated', local: true, remote: false }],
+    },
+  ];
+
+  it('links the branch GitHub makes for the issue, in its own repository only', () => {
+    expect(ticketLinks(issue, linkedRepos, []).branches.map((b) => b.name)).toEqual([
+      '12-empty-list',
+    ]);
+  });
+
+  it('links a pull request that closes the issue', () => {
+    const closing = {
+      ...pull(44, 'patch-3', 'Fix the empty list'),
+      closes: ['https://github.com/example-owner/web/issues/12'],
+    };
+    const other = {
+      ...pull(45, 'patch-4', 'Other'),
+      closes: ['https://github.com/example-owner/docs/issues/12'],
+    };
+    expect(ticketLinks(issue, linkedRepos, [closing, other]).pulls.map((p) => p.number)).toEqual([
+      44,
+    ]);
+    expect(unlinked([issue], linkedRepos, [closing, other]).pulls.map((p) => p.number)).toEqual([
+      45,
+    ]);
+  });
+
+  it('counts those branches as linked', () => {
+    expect(unlinked([issue], linkedRepos, []).branches.map((b) => b.name)).toEqual([
+      '120-other',
+      'fix/12-columns',
+      '12-unrelated',
+    ]);
+  });
+});
+
 describe('unlinked', () => {
   it('lists branches without a ticket, never a base branch', () => {
     const lone = unlinked([ticket('GH-12'), ticket('GH-120')], repos, [pull(50, 'spike/cache')]);

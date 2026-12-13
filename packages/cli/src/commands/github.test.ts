@@ -384,3 +384,49 @@ describe('start on a GitHub ticket', () => {
     expect(await ok(ctx, 'start', '--ticket', 'GH-12')).toContain('On branch feat/GH-12_fix.');
   });
 });
+
+describe("ticket show with GitHub's own links", () => {
+  it('shows the branch GitHub made for the issue and the pull request that closes it', async () => {
+    const ctx = await linked({
+      gitStates: {
+        'host /work/web-shop': {
+          current: 'main',
+          tracked: 0,
+          untracked: 0,
+          baseBranch: 'main',
+          hasRemote: true,
+          branches: [
+            { name: 'main', local: true, remote: true },
+            { name: '12-empty-list', local: false, remote: true },
+          ],
+          fetchedAt: '2025-12-31T00:00:00Z',
+        },
+      },
+      gh: answers(
+        [issue(12)],
+        [],
+        [
+          {
+            number: 44,
+            title: 'Fix the empty list',
+            state: 'OPEN',
+            headRefName: '12-empty-list',
+            isDraft: false,
+            url: `https://github.com/${REPO}/pull/44`,
+            updatedAt: 'd',
+            closingIssuesReferences: [{ number: 12, url: `https://github.com/${REPO}/issues/12` }],
+          },
+        ],
+      ),
+    });
+    await ok(ctx, 'project', 'set', 'web', '--github', REPO, '--ticket-key', 'GH');
+    await ok(ctx, 'ticket', 'sync');
+    expect((await ok(ctx, 'ticket', 'show', 'GH-12')).slice(-2)).toEqual([
+      '  branches  WEB 12-empty-list (origin only)',
+      '  pulls     WEB #44 (open) Fix the empty list',
+    ]);
+    expect(await ok(ctx, 'start', '--ticket', 'GH-12')).toContain(
+      'On branch 12-empty-list (from origin).',
+    );
+  });
+});

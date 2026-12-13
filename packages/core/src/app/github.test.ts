@@ -129,6 +129,36 @@ describe('parseGhPulls', () => {
     ]);
   });
 
+  it('keeps the issues a pull request closes, by their address', () => {
+    const closing = JSON.stringify([
+      {
+        number: 44,
+        title: 'Fix the empty list',
+        state: 'OPEN',
+        headRefName: '12-empty-list',
+        isDraft: false,
+        url: 'https://github.com/example-owner/example-repo/pull/44',
+        updatedAt: '2026-02-03T10:00:00Z',
+        closingIssuesReferences: [
+          {
+            id: 'I1',
+            number: 12,
+            repository: {
+              id: 'R1',
+              name: 'example-repo',
+              owner: { id: 'O1', login: 'example-owner' },
+            },
+            url: 'https://github.com/example-owner/example-repo/issues/12',
+          },
+          { number: 3 },
+        ],
+      },
+    ]);
+    expect(value(parseGhPulls(closing, 'p1'))[0]?.closes).toEqual([
+      'https://github.com/example-owner/example-repo/issues/12',
+    ]);
+  });
+
   it('fails on a pull request it cannot read', () => {
     expect(parseGhPulls('[{"number":2,"state":"OPEN"}]', 'p1')).toEqual({
       ok: false,

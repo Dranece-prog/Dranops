@@ -330,6 +330,24 @@ describe('branch suggestions', () => {
     expect(result.plan).toEqual({ mode: 'create', name: 'feat/API-1_rate-limit-2', from: 'main' });
   });
 
+  it('also offers the branch GitHub made for the issue, when given its number', () => {
+    const made = remoteOnly('12-empty-list');
+    expect(
+      branchSuggestions(
+        'GH-12',
+        { branches: [main, made, local('120-x')], baseBranch: 'main' },
+        [],
+        '12',
+      ).map((b) => b.name),
+    ).toEqual(['12-empty-list']);
+    const result = preflight(
+      state({ branches: [main, made] }),
+      { code: 'GH-12', title: 'Empty list', issueNumber: '12' },
+      NOW,
+    );
+    expect(result.plan).toEqual({ mode: 'join', name: '12-empty-list', remoteOnly: true });
+  });
+
   it('finds a free name', () => {
     expect(freeBranchName('feat/x', [local('feat/x'), local('feat/x-2')])).toBe('feat/x-3');
     expect(freeBranchName('feat/y', [local('feat/x')])).toBe('feat/y');
