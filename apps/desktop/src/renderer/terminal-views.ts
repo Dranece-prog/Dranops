@@ -27,6 +27,10 @@ interface Entry extends TerminalView {
   readonly gate: ReplayGate;
   opened: boolean;
   observer?: ResizeObserver;
+  /** Tells when the terminal comes on screen; made after xterm's own. */
+  watcher?: IntersectionObserver;
+  /** On screen, as xterm sees it too. */
+  visible: boolean;
 }
 
 function theme(): ITheme {
@@ -181,7 +185,16 @@ export class TerminalViews {
       }
       return false;
     });
-    const entry: Entry = { id, term, fit, search, element, gate, opened: false };
+    const entry: Entry = {
+      id,
+      term,
+      fit,
+      search,
+      element,
+      gate,
+      opened: false,
+      visible: false,
+    };
     this.entries.set(id, entry);
     void this.api.invoke('terminal:attach', id).then((replay) => {
       if (replay?.exitCode !== undefined) entry.exitCode = replay.exitCode;
@@ -198,15 +211,27 @@ export class TerminalViews {
       entry.term.open(entry.element);
       entry.opened = true;
     }
+    // xterm pauses its drawing while it is off screen, and learns that it is
+    // back on screen a moment after it is put there. A fit before that moment
+    // leaves its view above the end of the output, as if the user had scrolled
+    // up, and it then stops following the output. So the fit waits for the
+    // same signal, which reaches xterm first: its observer is the older one.
     const resize = () => {
-      if (!entry.element.isConnected || entry.element.clientWidth === 0) return;
+      if (!entry.visible || !entry.element.isConnected || entry.element.clientWidth === 0) return;
       entry.fit.fit();
       void this.api.invoke('terminal:resize', id, entry.term.cols, entry.term.rows);
     };
     entry.observer?.disconnect();
     entry.observer = new ResizeObserver(resize);
     entry.observer.observe(container);
-    resize();
+    const screen = entry.element.querySelector('.xterm-screen');
+    if (!entry.watcher && screen) {
+      entry.watcher = new IntersectionObserver((records) => {
+        entry.visible = records.at(-1)?.isIntersecting === true;
+        resize();
+      });
+      entry.watcher.observe(screen);
+    }
     entry.term.focus();
   }
 
@@ -223,6 +248,7 @@ export class TerminalViews {
     const entry = this.entries.get(id);
     if (!entry) return;
     entry.observer?.disconnect();
+    entry.watcher?.disconnect();
     entry.element.remove();
     entry.term.dispose();
     this.entries.delete(id);
