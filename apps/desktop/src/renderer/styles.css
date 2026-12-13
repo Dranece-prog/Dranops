@@ -358,6 +358,7 @@ button {
 .tab-actions .action {
   margin-top: 0;
   padding: 2px 8px;
+  white-space: nowrap;
 }
 
 .terminal-body {
@@ -491,4 +492,20 @@ button {
   overflow: auto;
   font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace;
   font-size: 12px;
+}
+
+/* With terminals below, the details scroll on their own: the terminal stays in view. */
+.detail-pane:has(.terminals) {
+  overflow: hidden;
+}
+
+.detail-pane:has(.terminals) > .detail {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 38%;
+  overflow: auto;
+}
+
+.detail-pane .terminals {
+  min-height: 240px;
 }
