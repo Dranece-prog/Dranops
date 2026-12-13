@@ -73,6 +73,7 @@ function setup(
     cli?: (args: string[]) => Outcome;
     records?: Records;
     failSession?: boolean;
+    distros?: string[];
   } = {},
 ) {
   const terminals = new FakeTerminals();
@@ -85,6 +86,7 @@ function setup(
   const deps: WorkspaceDeps = {
     terminals,
     instances: () => Promise.resolve(options.records),
+    runningDistros: () => Promise.resolve(options.distros ?? []),
     layouts: {
       load: () => Promise.resolve(layouts),
       save: (items) => {
@@ -388,13 +390,54 @@ describe('Workspace', () => {
     const stored = [{ ...addShell(emptyLayout('old'), shellTab('sh')), sessionOpen: true }];
     const t = setup({
       stored,
-      records: [{ id: 'old', state: 'archived', sessionIds: ['s-old'] }],
+      records: [
+        { id: 'old', state: 'archived', sessionIds: ['s-old'], environment: { kind: 'host' } },
+      ],
     });
     await t.workspace.init([]);
     expect(t.terminals.opened.size).toBe(0);
     await t.workspace.saveTails();
     await t.workspace.flush();
     expect(t.stored()).toEqual(stored);
+  });
+
+  it('after a restart: leaves what runs in a stopped WSL distribution closed, until it is resumed', async () => {
+    const wsl = { kind: 'wsl' as const, distro: 'Ubuntu' };
+    const stored: TerminalLayout[] = [
+      {
+        ...emptyLayout('w'),
+        shells: [{ id: 'sh', cwd: '/home/u/p', environment: wsl, tail: 'u@pc:~/p$ ls' }],
+        sessionOpen: true,
+      },
+    ];
+    const records = [{ id: 'w', state: 'active' as const, sessionIds: ['s-w'], environment: wsl }];
+    const there = view('w', {
+      status: 'ended',
+      environment: 'wsl:Ubuntu',
+      place: { environment: 'wsl:Ubuntu', path: '/home/u/p' },
+    });
+    const t = setup({ stored, records, distros: [] });
+    await t.workspace.init([there]);
+    // Opening a terminal there would start the distribution without being asked.
+    expect(t.terminals.opened.size).toBe(0);
+    expect(t.notices).toEqual([]);
+    expect(t.last()?.instances.w?.session).toBeUndefined();
+    expect(t.last()?.instances.w?.shells[0]).toMatchObject({
+      running: false,
+      previous: 'u@pc:~/p$ ls',
+    });
+    await t.workspace.flush();
+    expect(t.stored()).toEqual(stored);
+
+    await t.workspace.resume('w');
+    expect(t.notices).toEqual([{ key: 'wsl.starting', params: { distro: 'Ubuntu' } }]);
+    expect([...t.terminals.opened.keys()]).toEqual(['session-w', 'shell-sh']);
+
+    const up = setup({ stored, records, distros: ['ubuntu'] });
+    await up.workspace.init([there]);
+    expect([...up.terminals.opened.keys()]).toEqual(['session-w', 'shell-sh']);
+    await up.workspace.resume('w');
+    expect(up.notices).toEqual([]);
   });
 
   it('says so when a session it held cannot be resumed after a restart', async () => {
