@@ -2,7 +2,15 @@
 
 import type { Language } from '@dranops/core';
 
-import type { InstanceView, Message, Outcome, Overview, TicketDetail } from '../shared/contract.js';
+import type {
+  InstanceView,
+  LaunchChoice,
+  Message,
+  Outcome,
+  Overview,
+  StartPreviewView,
+  TicketDetail,
+} from '../shared/contract.js';
 
 /** One pass of the overview, before the window-only fields are added. */
 export type Snapshot = Omit<Overview, 'demo' | 'pseudo' | 'error'>;
@@ -21,6 +29,10 @@ export interface Source {
   ticketDetail(
     id: string,
   ): Promise<{ ok: true; detail: TicketDetail } | { ok: false; error: Message }>;
+  /** What a start with these choices would do; changes nothing. */
+  previewStart(
+    choice: LaunchChoice,
+  ): Promise<{ ok: true; preview: StartPreviewView } | { ok: false; error: Message }>;
   /** Folders whose changes call for a pass at once (on this machine only). */
   readonly watched: readonly string[];
 }

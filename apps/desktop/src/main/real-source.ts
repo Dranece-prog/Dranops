@@ -4,7 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 
-import { agentHomes, ClaudeAdapter } from '@dranops/agent-claude';
+import { agentHomes, ClaudeAdapter, EFFORT_LEVELS } from '@dranops/agent-claude';
 import {
   DEFAULT_SETTINGS,
   followMoves,
@@ -39,6 +39,7 @@ import {
 } from '@dranops/node';
 
 import type { InstanceView, Message, Outcome } from '../shared/contract.js';
+import { parsePreview, startArgs } from './launch-choice.js';
 import type { Snapshot, Source } from './source.js';
 import { openInTerminal, type TerminalAccess } from './terminal.js';
 import {
@@ -129,6 +130,7 @@ export function realSource(options: {
         tickets: ticketViews(tickets, projects),
         ticketSyncs: ticketSyncViews(projects, syncs),
         ticketFilters: ticketFilterViews(projects, filters),
+        efforts: [...EFFORT_LEVELS],
         instances: listedRows(rows).map(instanceView),
         quotas: quotaViews(allStatus, now),
         notes: stoppedDistroNotes(projects, running),
@@ -169,6 +171,15 @@ export function realSource(options: {
         SYNC_TIMEOUT_MS,
       );
       return result.ok ? { ok: true } : result;
+    },
+
+    async previewStart(choice) {
+      const result = await options.cli(['start', ...startArgs(choice), '--dry-run', '--json']);
+      if (!result.ok) return result;
+      const preview = parsePreview(result.out);
+      return preview
+        ? { ok: true, preview }
+        : { ok: false, error: { key: 'error.command', params: { reason: 'unexpected output' } } };
     },
 
     async ticketDetail(id) {

@@ -257,6 +257,7 @@ export function failedOverview(
     tickets: [],
     ticketSyncs: [],
     ticketFilters: {},
+    efforts: [],
     instances: [],
     quotas: [],
     notes: [],

@@ -18,9 +18,9 @@ import { translator } from '../shared/i18n.js';
 import { TerminalViews } from './terminal-views.js';
 import { TicketDetailView, TicketPanel } from './tickets.js';
 import { Data, InstanceDetail, InstanceList, MessageText, Quotas } from './views.js';
+import { DispatchCard } from './dispatch.js';
 import {
   ForceConfirm,
-  LaunchForm,
   LaunchList,
   LaunchPanel,
   TerminalsPanel,
@@ -163,6 +163,10 @@ export function App({ api }: { readonly api: DesktopApi }) {
     [api, report],
   );
 
+  const preview = useCallback(
+    (choice: LaunchChoice) => api.invoke('launch:preview', choice),
+    [api],
+  );
   const startLaunch = (choice: LaunchChoice) => {
     setLaunching(undefined);
     void api.invoke('instance:launch', choice).then((outcome) => {
@@ -171,7 +175,9 @@ export function App({ api }: { readonly api: DesktopApi }) {
         setTicketId(undefined);
         setSelected(outcome.key);
       } else {
+        // Refused before any terminal opened: the card comes back as it was.
         setNotice(outcome.error);
+        setLaunching(choice);
       }
     });
   };
@@ -205,17 +211,16 @@ export function App({ api }: { readonly api: DesktopApi }) {
         {overview.demo && <p className="banner">{t('app.demo')}</p>}
         <Quotas overview={overview} t={t} />
         <div className="tools">
-          {!overview.demo && (
-            <button
-              type="button"
-              className="action primary"
-              onClick={() => {
-                setLaunching(project !== undefined ? { project } : {});
-              }}
-            >
-              {t('launch.new')}
-            </button>
-          )}
+          {/* The demo opens the card too: its preview is fabricated, and it starts nothing. */}
+          <button
+            type="button"
+            className="action primary"
+            onClick={() => {
+              setLaunching(project !== undefined ? { project } : {});
+            }}
+          >
+            {t('launch.new')}
+          </button>
           <button
             type="button"
             className="action"
@@ -374,6 +379,11 @@ export function App({ api }: { readonly api: DesktopApi }) {
               onDismiss={() => {
                 void api.invoke('launch:dismiss', launch.instanceId);
               }}
+              onBack={() => {
+                // A refused start: the card comes back with every choice made.
+                void api.invoke('launch:dismiss', launch.instanceId);
+                setLaunching(launch.choice);
+              }}
             />
           )}
           {shownTicket ? (
@@ -386,7 +396,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
                   : undefined
               }
               t={t}
-              canStart={!overview.demo}
+              canStart
               onStart={startTicket}
               onSelectInstance={(key) => {
                 selectInstance(key);
@@ -417,15 +427,20 @@ export function App({ api }: { readonly api: DesktopApi }) {
         </section>
       </main>
       {launching && (
-        <LaunchForm
+        <DispatchCard
+          // A new card for each choice it opens with: its fields start from it.
+          key={JSON.stringify(launching)}
           projects={overview.projects}
           tickets={overview.tickets}
+          efforts={overview.efforts}
           initial={launching}
           t={t}
+          preview={preview}
           onStart={startLaunch}
           onCancel={() => {
             setLaunching(undefined);
           }}
+          onAnother={setLaunching}
         />
       )}
     </div>

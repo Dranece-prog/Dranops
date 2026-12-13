@@ -23,6 +23,7 @@ import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
 import { runCli, runCliOutput } from './cli-runner.js';
+import { cleanChoice } from './launch-choice.js';
 import { screenText } from './screen-text.js';
 import { DEMO_SCREENS, demoSource } from './demo-source.js';
 import { appUserModelId } from './identity.js';
@@ -394,18 +395,8 @@ function start(): void {
       await workspaceReady;
       return workspace.view();
     },
-    'instance:launch': (choice) => {
-      const text = (v: unknown) =>
-        typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
-      const project = text(choice.project);
-      const ticket = text(choice.ticket);
-      const prompt = text(choice.prompt);
-      return workspace.launch({
-        ...(project !== undefined ? { project } : {}),
-        ...(ticket !== undefined ? { ticket } : {}),
-        ...(prompt !== undefined ? { prompt } : {}),
-      });
-    },
+    'instance:launch': (choice) => workspace.launch(cleanChoice(choice)),
+    'launch:preview': (choice) => source.previewStart(cleanChoice(choice)),
     'instance:resume': (key) => (known(key) ? workspace.resume(key) : unknown()),
     'instance:stop-session': (key) => {
       workspace.stopSession(key);

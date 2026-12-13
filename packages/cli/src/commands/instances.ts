@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { EFFORT_LEVELS, isEffortLevel } from '@dranops/agent-claude';
 
 import {
+  branchSuggestions,
   canForget,
   currentSessionId,
   findInstance,
@@ -213,6 +214,8 @@ interface PreparedFolder {
   readonly current?: string;
   /** The instance already working in the project folder. */
   readonly holder?: Instance;
+  /** The ticket's branches worth joining: not merged, no pull request closed unmerged. */
+  readonly suggestions?: readonly string[];
 }
 
 /** A path under a worktree root, with the root's own separator. */
@@ -282,6 +285,9 @@ async function prepareFolders(
       prepared.push(inProjectFolder);
       continue;
     }
+    const exclude = pulls
+      .filter((p) => p.projectId === project.id && p.state === 'closed')
+      .map((p) => p.branch);
     const result = preflight(
       state,
       {
@@ -289,12 +295,13 @@ async function prepareFolders(
         ...(options.branch !== undefined ? { branch: options.branch } : {}),
         worktree: inWorktree,
         readOnly: options.readOnly,
-        exclude: pulls
-          .filter((p) => p.projectId === project.id && p.state === 'closed')
-          .map((p) => p.branch),
+        exclude,
       },
       ctx.now(),
     );
+    const suggestions = ticket
+      ? branchSuggestions(ticket.ref.id, state, exclude).map((b) => b.name)
+      : [];
     const prefix = projects.length > 1 ? `${project.key}: ` : '';
     blockers.push(...result.blockers.map((b) => prefix + b));
     warnings.push(...result.warnings.map((w) => prefix + w));
@@ -315,6 +322,7 @@ async function prepareFolders(
       plan: result.plan,
       ...(state.current !== undefined ? { current: state.current } : {}),
       ...(holder ? { holder } : {}),
+      suggestions,
     });
   }
   if (blockers.length > 0) {
@@ -335,6 +343,7 @@ export interface StartPreview {
     readonly worktree: boolean;
     readonly plan: BranchPlan;
     readonly current?: string;
+    readonly suggestions: readonly string[];
   }[];
   /** Projects on another side: another instance each. */
   readonly leftOut: readonly string[];
@@ -628,6 +637,7 @@ async function previewStart(
       worktree: p.worktree,
       plan: p.plan,
       ...(p.current !== undefined ? { current: p.current } : {}),
+      suggestions: p.suggestions ?? [],
     })),
     leftOut: plan.leftOut ?? [],
     ...(stopped !== undefined ? { stopped } : {}),

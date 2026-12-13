@@ -129,6 +129,8 @@ export interface Overview {
   readonly ticketSyncs: readonly TicketSyncView[];
   /** The filter each ticket list was left with: by project key, `*` for all projects. */
   readonly ticketFilters: Readonly<Record<string, string>>;
+  /** The effort levels the agent CLI takes, least first. */
+  readonly efforts: readonly string[];
   /** Needs you first, oldest wait first. */
   readonly instances: readonly InstanceView[];
   readonly quotas: readonly QuotaView[];
@@ -180,6 +182,8 @@ export interface LaunchView {
   readonly running: boolean;
   /** The ticket or project it was started on. */
   readonly label: string;
+  /** What the card asked for: the card opens again with it after a refusal. */
+  readonly choice: LaunchChoice;
 }
 
 export interface WorkspaceView {
@@ -193,6 +197,46 @@ export interface LaunchChoice {
   readonly project?: string;
   readonly ticket?: string;
   readonly prompt?: string;
+  /** The job: full (the default), analyse, implement, test or review. */
+  readonly scope?: string;
+  readonly effort?: string;
+  readonly model?: string;
+  readonly agent?: string;
+  /** The branch to create or join; none lets the preflight choose. */
+  readonly branch?: string;
+  /** Stay on the current branch. */
+  readonly noBranch?: boolean;
+  /** Projects beyond the ticket's, and projects of the ticket to leave out. */
+  readonly addProjects?: readonly string[];
+  readonly withoutProjects?: readonly string[];
+}
+
+/** Where a start would put each project, and on which branch. */
+export type BranchPlanView =
+  | { readonly mode: 'create'; readonly name: string; readonly from: string }
+  | { readonly mode: 'join'; readonly name: string; readonly remoteOnly: boolean }
+  | { readonly mode: 'detached'; readonly from: string }
+  | { readonly mode: 'stay' };
+
+/** What a start would do, as `dranops start --dry-run --json` says it. */
+export interface StartPreviewView {
+  readonly environment: string;
+  readonly scope: string;
+  readonly projects: readonly {
+    readonly key: string;
+    readonly path: string;
+    readonly worktree: boolean;
+    readonly plan: BranchPlanView;
+    readonly current?: string;
+    /** The ticket's branches worth joining. */
+    readonly suggestions?: readonly string[];
+  }[];
+  /** Projects on another side: one more instance each. */
+  readonly leftOut: readonly string[];
+  /** A stopped distribution, not started to look. */
+  readonly stopped?: string;
+  readonly warnings: readonly string[];
+  readonly blockers: readonly string[];
 }
 
 export type LifecycleAction = 'sleep' | 'archive' | 'forget';
@@ -235,6 +279,13 @@ export interface Invokes {
     args: [choice: LaunchChoice];
     result:
       { readonly ok: true; readonly key: string } | { readonly ok: false; readonly error: Message };
+  };
+  /** What a start with these choices would do; changes nothing. */
+  'launch:preview': {
+    args: [choice: LaunchChoice];
+    result:
+      | { readonly ok: true; readonly preview: StartPreviewView }
+      | { readonly ok: false; readonly error: Message };
   };
   'instance:resume': { args: [key: string]; result: Outcome };
   /** Stops the session the window runs for this instance. */
@@ -297,6 +348,7 @@ export const INVOKE_CHANNELS = [
   'layout:show',
   'layout:pin',
   'launch:dismiss',
+  'launch:preview',
 ] as const satisfies readonly InvokeChannel[];
 
 export const EVENT_CHANNELS = [

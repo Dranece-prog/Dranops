@@ -200,7 +200,7 @@ export function TicketPanel({
                   </span>
                 ))}
               </button>
-              {!overview.demo && ticket.state === 'open' && (
+              {ticket.state === 'open' && (
                 <button
                   type="button"
                   className="link"

@@ -526,8 +526,56 @@ button {
 }
 
 .dialog select,
-.dialog textarea {
+.dialog textarea,
+.dialog input {
   font: inherit;
+}
+
+.dialog.dispatch {
+  width: min(720px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+}
+
+.dispatch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.dialog label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.more-projects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+/* What the start would do: right above its button, never folded. */
+.preview {
+  padding: 8px 10px;
+  border-left: 3px solid var(--line);
+  font-size: 13px;
+}
+
+.preview ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.preview .warnings {
+  color: var(--muted);
+}
+
+.preview .blockers {
+  color: var(--needs);
 }
 
 .dialog-actions {

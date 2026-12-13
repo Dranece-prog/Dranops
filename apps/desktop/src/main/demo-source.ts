@@ -2,12 +2,23 @@
 // one-minute script. It never starts a process of any kind: nothing here
 // imports a module that could.
 
-import { STATUS_ORDER, type Language, type SessionStatus } from '@dranops/core';
+import { EFFORT_LEVELS } from '@dranops/agent-claude';
+import {
+  branchName,
+  isJobScope,
+  readsOnly,
+  STATUS_ORDER,
+  type Language,
+  type SessionStatus,
+} from '@dranops/core';
 
 import type {
+  BranchPlanView,
   InstanceView,
+  LaunchChoice,
   Outcome,
   ProjectView,
+  StartPreviewView,
   TicketDetail,
   TicketView,
 } from '../shared/contract.js';
@@ -250,6 +261,99 @@ export function stepAt(steps: readonly Step[], seconds: number): Step {
   return current;
 }
 
+/** The demo's main folders taken by an instance, with the branch they are on. */
+const HELD: Readonly<Record<string, { branch: string; instance: string; ticket: string }>> = {
+  WEB: { branch: 'fix/WEB-1_checkout-button', instance: 'demo-000', ticket: 'WEB-1' },
+};
+
+/**
+ * What a start would do in the demo, following the preflight's rules on its
+ * fabricated repositories: WEB is held by an instance on WEB-1, SHOP-41 has two
+ * live branches, and the distribution of DOCS is stopped.
+ */
+export function demoPreview(choice: LaunchChoice): StartPreviewView {
+  const scope = choice.scope !== undefined && isJobScope(choice.scope) ? choice.scope : 'full';
+  const ticket = TICKETS.find((t) => t.id === choice.ticket);
+  const key = choice.project ?? ticket?.projectKeys[0];
+  const main = PROJECTS.find((p) => p.key === key);
+  const empty = { scope, projects: [], leftOut: [], warnings: [], blockers: [] };
+  if (!main) return { environment: 'host', ...empty };
+  const wanted = [...(ticket?.projectKeys ?? []), ...(choice.addProjects ?? [])].filter(
+    (k, i, all) => k !== main.key && all.indexOf(k) === i && !choice.withoutProjects?.includes(k),
+  );
+  const side = (k: string) => PROJECTS.find((p) => p.key === k)?.environment;
+  const leftOut = wanted.filter((k) => side(k) !== main.environment);
+  if (main.environment.startsWith('wsl:')) {
+    return { environment: main.environment, ...empty, leftOut, stopped: 'Ubuntu' };
+  }
+  const held = HELD[main.key];
+  const path = held ? `C:\\Users\\user\\.dranops\\worktrees\\${main.key}\\new` : main.path;
+  const warnings: string[] = [];
+  const blockers: string[] = [];
+  let plan: BranchPlanView = { mode: 'stay' };
+  const branches =
+    ticket?.id === 'SHOP-41' ? ['fix/SHOP-41_cart-total', 'fix/SHOP-41-rounding'] : [];
+  if (held?.ticket === ticket?.id && held) branches.push(held.branch);
+  if (choice.noBranch === true) {
+    if (held) warnings.push(`instance ${held.instance} also works in ${main.path}.`);
+  } else if (choice.branch !== undefined) {
+    plan = branches.includes(choice.branch)
+      ? { mode: 'join', name: choice.branch, remoteOnly: choice.branch.endsWith('rounding') }
+      : { mode: 'create', name: choice.branch, from: 'main' };
+  } else if (branches.length > 1) {
+    blockers.push(
+      `Several branches exist for ${ticket?.id ?? ''}: ${branches.join(', ')}. Choose one with --branch <name>.`,
+    );
+  } else if (branches[0] !== undefined && held?.branch === branches[0]) {
+    if (readsOnly(scope)) {
+      plan = { mode: 'detached', from: held.branch };
+      warnings.push(
+        `${held.branch} is checked out in the project folder: this job gets a worktree at its last commit, on no branch, and cannot commit on it.`,
+      );
+    } else {
+      blockers.push(
+        `${held.branch} is checked out in the project folder: git cannot check it out twice. Archive the instance working there first, or choose another branch with --branch <name>.`,
+        `Instance ${held.instance} already works on ${held.ticket}: continue it with dranops resume ${held.ticket}.`,
+      );
+    }
+  } else if (ticket) {
+    plan = readsOnly(scope)
+      ? held
+        ? { mode: 'detached', from: 'main' }
+        : { mode: 'stay' }
+      : { mode: 'create', name: branchName(ticket.id, ticket.title), from: 'main' };
+    if (readsOnly(scope)) {
+      warnings.push(`No branch carries ${ticket.id} yet: this job looks at main.`);
+    }
+  } else if (held) {
+    plan = { mode: 'detached', from: 'main' };
+  }
+  if (blockers.length > 0) blockers.push('Or start on the current branch with --no-branch.');
+  const others = wanted
+    .filter((k) => !leftOut.includes(k))
+    .map((k) => PROJECTS.find((p) => p.key === k))
+    .filter((p): p is ProjectView => p !== undefined)
+    .map((p) => ({ key: p.key, path: p.path, worktree: false, plan: { mode: 'stay' } as const }));
+  return {
+    environment: main.environment,
+    scope,
+    projects: [
+      {
+        key: main.key,
+        path,
+        worktree: held !== undefined && choice.noBranch !== true,
+        plan,
+        ...(held ? { current: held.branch } : { current: 'main' }),
+        suggestions: branches,
+      },
+      ...others,
+    ],
+    leftOut,
+    warnings,
+    blockers,
+  };
+}
+
 export function demoSource(clock: () => number = Date.now): Source {
   const started = clock();
   let language: Language = 'en';
@@ -305,6 +409,7 @@ export function demoSource(clock: () => number = Date.now): Source {
           },
         ],
         ticketFilters: { ...filters },
+        efforts: [...EFFORT_LEVELS],
         instances,
         quotas: [
           {
@@ -349,6 +454,10 @@ export function demoSource(clock: () => number = Date.now): Source {
     syncTickets() {
       syncedAt = clock();
       return Promise.resolve({ ok: true });
+    },
+
+    previewStart(choice) {
+      return Promise.resolve({ ok: true, preview: demoPreview(choice) });
     },
 
     ticketDetail(id) {
