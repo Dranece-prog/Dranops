@@ -4,7 +4,13 @@
 
 import { STATUS_ORDER, type Language, type SessionStatus } from '@dranops/core';
 
-import type { InstanceView, Outcome, ProjectView, TicketView } from '../shared/contract.js';
+import type {
+  InstanceView,
+  Outcome,
+  ProjectView,
+  TicketDetail,
+  TicketView,
+} from '../shared/contract.js';
 import type { Snapshot, Source } from './source.js';
 
 /** Length of the script; it starts over after that. */
@@ -34,18 +40,88 @@ const PROJECTS: readonly ProjectView[] = [
   },
 ];
 
+const local = (
+  id: string,
+  title: string,
+  state: 'open' | 'closed',
+  projectKeys: string[],
+): TicketView => ({ id, title, state, projectKeys, source: 'local', labels: [], assignees: [] });
+
+const issue = (number: number, title: string, extra: Partial<TicketView> = {}): TicketView => ({
+  id: `SHOP-${String(number)}`,
+  title,
+  state: 'open',
+  projectKeys: ['WEB'],
+  source: 'github',
+  labels: [],
+  assignees: [],
+  url: `https://github.com/example-owner/web-shop/issues/${String(number)}`,
+  ...extra,
+});
+
+/** The demo's GitHub login, for `assignee:@me`. */
+const DEMO_LOGIN = 'demo-user';
+
 const TICKETS: readonly TicketView[] = [
-  {
-    id: 'WEB-1',
-    title: 'Checkout button misaligned on small screens',
-    state: 'open',
-    projectKeys: ['WEB'],
-  },
-  { id: 'WEB-2', title: 'Add a dark theme', state: 'open', projectKeys: ['WEB'] },
-  { id: 'API-1', title: 'Rate limit the login endpoint', state: 'open', projectKeys: ['API'] },
-  { id: 'API-2', title: 'Remove the old export route', state: 'closed', projectKeys: ['API'] },
-  { id: 'DOCS-1', title: 'Document the deployment', state: 'open', projectKeys: ['DOCS', 'WEB'] },
+  local('WEB-1', 'Checkout button misaligned on small screens', 'open', ['WEB']),
+  local('WEB-2', 'Add a dark theme', 'open', ['WEB']),
+  local('API-1', 'Rate limit the login endpoint', 'open', ['API']),
+  local('API-2', 'Remove the old export route', 'closed', ['API']),
+  local('DOCS-1', 'Document the deployment', 'open', ['DOCS', 'WEB']),
+  issue(41, 'Cart total wrong with two discounts', {
+    labels: ['bug'],
+    assignees: [DEMO_LOGIN],
+    milestone: 'Cycle 7',
+  }),
+  issue(42, 'Search ignores accents', { labels: ['bug', 'wontfix'] }),
+  issue(43, 'Keyboard shortcuts for the cart', { labels: ['enhancement'] }),
+  issue(38, 'Old banner still shown', { state: 'closed', labels: ['bug'] }),
 ];
+
+/** What the demo shows for a ticket's branches, pull requests and instances. */
+const DETAILS: Readonly<Record<string, Omit<TicketDetail, 'id'>>> = {
+  'SHOP-41': {
+    branches: [
+      { project: 'WEB', name: 'fix/SHOP-41_cart-total', local: true, remote: true },
+      { project: 'WEB', name: 'fix/SHOP-41-rounding', local: false, remote: true },
+    ],
+    pullRequests: [
+      {
+        project: 'WEB',
+        number: 57,
+        title: 'SHOP-41: cart total with two discounts',
+        state: 'open',
+        draft: true,
+        branch: 'fix/SHOP-41_cart-total',
+        branchKnown: true,
+        url: 'https://github.com/example-owner/web-shop/pull/57',
+      },
+    ],
+    instances: [],
+    unreadable: [],
+    stopped: [],
+  },
+  'WEB-1': {
+    branches: [{ project: 'WEB', name: 'fix/WEB-1_checkout-button', local: true, remote: false }],
+    pullRequests: [],
+    instances: [
+      {
+        id: 'demo-0001',
+        state: 'active',
+        folders: [
+          {
+            project: 'WEB',
+            path: 'C:\\work\\web-shop',
+            worktree: false,
+            branch: 'fix/WEB-1_checkout-button',
+          },
+        ],
+      },
+    ],
+    unreadable: [],
+    stopped: [],
+  },
+};
 
 const INSTANCES: readonly DemoInstance[] = [
   {
@@ -177,6 +253,9 @@ export function stepAt(steps: readonly Step[], seconds: number): Step {
 export function demoSource(clock: () => number = Date.now): Source {
   const started = clock();
   let language: Language = 'en';
+  // The demo's GitHub project was read three hours before it started.
+  let syncedAt = started - 3 * 3600_000;
+  const filters: Record<string, string> = {};
   /** When each session was last seen, in ms. */
   const seen = new Map<string, number>();
 
@@ -217,6 +296,15 @@ export function demoSource(clock: () => number = Date.now): Source {
         language,
         projects: PROJECTS,
         tickets: TICKETS,
+        ticketSyncs: [
+          {
+            projectKey: 'WEB',
+            repo: 'example-owner/web-shop',
+            syncedAt: iso(syncedAt),
+            login: DEMO_LOGIN,
+          },
+        ],
+        ticketFilters: { ...filters },
         instances,
         quotas: [
           {
@@ -250,6 +338,28 @@ export function demoSource(clock: () => number = Date.now): Source {
 
     openTerminal(): Promise<Outcome> {
       return Promise.resolve({ ok: false, error: { key: 'error.demo' } });
+    },
+
+    setTicketFilter(scope, text) {
+      filters[scope] = text;
+      return Promise.resolve({ ok: true });
+    },
+
+    // Nothing is read from GitHub: the demo's list only gets younger.
+    syncTickets() {
+      syncedAt = clock();
+      return Promise.resolve({ ok: true });
+    },
+
+    ticketDetail(id) {
+      const detail = DETAILS[id] ?? {
+        branches: [],
+        pullRequests: [],
+        instances: [],
+        unreadable: [],
+        stopped: [],
+      };
+      return Promise.resolve({ ok: true, detail: { id, ...detail } });
     },
   };
 }

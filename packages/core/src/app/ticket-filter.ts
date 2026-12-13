@@ -81,7 +81,13 @@ function inList(list: readonly string[] | undefined, value: string): boolean {
   return (list ?? []).some((item) => item.toLowerCase() === wanted);
 }
 
-function holds(ticket: Ticket, rule: FilterRule, login: string | undefined): boolean {
+/** What a filter looks at: a ticket, or the window's view of one. */
+export type FilterableTicket = Pick<
+  Ticket,
+  'ref' | 'title' | 'state' | 'labels' | 'assignees' | 'milestone'
+>;
+
+function holds(ticket: FilterableTicket, rule: FilterRule, login: string | undefined): boolean {
   const value = rule.value;
   switch (rule.key) {
     case 'state':
@@ -108,8 +114,8 @@ function holds(ticket: Ticket, rule: FilterRule, login: string | undefined): boo
   }
 }
 
-export interface FilteredTickets {
-  readonly shown: Ticket[];
+export interface FilteredTickets<T extends FilterableTicket = Ticket> {
+  readonly shown: T[];
   /** Tickets the rules left out. */
   readonly hidden: number;
 }
@@ -118,11 +124,11 @@ export interface FilteredTickets {
  * The tickets every rule lets through, in the given order. `login` is the
  * GitHub login `assignee:@me` stands for.
  */
-export function filterTickets(
-  tickets: readonly Ticket[],
+export function filterTickets<T extends FilterableTicket>(
+  tickets: readonly T[],
   rules: readonly FilterRule[],
   login?: string,
-): FilteredTickets {
+): FilteredTickets<T> {
   const shown = tickets.filter((ticket) =>
     rules.every((rule) => holds(ticket, rule, login) !== rule.negated),
   );

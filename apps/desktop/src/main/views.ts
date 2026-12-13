@@ -9,6 +9,9 @@ import {
   type SessionRow,
   type StatusFile,
   type Ticket,
+  type TicketFilterSetting,
+  type TicketSync,
+  ALL_PROJECTS_SCOPE,
 } from '@dranops/core';
 
 import type {
@@ -17,6 +20,8 @@ import type {
   Overview,
   ProjectView,
   QuotaView,
+  TicketDetail,
+  TicketSyncView,
   TicketView,
 } from '../shared/contract.js';
 
@@ -43,7 +48,109 @@ export function ticketViews(
     projectKeys: t.projectIds
       .map((id) => projects.find((p) => p.id === id)?.key)
       .filter((k): k is string => k !== undefined),
+    source: t.ref.source,
+    labels: t.labels ?? [],
+    assignees: t.assignees ?? [],
+    ...(t.milestone !== undefined ? { milestone: t.milestone } : {}),
+    ...(t.url !== undefined ? { url: t.url } : {}),
   }));
+}
+
+/** One line per project linked to GitHub, whether it was synced or not. */
+export function ticketSyncViews(
+  projects: readonly Project[],
+  syncs: readonly TicketSync[],
+): TicketSyncView[] {
+  return projects.flatMap((p) => {
+    if (!p.github) return [];
+    const sync = syncs.find((s) => s.projectId === p.id);
+    return [
+      {
+        projectKey: p.key,
+        repo: p.github.repo,
+        ...(sync?.syncedAt !== undefined ? { syncedAt: sync.syncedAt } : {}),
+        ...(sync?.failure ? { failure: sync.failure } : {}),
+        ...(sync?.login !== undefined ? { login: sync.login } : {}),
+      },
+    ];
+  });
+}
+
+/** Stored filters by project id → by project key; those of removed projects are left out. */
+export function ticketFilterViews(
+  projects: readonly Project[],
+  settings: readonly TicketFilterSetting[],
+): Record<string, string> {
+  const views: Record<string, string> = {};
+  for (const { scope, text } of settings) {
+    const key = scope === ALL_PROJECTS_SCOPE ? scope : projects.find((p) => p.id === scope)?.key;
+    if (key !== undefined) views[key] = text;
+  }
+  return views;
+}
+
+type JsonRecord = Record<string, unknown>;
+const isRecord = (v: unknown): v is JsonRecord =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/**
+ * What `dranops ticket show <id> --json` printed, as the window shows it;
+ * undefined when it is not what that command prints.
+ */
+export function ticketDetailOf(json: string): TicketDetail | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed) || !isRecord(parsed.ref) || !Array.isArray(parsed.branches)) {
+    return undefined;
+  }
+  const states = ['open', 'closed', 'merged'] as const;
+  return {
+    id: str(parsed.ref.id),
+    branches: list(parsed.branches)
+      .filter(isRecord)
+      .map((b) => ({
+        project: str(b.project),
+        name: str(b.name),
+        local: b.local === true,
+        remote: b.remote === true,
+      })),
+    pullRequests: list(parsed.pullRequests)
+      .filter(isRecord)
+      .map((p) => ({
+        project: str(p.project),
+        number: typeof p.number === 'number' ? p.number : 0,
+        title: str(p.title),
+        state: states.find((s) => s === p.state) ?? 'open',
+        draft: p.draft === true,
+        branch: str(p.branch),
+        branchKnown: p.branchKnown === true,
+        url: str(p.url),
+      })),
+    instances: list(parsed.instances)
+      .filter(isRecord)
+      .map((i) => ({
+        id: str(i.id),
+        state: str(i.state),
+        folders: list(i.folders)
+          .filter(isRecord)
+          .map((f) => ({
+            project: str(f.project),
+            path: str(f.path),
+            worktree: f.worktree === true,
+            ...(typeof f.branch === 'string' ? { branch: f.branch } : {}),
+          })),
+      })),
+    unreadable: list(parsed.unreadable).map(str),
+    stopped: list(parsed.stopped)
+      .filter(isRecord)
+      .map((s) => ({ project: str(s.project), distro: str(s.distro) })),
+  };
 }
 
 /** The branch of the instance's main folder, else the one the transcript records. */
@@ -148,6 +255,8 @@ export function failedOverview(
     language: 'en',
     projects: [],
     tickets: [],
+    ticketSyncs: [],
+    ticketFilters: {},
     instances: [],
     quotas: [],
     notes: [],

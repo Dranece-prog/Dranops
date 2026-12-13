@@ -2,7 +2,7 @@
 
 import type { Language } from '@dranops/core';
 
-import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
+import type { InstanceView, Message, Outcome, Overview, TicketDetail } from '../shared/contract.js';
 
 /** One pass of the overview, before the window-only fields are added. */
 export type Snapshot = Omit<Overview, 'demo' | 'pseudo' | 'error'>;
@@ -14,6 +14,13 @@ export interface Source {
   markSeen(sessionIds: readonly string[]): Promise<void>;
   setLanguage(language: Language): Promise<Outcome>;
   openTerminal(instance: InstanceView): Promise<Outcome>;
+  /** Remembers the filter of a ticket list: `*` or a project key. */
+  setTicketFilter(scope: string, text: string): Promise<Outcome>;
+  /** Reads GitHub again for a project, or for all linked ones. */
+  syncTickets(projectKey: string | undefined): Promise<Outcome>;
+  ticketDetail(
+    id: string,
+  ): Promise<{ ok: true; detail: TicketDetail } | { ok: false; error: Message }>;
   /** Folders whose changes call for a pass at once (on this machine only). */
   readonly watched: readonly string[];
 }

@@ -22,7 +22,7 @@ import { app, BrowserWindow, clipboard, Menu, Notification, utilityProcess } fro
 import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
-import { runCli } from './cli-runner.js';
+import { runCli, runCliOutput } from './cli-runner.js';
 import { screenText } from './screen-text.js';
 import { DEMO_SCREENS, demoSource } from './demo-source.js';
 import { appUserModelId } from './identity.js';
@@ -87,6 +87,18 @@ function start(): void {
     : realSource({
         dataDir,
         terminal: { cli, dataDir, dataDirFromEnv: process.env.DRANOPS_DATA_DIR !== undefined },
+        cli: async (args, timeoutMs) => {
+          found.node ??= await findAgentExecutable('node', []);
+          return runCliOutput(
+            {
+              node: found.node,
+              cli,
+              ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+            },
+            args,
+            timeoutMs,
+          );
+        },
       });
 
   let win: BrowserWindow | undefined;
@@ -350,6 +362,23 @@ function start(): void {
       return instance ? source.openTerminal(instance) : unknown();
     },
     'instance:longest-wait': () => jumpToLongestWait(),
+    'tickets:filter': async (scope, text) => {
+      if (typeof scope !== 'string' || typeof text !== 'string') return unknown();
+      const outcome = await source.setTicketFilter(scope, text);
+      scheduler.trigger();
+      return outcome;
+    },
+    'tickets:sync': async (projectKey) => {
+      const outcome = await source.syncTickets(
+        typeof projectKey === 'string' ? projectKey : undefined,
+      );
+      scheduler.trigger();
+      return outcome;
+    },
+    'ticket:detail': (id) =>
+      typeof id === 'string'
+        ? source.ticketDetail(id)
+        : Promise.resolve({ ok: false, error: { key: 'error.gone' } } as const),
     'terminal:attach': (id) => terminals.replay(id),
     'terminal:write': (id, data) => {
       if (typeof data === 'string') workspace.input(id, data);

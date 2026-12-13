@@ -264,6 +264,67 @@ button {
   color: var(--muted);
 }
 
+.ticket.selected .ticket-row {
+  font-weight: 600;
+}
+
+.ticket-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ticket-row {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.label {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.syncs {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+/* A list older than a day, or never synced: its age is the first thing to see. */
+.sync.stale {
+  color: var(--needs);
+}
+
+.sync-failure,
+.filter-error {
+  color: var(--needs);
+}
+
+.ticket-filter input {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.hidden-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .empty {
   color: var(--muted);
 }

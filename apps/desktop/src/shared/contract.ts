@@ -25,6 +25,60 @@ export interface TicketView {
   readonly title: string;
   readonly state: 'open' | 'closed';
   readonly projectKeys: readonly string[];
+  readonly source: 'local' | 'github';
+  readonly labels: readonly string[];
+  readonly assignees: readonly string[];
+  /** A GitHub milestone: the ticket's cycle. */
+  readonly milestone?: string;
+  readonly url?: string;
+}
+
+/** The GitHub side of a project's tickets: when they were read, and how it went. */
+export interface TicketSyncView {
+  readonly projectKey: string;
+  readonly repo: string;
+  /** Undefined until a sync worked. */
+  readonly syncedAt?: string;
+  /** Why the last attempt failed; cleared by one that works. */
+  readonly failure?: { readonly at: string; readonly reason: string };
+  /** The GitHub login, for `assignee:@me`. */
+  readonly login?: string;
+}
+
+/** What a ticket is tied to, read on request (git runs for it). */
+export interface TicketDetail {
+  readonly id: string;
+  readonly branches: readonly {
+    readonly project: string;
+    readonly name: string;
+    readonly local: boolean;
+    readonly remote: boolean;
+  }[];
+  readonly pullRequests: readonly {
+    readonly project: string;
+    readonly number: number;
+    readonly title: string;
+    readonly state: 'open' | 'closed' | 'merged';
+    readonly draft: boolean;
+    readonly branch: string;
+    /** False when its branch is not in the repository (a fork's, or deleted). */
+    readonly branchKnown: boolean;
+    readonly url: string;
+  }[];
+  readonly instances: readonly {
+    readonly id: string;
+    readonly state: string;
+    readonly folders: readonly {
+      readonly project: string;
+      readonly path: string;
+      readonly worktree: boolean;
+      readonly branch?: string;
+    }[];
+  }[];
+  /** Projects whose repository git could not read. */
+  readonly unreadable: readonly string[];
+  /** Projects not read because their distribution is stopped. */
+  readonly stopped: readonly { readonly project: string; readonly distro: string }[];
 }
 
 /** One instance, or one session Dranops did not start. */
@@ -71,6 +125,10 @@ export interface Overview {
   readonly pseudo: boolean;
   readonly projects: readonly ProjectView[];
   readonly tickets: readonly TicketView[];
+  /** One per project linked to GitHub. */
+  readonly ticketSyncs: readonly TicketSyncView[];
+  /** The filter each ticket list was left with: by project key, `*` for all projects. */
+  readonly ticketFilters: Readonly<Record<string, string>>;
   /** Needs you first, oldest wait first. */
   readonly instances: readonly InstanceView[];
   readonly quotas: readonly QuotaView[];
@@ -152,6 +210,16 @@ export interface Invokes {
   'instance:longest-wait': { args: []; result: string | undefined };
   'settings:language': { args: [language: Language]; result: Outcome };
   'workspace:get': { args: []; result: WorkspaceView };
+  /** Remembers a ticket list's filter: `*` or a project key. */
+  'tickets:filter': { args: [scope: string, text: string]; result: Outcome };
+  /** Reads GitHub again for one project, or all linked ones: the only call that does. */
+  'tickets:sync': { args: [projectKey: string | undefined]; result: Outcome };
+  'ticket:detail': {
+    args: [id: string];
+    result:
+      | { readonly ok: true; readonly detail: TicketDetail }
+      | { readonly ok: false; readonly error: Message };
+  };
   /** The system clipboard, through the main process: the window has no access of its own. */
   'clipboard:read': { args: []; result: string };
   'clipboard:write': { args: [text: string]; result: undefined };
@@ -205,6 +273,9 @@ export const INVOKE_CHANNELS = [
   'terminal:write',
   'terminal:resize',
   'workspace:get',
+  'tickets:filter',
+  'tickets:sync',
+  'ticket:detail',
   'clipboard:read',
   'clipboard:write',
   'instance:launch',
