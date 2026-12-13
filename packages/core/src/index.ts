@@ -28,6 +28,7 @@ export * from './app/tickets.js';
 export * from './app/ticket-source.js';
 export * from './app/ticket-filter.js';
 export * from './app/github.js';
+export * from './app/links.js';
 export * from './agent/session.js';
 export * from './agent/adapter.js';
 export * from './agent/status.js';
