@@ -19,8 +19,12 @@ import type { Context, LaunchPlace } from './context.js';
 const read = (file: string): Promise<string | undefined> =>
   fsp.readFile(file, 'utf8').catch(() => undefined);
 
-const script = (name: string): string =>
-  fileURLToPath(import.meta.resolve(`@dranops/hooks/${name}`));
+/** A hook script: beside a bundled command line (DRANOPS_HOOKS_DIR), else the package's. */
+export const hookScript = (name: string): string => {
+  const folder = process.env.DRANOPS_HOOKS_DIR;
+  if (folder !== undefined && folder !== '') return path.join(folder, name);
+  return fileURLToPath(import.meta.resolve(`@dranops/hooks/${name}`));
+};
 
 /** Git for Windows' bash, which the agent CLI uses to run commands there. */
 async function gitBash(): Promise<string | undefined> {
@@ -95,7 +99,7 @@ async function launchInWsl(
     `session-settings-wsl-${distro.replace(/[^A-Za-z0-9.-]/g, '_')}.json`,
     {
       node: tools.node,
-      script: (name) => fromWsl(script(name)),
+      script: (name) => fromWsl(hookScript(name)),
       dataFolder: fromWsl(dataFolder),
       userSettings: [
         ...(home !== undefined ? [path.join(unc(home), '.claude', 'settings.json')] : []),
@@ -129,7 +133,7 @@ export function hostLaunch(dataFolder: string): Context['launch'] {
       const bash = await gitBash();
       const settingsFile = await writeSessionSettings(dataFolder, 'session-settings.json', {
         node: process.execPath,
-        script,
+        script: hookScript,
         dataFolder,
         userSettings: [
           path.join(os.homedir(), '.claude', 'settings.json'),

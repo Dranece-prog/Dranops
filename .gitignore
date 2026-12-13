@@ -3,6 +3,11 @@ node_modules/
 
 # Build output
 dist/
+release/
+
+# Playwright
+test-results/
+playwright-report/
 *.tsbuildinfo
 
 # Test coverage

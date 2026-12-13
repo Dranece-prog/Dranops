@@ -1,5 +1,6 @@
-import type { AgentHome } from '@dranops/agent-claude';
 import { toWslUnc, wsl, type ProcessTable } from '@dranops/core';
+
+import type { AgentHome } from './adapter.js';
 
 /** What discovery needs from WSL; real implementations come from @dranops/node. */
 export interface WslAccess {

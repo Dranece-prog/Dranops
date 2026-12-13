@@ -1,0 +1,59 @@
+{
+  "name": "@dranops/desktop",
+  "productName": "Dranops",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Desktop application for Dranops.",
+  "license": "MIT",
+  "author": "Dranops",
+  "type": "module",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "node scripts/build.mjs",
+    "demo": "node scripts/build.mjs && node scripts/start.mjs --demo",
+    "start": "node scripts/build.mjs && node scripts/start.mjs",
+    "e2e": "node scripts/build.mjs && playwright test",
+    "package": "node scripts/build.mjs && electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "@dranops/agent-claude": "0.0.0",
+    "@dranops/core": "0.0.0",
+    "@dranops/hooks": "0.0.0",
+    "@dranops/node": "0.0.0",
+    "@playwright/test": "^1.66.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "45.7.0",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.2"
+  },
+  "build": {
+    "appId": "org.dranops.desktop",
+    "productName": "Dranops",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/**/*.map",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "dist/cli/**"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

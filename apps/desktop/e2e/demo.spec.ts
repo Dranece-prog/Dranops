@@ -1,0 +1,95 @@
+import { spawn } from 'node:child_process';
+
+import { expect, test } from '@playwright/test';
+
+import { appFolder, electronPath, launchDemo, type Running } from './app.js';
+
+let running: Running | undefined;
+
+test.afterEach(async () => {
+  await running?.close();
+  running = undefined;
+});
+
+test('shows the demo overview, and the detail of the selected instance', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await expect(page.locator('.banner')).toHaveText(
+    'Demo mode: fabricated data, no agent is started.',
+  );
+  await expect(page.locator('nav.projects')).toContainText('WEB');
+  await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
+  const detail = page.locator('.detail-pane');
+  await expect(detail).toContainText('Branchfix/WEB-1_checkout-button');
+  await expect(detail).toContainText('The button now keeps its width below 400 px');
+});
+
+test('receives a status change from the main process', async () => {
+  running = await launchDemo();
+  const row = running.page.locator('.instances button.row', { hasText: 'WEB-1' });
+  await expect(row).toContainText('working');
+  // The script asks for a permission 8 s in.
+  await expect(row).toContainText('permission', { timeout: 20_000 });
+  await expect(running.page.locator('.group-needs-you')).toContainText('WEB-1');
+});
+
+test('notifies with the reason when the window is not focused', async () => {
+  running = await launchDemo();
+  const supported = await running.app.evaluate(({ Notification }) => Notification.isSupported());
+  // A Linux runner has no notification service: the app then shows none, by design.
+  test.skip(!supported, 'notifications are not supported on this system');
+  await running.app.evaluate(({ Notification, BrowserWindow }) => {
+    const shown: string[] = [];
+    (globalThis as { shown?: string[] }).shown = shown;
+    // Recorded instead of shown: a test run leaves nothing on the screen.
+    Notification.prototype.show = function (this: Electron.Notification) {
+      shown.push(`${this.title} | ${this.body}`);
+    };
+    BrowserWindow.getAllWindows()[0]?.blur();
+  });
+  await expect
+    .poll(() => running?.app.evaluate(() => (globalThis as { shown?: string[] }).shown), {
+      timeout: 25_000,
+    })
+    .toContain('WEB-1 needs you | asks permission to use Bash');
+});
+
+test('switches the interface to French', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('header select').selectOption('fr');
+  await expect(page.locator('nav.projects h2').first()).toHaveText('Projets');
+  await expect(page.locator('.banner')).toHaveText(
+    'Mode démo : données fabriquées, aucun agent n’est lancé.',
+  );
+});
+
+test('every visible string comes from the translations', async () => {
+  running = await launchDemo({ DRANOPS_PSEUDO_TEXT: '1' });
+  const { page } = running;
+  await page.locator('.instances button.row').first().click();
+  // Text outside data elements must be marked as translated.
+  const bare = await page.evaluate(() => {
+    const found: string[] = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const value = node.textContent?.trim() ?? '';
+      if (value === '' || /^[\s()·,]*$/.test(value)) continue;
+      if (node.parentElement?.closest('[data-data]')) continue;
+      if (!value.includes('⟦')) found.push(value);
+    }
+    return found;
+  });
+  expect(bare).toEqual([]);
+});
+
+test('a second launch exits and leaves the first window in place', async () => {
+  running = await launchDemo();
+  const second = spawn(electronPath, [appFolder, '--demo'], {
+    env: { ...process.env, DRANOPS_USER_DATA: running.profile },
+    stdio: 'ignore',
+  });
+  const code = await new Promise<number | null>((resolve) => second.on('exit', resolve));
+  expect(code).toBe(0);
+  await expect(running.page.locator('.banner')).toBeVisible();
+});

@@ -99,6 +99,7 @@ export class ClaudeAdapter implements AgentAdapter {
       ...(state.failure ? { failure: state.failure } : {}),
       ...(activity !== undefined ? { lastActivityAt: activity } : {}),
       ...(state.lastTurnEndAt !== undefined ? { lastAnswerAt: state.lastTurnEndAt } : {}),
+      ...(state.lastAnswer !== undefined ? { lastAnswer: state.lastAnswer } : {}),
       ...(state.continuedIn !== undefined ? { continuedIn: state.continuedIn } : {}),
     };
   }

@@ -1,0 +1,71 @@
+import { describe, expect, it, vi } from 'vitest';
+
+// Every way to start a process is replaced by a spy that fails the test if used.
+const spawned = vi.hoisted(() => ({ calls: [] as string[] }));
+vi.mock('node:child_process', () => {
+  const record =
+    (name: string) =>
+    (...args: unknown[]) => {
+      spawned.calls.push(`${name} ${JSON.stringify(args)}`);
+      throw new Error('the demo must not start a process');
+    };
+  return {
+    spawn: record('spawn'),
+    exec: record('exec'),
+    execFile: record('execFile'),
+    fork: record('fork'),
+    spawnSync: record('spawnSync'),
+    execSync: record('execSync'),
+    execFileSync: record('execFileSync'),
+  };
+});
+
+const { demoSource, DEMO_CYCLE_MS } = await import('./demo-source.js');
+
+describe('demo source', () => {
+  it('follows its script: a permission at 8 s, a question at 25 s, an answer at 30 s', async () => {
+    let now = Date.UTC(2026, 0, 1);
+    const source = demoSource(() => now);
+    const statusOf = async (key: string) =>
+      (await source.collect()).instances.find((i) => i.key === key)?.status;
+    expect(await statusOf('demo-0001')).toBe('working');
+    now += 9000;
+    expect(await statusOf('demo-0001')).toBe('needs-you:permission');
+    now += 17_000;
+    expect(await statusOf('demo-0002')).toBe('needs-you:question');
+    now += 5000;
+    expect(await statusOf('demo-0001')).toBe('unread');
+    now += DEMO_CYCLE_MS;
+    expect(await statusOf('demo-0001')).toBe('unread');
+  });
+
+  it('lists what needs the user first, and reads an answer once seen', async () => {
+    let now = Date.UTC(2026, 0, 1);
+    const source = demoSource(() => now);
+    now += 31_000;
+    const snapshot = await source.collect();
+    const statuses = snapshot.instances.map((i) => i.status);
+    expect(statuses.indexOf('unread')).toBeLessThan(statuses.indexOf('working'));
+    now += 1000;
+    await source.markSeen(['demo-session-0001']);
+    now += 1000;
+    const after = await source.collect();
+    expect(after.instances.find((i) => i.key === 'demo-0001')?.status).not.toBe('unread');
+  });
+
+  it('starts no process, even when asked to open a terminal', async () => {
+    let now = Date.UTC(2026, 0, 1);
+    const source = demoSource(() => now);
+    for (let step = 0; step < 70; step += 1) {
+      now += 1000;
+      await source.collect();
+    }
+    const [first] = (await source.collect()).instances;
+    expect(first && (await source.openTerminal(first))).toEqual({
+      ok: false,
+      error: { key: 'error.demo' },
+    });
+    expect(await source.startTicket('WEB-1')).toEqual({ ok: false, error: { key: 'error.demo' } });
+    expect(spawned.calls).toEqual([]);
+  });
+});

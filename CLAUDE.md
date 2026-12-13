@@ -15,8 +15,9 @@ model provider.
   repository. Product requirements come from `docs/plan/` only.
 - English everywhere: code, identifiers, comments, tests, fixtures, documents
   and commit messages. The exceptions are translations: the prompts Dranops sends
-  to an agent, in `packages/core/src/app/prompts.ts` and its tests, and, once the
-  desktop app exists, its interface translation files.
+  to an agent, in `packages/core/src/app/prompts.ts` and its tests, and the
+  desktop app's interface translations, in `apps/desktop/src/shared/i18n.ts` and
+  the tests that read them.
 - No file, commit message, fixture or example may name a company, a colleague,
   an internal repository, a server or a private registry. Use neutral
   placeholders (`example.com`, `user`, `project-a`). All fixtures are
@@ -33,8 +34,9 @@ model provider.
 - npm workspaces: `packages/core` (pure TS, no I/O framework),
   `packages/node` (files, processes, git, WSL), `packages/agent-claude` (the
   only place that knows the agent CLI), `packages/hooks` (plain `.mjs` scripts
-  the agent CLI runs) and `packages/cli`. Room is left for `apps/desktop`; no
-  Electron or UI yet.
+  the agent CLI runs), `packages/cli`, and `apps/desktop` (Electron, React,
+  Vite; Vite bundles the workspace packages, so the app has no runtime
+  dependency).
 - Workspace packages expose a `dranops-source` export condition pointing at
   `src/`; type-checking and Vitest use it, so neither needs a prior build.
   `tsconfig.build.json` turns it off so builds read compiled `dist/`.
