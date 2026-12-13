@@ -1,5 +1,6 @@
 // Prompts Dranops writes on its own, in each supported language. This file is the
 // one place of the repository holding text that is not English.
+import type { JobScope } from '../domain/scope.js';
 import type { Language } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
 
@@ -15,7 +16,9 @@ interface TicketTexts {
   readonly otherFolders: string;
   /** The agent must not look for the ticket in the project. */
   readonly source: string;
-  readonly instruction: string;
+  readonly githubSource: (url: string) => string;
+  /** What each job scope asks for; `full` is the whole chain. */
+  readonly scopes: Readonly<Record<JobScope, string>>;
 }
 
 const TICKET_TEXTS: Readonly<Record<Language, TicketTexts>> = {
@@ -27,8 +30,18 @@ const TICKET_TEXTS: Readonly<Record<Language, TicketTexts>> = {
     cut: '[description cut by Dranops: too long]',
     otherFolders: 'The ticket also concerns these folders:',
     source: '(The ticket lives in Dranops, not in the project: the above is all of it.)',
-    instruction:
-      'Analyse the ticket, then carry it out. Ask me whenever something is unclear or a choice is mine to make.',
+    githubSource: (url) =>
+      `(The ticket is the GitHub issue ${url}: the above is its text when Dranops last read it.)`,
+    scopes: {
+      full: 'Analyse the ticket, then carry it out. Ask me whenever something is unclear or a choice is mine to make.',
+      analyse:
+        'Analyse the ticket and the code it concerns, then tell me what you would do and why. Do not change any file.',
+      implement:
+        'Carry out the ticket. Ask me whenever something is unclear or a choice is mine to make.',
+      test: 'Test what was done for the ticket on this branch: run the tests, try it, and tell me what works and what does not. Do not change the code under test.',
+      review:
+        'Review the changes made for the ticket on this branch, compared with its base branch, and list the problems, most serious first. Do not change any file.',
+    },
   },
   fr: {
     handle: (ticket) => `Traite le ticket ${ticket}`,
@@ -39,8 +52,18 @@ const TICKET_TEXTS: Readonly<Record<Language, TicketTexts>> = {
     otherFolders: 'Le ticket concerne aussi ces dossiers :',
     source:
       '(Le ticket vit dans Dranops, pas dans le projet : ce qui précède est son contenu complet.)',
-    instruction:
-      "Analyse le ticket, puis réalise-le. Demande-moi dès que quelque chose n'est pas clair ou qu'un choix me revient.",
+    githubSource: (url) =>
+      `(Le ticket est l'issue GitHub ${url} : ce qui précède est son texte lors de la dernière lecture par Dranops.)`,
+    scopes: {
+      full: "Analyse le ticket, puis réalise-le. Demande-moi dès que quelque chose n'est pas clair ou qu'un choix me revient.",
+      analyse:
+        'Analyse le ticket et le code qu’il concerne, puis dis-moi ce que tu ferais et pourquoi. Ne modifie aucun fichier.',
+      implement:
+        "Réalise le ticket. Demande-moi dès que quelque chose n'est pas clair ou qu'un choix me revient.",
+      test: 'Teste ce qui a été fait pour le ticket sur cette branche : lance les tests, essaie-le, et dis-moi ce qui marche et ce qui ne marche pas. Ne modifie pas le code testé.',
+      review:
+        'Relis les changements faits pour le ticket sur cette branche, par rapport à sa branche de base, et liste les problèmes, les plus graves d’abord. Ne modifie aucun fichier.',
+    },
   },
 };
 
@@ -48,7 +71,8 @@ const TICKET_TEXTS: Readonly<Record<Language, TicketTexts>> = {
  * First message of a session started for a ticket. The ticket's content is given
  * to the agent directly, as the user wrote it. Without a request of their own,
  * the user asks for the ticket to be handled; with one (a review, a test), the
- * ticket is its context.
+ * ticket is its context. A scope other than the full chain says what the job is,
+ * and the user's request follows it.
  */
 export function ticketPrompt(
   ticket: Ticket,
@@ -56,9 +80,10 @@ export function ticketPrompt(
     readonly language?: Language;
     readonly request?: string;
     readonly otherFolders?: readonly string[];
+    readonly scope?: JobScope;
   } = {},
 ): string {
-  const { language = 'en', request, otherFolders = [] } = options;
+  const { language = 'en', request, otherFolders = [], scope = 'full' } = options;
   const texts = TICKET_TEXTS[language];
   const body = ticket.body.trim();
   const description =
@@ -69,10 +94,18 @@ export function ticketPrompt(
         : `${body.slice(0, MAX_TICKET_BODY)}\n${texts.cut}`;
   const heading = texts.heading(ticket.ref.id, ticket.title);
   const folders = otherFolders.map((f) => `- ${f}`).join('\n');
+  const source =
+    ticket.ref.source === 'github' && ticket.url !== undefined
+      ? texts.githubSource(ticket.url)
+      : texts.source;
+  const asked =
+    scope === 'full'
+      ? [request ?? texts.scopes.full]
+      : [texts.scopes[scope], ...(request !== undefined ? [request] : [])];
   return [
-    request === undefined ? texts.handle(heading) : texts.about(heading),
-    `${description}\n${texts.source}`,
+    request === undefined || scope !== 'full' ? texts.handle(heading) : texts.about(heading),
+    `${description}\n${source}`,
     ...(otherFolders.length > 0 ? [`${texts.otherFolders}\n${folders}`] : []),
-    request ?? texts.instruction,
+    ...asked,
   ].join('\n\n');
 }

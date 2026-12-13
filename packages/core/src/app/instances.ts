@@ -29,7 +29,14 @@ export interface StartPlan {
  * user is.
  */
 export function planStart(
-  input: { readonly project?: string; readonly ticket?: string },
+  input: {
+    readonly project?: string;
+    readonly ticket?: string;
+    /** More projects for the session, beyond the ticket's. */
+    readonly add?: readonly string[];
+    /** Projects of the ticket the session leaves out. */
+    readonly without?: readonly string[];
+  },
   projects: readonly Project[],
   tickets: readonly Ticket[],
   here: { readonly environment: Environment; readonly cwd: string },
@@ -40,9 +47,26 @@ export function planStart(
     if (!ticket) return fail(`No ticket ${input.ticket}.`);
     if (ticket.state === 'closed') return fail(`${ticket.ref.id} is closed: reopen it first.`);
   }
-  const ticketProjects = (ticket?.projectIds ?? [])
-    .map((id) => projects.find((p) => p.id === id))
-    .filter((p): p is Project => p !== undefined);
+  const named = (refs: readonly string[] | undefined): Result<Project[]> => {
+    const found: Project[] = [];
+    for (const ref of refs ?? []) {
+      const p = findProject(projects, ref);
+      if (!p) return fail(`No project "${ref}".`);
+      found.push(p);
+    }
+    return ok(found);
+  };
+  const added = named(input.add);
+  if (!added.ok) return added;
+  const left = named(input.without);
+  if (!left.ok) return left;
+  const unwanted = new Set(left.value.map((p) => p.id));
+  const wanted = [
+    ...(ticket?.projectIds ?? [])
+      .map((id) => projects.find((p) => p.id === id))
+      .filter((p): p is Project => p !== undefined),
+    ...added.value,
+  ].filter((p, i, all) => !unwanted.has(p.id) && all.findIndex((q) => q.id === p.id) === i);
 
   let main: Project | undefined;
   if (input.project !== undefined) {
@@ -52,7 +76,7 @@ export function planStart(
       return fail(`${ticket.ref.id} does not concern project ${main.key}.`);
     }
   } else if (ticket) {
-    main = ticketProjects[0];
+    main = wanted[0];
     if (!main) return fail(`${ticket.ref.id} has no registered project left.`);
   }
 
@@ -60,7 +84,7 @@ export function planStart(
     return ok({ projectIds: [], environment: here.environment, cwd: here.cwd, extraDirs: [] });
   }
   const environment = main.environment;
-  const rest = ticketProjects.filter((p) => p.id !== main.id);
+  const rest = wanted.filter((p) => p.id !== main.id);
   const others = rest.filter((p) => sameEnvironment(p.environment, environment));
   const leftOut = rest.filter((p) => !others.includes(p)).map((p) => p.key);
   return ok({
