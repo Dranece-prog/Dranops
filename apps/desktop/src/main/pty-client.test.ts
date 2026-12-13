@@ -38,11 +38,14 @@ const spec: TerminalSpec = { file: 'shell', args: [], cwd: '/work', cols: 80, ro
 function setup() {
   const hosts: FakeHost[] = [];
   const events: HostEvent[] = [];
-  const client = ptyClient(() => {
-    const host = new FakeHost();
-    hosts.push(host);
-    return host;
-  }, (event) => events.push(event));
+  const client = ptyClient(
+    () => {
+      const host = new FakeHost();
+      hosts.push(host);
+      return host;
+    },
+    (event) => events.push(event),
+  );
   return { client, hosts, events };
 }
 

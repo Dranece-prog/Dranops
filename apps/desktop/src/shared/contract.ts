@@ -78,6 +78,15 @@ export interface Overview {
   readonly error?: Message;
 }
 
+/** What a terminal printed so far, to draw it again when its view opens. */
+export interface TerminalReplay {
+  readonly text: string;
+  /** Output batches numbered up to this one are in the text; later ones come as events. */
+  readonly seq: number;
+  /** Set once the program has ended. */
+  readonly exitCode?: number;
+}
+
 /** The answer to an action: done, or why not. */
 export type Outcome = { readonly ok: true } | { readonly ok: false; readonly error: Message };
 
@@ -92,6 +101,11 @@ export interface Invokes {
   /** The key of the instance waiting the longest for the user, if any. */
   'instance:longest-wait': { args: []; result: string | undefined };
   'settings:language': { args: [language: Language]; result: Outcome };
+  /** What a terminal printed so far; undefined when it is not open. */
+  'terminal:attach': { args: [id: string]; result: TerminalReplay | undefined };
+  /** Keys and pasted text, as the terminal encodes them. */
+  'terminal:write': { args: [id: string, data: string]; result: undefined };
+  'terminal:resize': { args: [id: string, cols: number, rows: number]; result: undefined };
 }
 
 /** Messages from the main process to the window. */
@@ -99,6 +113,8 @@ export interface Events {
   'overview:update': Overview;
   /** Display this instance (a notification or the shortcut asked for it). */
   'instance:focus': string;
+  'terminal:data': { readonly id: string; readonly data: string; readonly seq: number };
+  'terminal:exit': { readonly id: string; readonly code: number };
 }
 
 export type InvokeChannel = keyof Invokes;
@@ -112,11 +128,16 @@ export const INVOKE_CHANNELS = [
   'ticket:start-terminal',
   'instance:longest-wait',
   'settings:language',
+  'terminal:attach',
+  'terminal:write',
+  'terminal:resize',
 ] as const satisfies readonly InvokeChannel[];
 
 export const EVENT_CHANNELS = [
   'overview:update',
   'instance:focus',
+  'terminal:data',
+  'terminal:exit',
 ] as const satisfies readonly EventChannel[];
 
 /** What the preload script exposes to the window as `window.dranops`. */

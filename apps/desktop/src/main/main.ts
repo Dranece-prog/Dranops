@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { LANGUAGES, type AlertMemory, type Language } from '@dranops/core';
 import { resolveDataDir } from '@dranops/node';
-import { app, BrowserWindow, Menu, Notification } from 'electron';
+import { app, BrowserWindow, Menu, Notification, utilityProcess } from 'electron';
 
 import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
@@ -15,9 +15,12 @@ import { dueNotifications, notificationText, seenDue } from './attention.js';
 import { demoSource } from './demo-source.js';
 import { appUserModelId } from './identity.js';
 import { handleAll, push } from './ipc.js';
+import { ptyClient, type HostPort } from './pty-client.js';
+import type { HostEvent } from './pty-host.js';
 import { realSource } from './real-source.js';
 import { passScheduler } from './scheduler.js';
 import type { Source } from './source.js';
+import { demoTerminals, type Terminals } from './terminals.js';
 import { failedOverview, longestWait } from './views.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,6 +39,29 @@ if (!app.requestSingleInstanceLock()) {
   start();
 }
 
+/** The utility process that runs the pseudo-terminals. */
+function forkTerminalHost(): HostPort {
+  const child = utilityProcess.fork(path.join(here, '..', 'pty', 'pty-process.js'), [], {
+    serviceName: 'Dranops terminals',
+  });
+  return {
+    post: (request) => {
+      child.postMessage(request);
+    },
+    onMessage: (listener) => {
+      child.on('message', listener);
+    },
+    onExit: (listener) => {
+      child.on('exit', () => {
+        listener();
+      });
+    },
+    kill: () => {
+      child.kill();
+    },
+  };
+}
+
 function start(): void {
   const dataDir = resolveDataDir();
   // The command line run in terminals lives outside the app archive.
@@ -50,6 +76,16 @@ function start(): void {
       });
 
   let win: BrowserWindow | undefined;
+  const terminalEvent = (event: HostEvent): void => {
+    if (event.type === 'data') {
+      push(win?.webContents, 'terminal:data', { id: event.id, data: event.data, seq: event.seq });
+    } else {
+      push(win?.webContents, 'terminal:exit', { id: event.id, code: event.code });
+    }
+  };
+  const terminals: Terminals = demo
+    ? demoTerminals(terminalEvent)
+    : ptyClient(forkTerminalHost, terminalEvent);
   let latest: Overview | undefined;
   let memory: AlertMemory | undefined;
   let displayed: string | undefined;
@@ -191,6 +227,15 @@ function start(): void {
       return known ? source.startTicket(ticketId) : unknown();
     },
     'instance:longest-wait': () => jumpToLongestWait(),
+    'terminal:attach': (id) => terminals.replay(id),
+    'terminal:write': (id, data) => {
+      if (typeof data === 'string') terminals.write(id, data);
+      return undefined;
+    },
+    'terminal:resize': (id, cols, rows) => {
+      if (Number.isFinite(cols) && Number.isFinite(rows)) terminals.resize(id, cols, rows);
+      return undefined;
+    },
     'settings:language': async (next) => {
       if (!LANGUAGES.includes(next)) return unknown();
       const outcome = await source.setLanguage(next);
@@ -210,6 +255,7 @@ function start(): void {
   });
   app.on('before-quit', () => {
     scheduler.stop();
+    terminals.shutdown();
     for (const watcher of watchers) watcher.close();
   });
 
