@@ -489,17 +489,22 @@ describe('humanEditing', () => {
 });
 
 describe('stepCost', () => {
-  it('is what the session figure rose by during the step', () => {
-    expect(stepCost(0.5, 0.8)).toBe(0.3);
+  const at = (ts: string, costUsd?: number) => ({
+    session: 's',
+    ts,
+    ...(costUsd !== undefined ? { costUsd } : {}),
   });
 
-  it('is the whole figure when there was none before, or it started again from zero', () => {
-    expect(stepCost(undefined, 0.5)).toBe(0.5);
-    expect(stepCost(0.8, 0.2)).toBe(0.2);
+  it("is the figure the step's own process left: each process counts from zero", () => {
+    expect(stepCost(at('2026-01-01T00:00:05.000Z', 0.3), '2026-01-01T00:00:00.000Z')).toBe(0.3);
   });
 
-  it('is unknown without a figure after the step', () => {
-    expect(stepCost(0.5, undefined)).toBeUndefined();
+  it('is unknown when the figure is older than the step, or missing', () => {
+    expect(stepCost(at('2025-12-31T23:59:59.000Z', 0.8), '2026-01-01T00:00:00.000Z')).toBe(
+      undefined,
+    );
+    expect(stepCost(at('2026-01-01T00:00:05.000Z'), '2026-01-01T00:00:00.000Z')).toBeUndefined();
+    expect(stepCost(undefined, '2026-01-01T00:00:00.000Z')).toBeUndefined();
   });
 });
 

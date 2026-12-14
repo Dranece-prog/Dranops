@@ -600,8 +600,8 @@ describe('the trace of each step', () => {
     await ok(ctx, 'ticket', 'add', '--project', 'API', '--title', 'Rate limit');
     agentReports(ctx, () => done);
     const reported = ctx.duringLaunch;
-    // The session's figure as the status line gives it after each step; the
-    // third process starts again from zero.
+    // The figure the status line gives at the end of each step: each step is
+    // its own process, which counts from zero.
     const figures = [0.5, 0.8, 0.2, 0.6];
     let launch = 0;
     ctx.duringLaunch = async (request, instanceId) => {
@@ -616,9 +616,9 @@ describe('the trace of each step', () => {
     const id = (await instance(ctx)).id;
     expect((await workflow(ctx)).steps.map((s) => s.costUsd)).toEqual([
       0.5,
-      0.3,
+      0.8,
       0.2,
-      0.4,
+      0.6,
       undefined,
     ]);
     expect(await ok(ctx, 'workflow', id)).toContain(
@@ -634,7 +634,36 @@ describe('the trace of each step', () => {
     // The job's cost in the run log is the sum of its steps.
     await ok(ctx, 'gate', id, 'delivery', 'approve');
     await ok(ctx, 'step', id);
-    expect(ctx.runs[0]?.costUsd).toBe(1.4);
+    expect(ctx.runs[0]?.costUsd).toBe(2.1);
+  });
+
+  it("ends a step's process once its turn is over, not as soon as it reports", async () => {
+    const ctx = await setup();
+    agentReports(ctx, () => done);
+    const reported = ctx.duringLaunch;
+    const seen: boolean[] = [];
+    ctx.duringLaunch = async (request, instanceId, stop) => {
+      await reported?.(request, instanceId, stop);
+      // The agent writes its last message after the report.
+      for (let i = 0; i < 10; i++) {
+        await ctx.sleep(1000);
+        seen.push(stop?.aborted ?? false);
+      }
+      ctx.emit(request.sessionId, [{ event: 'Stop', ts: ctx.now() }]);
+      while (stop !== undefined && !stop.aborted) await ctx.sleep(1000);
+    };
+    await ok(
+      ctx,
+      'start',
+      '--ticket',
+      'API-1',
+      '--workflow',
+      'shipped-trivial',
+      '--scope',
+      'review',
+    );
+    expect(seen.every((aborted) => !aborted)).toBe(true);
+    expect(await states(ctx)).toContain('review:done');
   });
 
   it('says on the ticket that a failed step runs again on a more capable model', async () => {

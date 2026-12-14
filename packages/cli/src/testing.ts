@@ -98,7 +98,7 @@ export interface TestContext extends Context {
   /** Called on each definition file read, to change the world behind the command's back. */
   onAgentFileRead?: (file: string) => void;
   /** Runs while a launched session is open, as the agent would (a step reporting through the tools). */
-  duringLaunch?: (request: LaunchRequest, instanceId: string) => Promise<void>;
+  duringLaunch?: (request: LaunchRequest, instanceId: string, stop?: AbortSignal) => Promise<void>;
   /**
    * False: a launch leaves without starting its session, as when the user does
    * not trust the folder; no SessionStart event is left. True by default.
@@ -331,7 +331,7 @@ export function testContext({
       const during = ctx.duringLaunch;
       return during === undefined
         ? Promise.resolve(ok(launchExit))
-        : during(request, where.instanceId).then(() => ok(launchExit));
+        : during(request, where.instanceId, where.stop).then(() => ok(launchExit));
     },
     wslAgent: (distro) => Promise.resolve(wslAgents[distro]),
     lines,
