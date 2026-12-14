@@ -174,6 +174,29 @@ describe('tool bridge', () => {
     });
   });
 
+  it('answers the calls it was given before its input closed', async () => {
+    await app((msg) =>
+      msg.method === 'tools/call'
+        ? { jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: 'late' }] } }
+        : undefined,
+    );
+    const line = JSON.stringify(request(9, 'tools/call', { name: 'list_projects', arguments: {} }));
+    const out = await new Promise<string>((resolve) => {
+      const child = spawn(process.execPath, [bridge, endpoint, toolsFile, 'inst-1']);
+      let text = '';
+      child.stdout.on('data', (chunk: Buffer) => (text += chunk.toString('utf8')));
+      child.on('close', () => {
+        resolve(text);
+      });
+      // The input closes right after the call, before the app could answer.
+      child.stdin.end(`${line}\n`);
+    });
+    expect(JSON.parse(out.trim())).toMatchObject({
+      id: 9,
+      result: { content: [{ type: 'text', text: 'late' }] },
+    });
+  });
+
   it('says so when the tool list is missing', async () => {
     rmSync(toolsFile);
     const [answer] = await talk([request(2, 'tools/list')], 1);
