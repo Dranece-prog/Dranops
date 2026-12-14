@@ -10,7 +10,12 @@ export function isEffortLevel(value: string): value is (typeof EFFORT_LEVELS)[nu
 /** What a read-only step may use: reading files, and Dranops' tools. */
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
 /** What a role that only reads may use: reading files, and handing work to sub-agents. */
-const ROLE_TOOLS = [...READ_TOOLS, 'Agent'];
+/**
+ * A coordinator reads, delegates, and finds Dranops' tools: without the tool
+ * search, a first message sent while Dranops' server still connects finds
+ * none of them (docs/validation/v9.md).
+ */
+const ROLE_TOOLS = [...READ_TOOLS, 'Agent', 'ToolSearch'];
 /** Dranops' own tools, which every step needs to report. */
 const DRANOPS_TOOLS = 'mcp__dranops';
 
