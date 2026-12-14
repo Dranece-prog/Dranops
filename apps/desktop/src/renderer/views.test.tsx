@@ -55,6 +55,15 @@ const list = (instances: InstanceView[], t = en) =>
   );
 
 describe('instance list', () => {
+  it("marks a free session: one of Dranops' instances with no project", () => {
+    const free = view('i-free', 'idle', { instanceId: 'i-free', title: 'Sketch a plan' });
+    const outside = view('s-out', 'idle', { title: 'Started elsewhere' });
+    const tied = view('i-web', 'idle', { instanceId: 'i-web', projectKey: 'WEB', title: 'Fix' });
+    expect(list([free])).toContain('free');
+    expect(list([outside])).not.toContain('free');
+    expect(list([tied])).not.toContain('free');
+  });
+
   it.each([
     ['needs-you:permission', 'p permission'],
     ['needs-you:question', '? question'],

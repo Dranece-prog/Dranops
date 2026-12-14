@@ -412,3 +412,13 @@ test("a ticket's session runs as the project manager unless the user starts with
   await card.getByLabel('Job', { exact: true }).selectOption('review');
   await card.getByLabel('Without the project manager').waitFor({ state: 'detached' });
 });
+
+test('a free session, with no project, is listed and marked', async () => {
+  running = await launchDemo();
+  const row = running.page.locator('.instances button.row', { hasText: 'Release checklist' });
+  await expect(row.locator('.tag')).toHaveText('free');
+  await row.click();
+  await expect(running.page.locator('.detail')).toContainText(
+    'C:\\Users\\user\\.dranops\\free\\demo-000',
+  );
+});
