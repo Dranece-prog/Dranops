@@ -17,14 +17,26 @@ const toolError = (id, text) => result(id, { content: [{ type: 'text', text }], 
 
 /** Calls waiting for the app: id → their timer. */
 const waiting = new Map();
+/** Calls not answered yet, the connection included. */
+let open = 0;
+/** The session closed the input: leave once every call is answered. */
+let ending = false;
+const leaveIfDone = () => {
+  if (ending && open === 0) process.exit(0);
+};
 let socket;
 let buffer = '';
+
+/** Each waiting call's way to say it was settled. */
+const settled = new Map();
 
 function settle(id) {
   const timer = waiting.get(id);
   if (timer === undefined) return false;
   clearTimeout(timer);
   waiting.delete(id);
+  settled.get(id)?.();
+  settled.delete(id);
   return true;
 }
 
@@ -68,6 +80,16 @@ function connected() {
 }
 
 async function call(message) {
+  open += 1;
+  try {
+    await answerCall(message);
+  } finally {
+    open -= 1;
+    leaveIfDone();
+  }
+}
+
+async function answerCall(message) {
   const app = await connected();
   if (!app) {
     toolError(
@@ -76,18 +98,22 @@ async function call(message) {
     );
     return;
   }
-  waiting.set(
-    message.id,
-    setTimeout(() => {
-      if (settle(message.id)) {
-        toolError(
-          message.id,
-          `Dranops did not answer within ${String(timeoutMs / 1000)} s; try again later.`,
-        );
-      }
-    }, timeoutMs),
-  );
-  app.write(`${JSON.stringify(message)}\n`);
+  // Settled by the app's answer, the timeout or the connection closing.
+  await new Promise((resolve) => {
+    waiting.set(
+      message.id,
+      setTimeout(() => {
+        if (settle(message.id)) {
+          toolError(
+            message.id,
+            `Dranops did not answer within ${String(timeoutMs / 1000)} s; try again later.`,
+          );
+        }
+      }, timeoutMs),
+    );
+    settled.set(message.id, resolve);
+    app.write(`${JSON.stringify(message)}\n`);
+  });
 }
 
 function tools() {
@@ -140,5 +166,8 @@ process.stdin.on('data', (chunk) => {
     }
   }
 });
-// The session ended: answer nothing more.
-process.stdin.on('end', () => process.exit(0));
+// The session closed the input: answer what was asked, then leave.
+process.stdin.on('end', () => {
+  ending = true;
+  leaveIfDone();
+});
