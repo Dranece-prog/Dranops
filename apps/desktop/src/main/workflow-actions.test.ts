@@ -1,0 +1,243 @@
+import { SHIPPED_TEMPLATES } from '@dranops/agent-claude';
+import { describe, expect, it } from 'vitest';
+
+import type { TemplateDraft } from '../shared/contract.js';
+import { demoSource } from './demo-source.js';
+import {
+  decideStep,
+  saveAsTemplate,
+  saveTemplate,
+  setStepMode,
+  setStepModel,
+  skipWorkflowStep,
+  templateViews,
+  workflowView,
+  type WorkflowActionContext,
+} from './workflow-actions.js';
+
+function setup() {
+  const source = demoSource(() => Date.parse('2026-01-01T10:00:00Z'));
+  let n = 0;
+  const ctx: WorkflowActionContext = {
+    source,
+    now: () => '2026-01-01T10:00:00.000Z',
+    newId: (prefix) => `${prefix}-${String(++n)}`,
+  };
+  const workflow = async () => (await source.workflows()).find((w) => w.instanceId === 'demo-0002');
+  const step = async (id: string) => (await workflow())?.steps.find((s) => s.id === id);
+  return { source, ctx, workflow, step };
+}
+
+describe('workflowView', () => {
+  it("shows each step, the ticket's stage and what comes next", async () => {
+    const { workflow } = setup();
+    const found = await workflow();
+    if (!found) throw new Error('no demo workflow');
+    expect(workflowView(found)).toMatchObject({
+      template: { id: 'shipped-standard', name: 'Standard', version: 1 },
+      stage: 'execution',
+      next: 'wait',
+      steps: [
+        { id: 'analysis', kind: 'analysis', mode: 'auto', state: 'done', model: 'opus' },
+        { id: 'plan', kind: 'plan', mode: 'human', state: 'done', model: 'opus' },
+        { id: 'implementation', mode: 'auto', state: 'running', model: 'sonnet', runs: 1 },
+        { id: 'unit-tests', state: 'pending', runs: 0 },
+        { id: 'review', state: 'pending' },
+        { id: 'delivery', mode: 'human', state: 'pending' },
+      ],
+    });
+  });
+});
+
+describe('templateViews', () => {
+  it('lists the shipped templates first, marked, then the user’s', () => {
+    const own = { ...SHIPPED_TEMPLATES[0]!, id: 'tpl-1', name: 'Mine', version: 2 };
+    const views = templateViews([own]);
+    expect(views.map((v) => [v.id, v.shipped])).toEqual([
+      ['shipped-trivial', true],
+      ['shipped-standard', true],
+      ['shipped-critical', true],
+      ['tpl-1', false],
+    ]);
+    expect(views[3]).toMatchObject({ name: 'Mine', version: 2 });
+    expect(views[3]?.steps[0]).toEqual({
+      id: 'analysis',
+      kind: 'analysis',
+      mode: 'auto',
+      model: 'opus',
+    });
+  });
+});
+
+describe('the user’s changes to a workflow', () => {
+  it('changes a mode and a model as the user’s choice', async () => {
+    const { ctx, step } = setup();
+    expect(await setStepMode(ctx, 'demo-0002', 'review', 'human')).toEqual({ ok: true });
+    expect(await step('review')).toMatchObject({ mode: 'human', modeBy: 'user' });
+    expect(await setStepModel(ctx, 'demo-0002', 'unit-tests', 'haiku')).toEqual({ ok: true });
+    expect(await step('unit-tests')).toMatchObject({ model: 'haiku', modelBy: 'user' });
+  });
+
+  it('says why the engine refuses', async () => {
+    const { ctx } = setup();
+    expect(await setStepModel(ctx, 'demo-0002', 'review', 'huge')).toEqual({
+      ok: false,
+      error: {
+        key: 'error.workflow',
+        params: { reason: 'Unknown model huge: one of haiku, sonnet, opus, fable.' },
+      },
+    });
+    expect(await skipWorkflowStep(ctx, 'demo-0002', 'implementation')).toMatchObject({
+      ok: false,
+      error: { params: { reason: 'The step implementation is running: wait for its end.' } },
+    });
+    expect(await setStepMode(ctx, 'demo-0001', 'review', 'human')).toMatchObject({
+      ok: false,
+      error: { params: { reason: 'This instance follows no workflow.' } },
+    });
+  });
+
+  it('skips a step not started', async () => {
+    const { ctx, step } = setup();
+    expect(await skipWorkflowStep(ctx, 'demo-0002', 'unit-tests')).toEqual({ ok: true });
+    expect(await step('unit-tests')).toMatchObject({ state: 'skipped' });
+  });
+});
+
+describe('decideStep', () => {
+  it('approves a waiting step, and says whether a step runs next', async () => {
+    const { ctx, source, step } = setup();
+    await source.updateWorkflow('demo-0002', (w) => ({
+      ok: true,
+      value: {
+        ...w,
+        steps: w.steps.map((s) =>
+          s.id === 'implementation'
+            ? { ...s, state: 'done' }
+            : s.id === 'unit-tests'
+              ? { ...s, state: 'done', runs: 1 }
+              : s.id === 'review'
+                ? { ...s, mode: 'human', state: 'waiting', runs: 1 }
+                : s,
+        ),
+      },
+    }));
+    expect(await decideStep(ctx, 'demo-0002', 'review', 'approve')).toEqual({
+      ok: true,
+      runNext: false,
+    });
+    expect(await step('review')).toMatchObject({ state: 'done' });
+  });
+
+  it('sends the step back with the comment, and it runs next', async () => {
+    const { ctx, source, step } = setup();
+    await source.updateWorkflow('demo-0002', (w) => ({
+      ok: true,
+      value: {
+        ...w,
+        steps: w.steps.map((s) =>
+          s.id === 'implementation'
+            ? { ...s, state: 'done' }
+            : s.id === 'unit-tests'
+              ? { ...s, state: 'skipped' }
+              : s.id === 'review'
+                ? { ...s, mode: 'human', state: 'waiting', runs: 1 }
+                : s,
+        ),
+      },
+    }));
+    expect(
+      await decideStep(ctx, 'demo-0002', 'review', 'rework', 'Limit per address too.'),
+    ).toEqual({ ok: true, runNext: true });
+    // The gate is on the step's own work: the review runs again with the comment.
+    expect(await step('review')).toMatchObject({
+      state: 'pending',
+      feedback: 'Limit per address too.',
+    });
+  });
+
+  it('needs a comment to send work back', async () => {
+    const { ctx } = setup();
+    expect(await decideStep(ctx, 'demo-0002', 'plan', 'rework')).toMatchObject({
+      ok: false,
+      error: { key: 'error.workflow' },
+    });
+  });
+});
+
+describe('templates', () => {
+  const draft: TemplateDraft = {
+    name: 'Docs only',
+    steps: [
+      { id: 'implementation', kind: 'implementation', mode: 'auto' },
+      { id: 'review', kind: 'review', mode: 'human', model: 'fable' },
+    ],
+  };
+
+  it('saves a new template, its steps given the permissions of their kind', async () => {
+    const { ctx, source } = setup();
+    expect(await saveTemplate(ctx, draft)).toEqual({ ok: true, id: 'tpl-1' });
+    const [saved] = await source.templates();
+    expect(saved).toMatchObject({ id: 'tpl-1', name: 'Docs only', version: 1 });
+    expect(saved?.steps[0]).toMatchObject({
+      kind: 'implementation',
+      model: 'sonnet',
+      permissions: { access: 'edit' },
+    });
+    expect(saved?.steps[1]).toMatchObject({ model: 'fable', permissions: { access: 'read' } });
+  });
+
+  it('raises the version of a template edited, and leaves running workflows as they were', async () => {
+    const { ctx, source, workflow } = setup();
+    await saveTemplate(ctx, draft);
+    expect(await saveTemplate(ctx, { ...draft, id: 'tpl-1', name: 'Docs' })).toEqual({
+      ok: true,
+      id: 'tpl-1',
+    });
+    expect(await source.templates()).toMatchObject([{ id: 'tpl-1', name: 'Docs', version: 2 }]);
+    expect((await workflow())?.template).toEqual({
+      id: 'shipped-standard',
+      name: 'Standard',
+      version: 1,
+    });
+  });
+
+  it('saves an edited shipped template as a new one', async () => {
+    const { ctx, source } = setup();
+    expect(await saveTemplate(ctx, { ...draft, id: 'shipped-trivial' })).toEqual({
+      ok: true,
+      id: 'tpl-1',
+    });
+    expect((await source.templates()).map((t) => t.id)).toEqual(['tpl-1']);
+  });
+
+  it('refuses a template the engine could not run, and anything the window should not send', async () => {
+    const { ctx } = setup();
+    expect(await saveTemplate(ctx, { ...draft, steps: [] })).toEqual({
+      ok: false,
+      error: { key: 'error.workflow', params: { reason: 'A workflow needs at least one step.' } },
+    });
+    expect(
+      await saveTemplate(ctx, {
+        name: 'X',
+        steps: [{ id: 'a', kind: 'deploy', mode: 'auto' }],
+      }),
+    ).toMatchObject({ ok: false, error: { key: 'error.gone' } });
+  });
+
+  it("saves an instance's workflow as a template", async () => {
+    const { ctx, source } = setup();
+    expect(await saveAsTemplate(ctx, 'demo-0002', 'API flow')).toEqual({ ok: true, id: 'tpl-1' });
+    const [saved] = await source.templates();
+    expect(saved?.name).toBe('API flow');
+    expect(saved?.steps.map((s) => [s.id, s.mode])).toEqual([
+      ['analysis', 'auto'],
+      ['plan', 'human'],
+      ['implementation', 'auto'],
+      ['unit-tests', 'auto'],
+      ['review', 'auto'],
+      ['delivery', 'human'],
+    ]);
+    expect(saved?.steps[0]).not.toHaveProperty('state');
+  });
+});

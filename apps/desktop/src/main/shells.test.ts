@@ -114,4 +114,8 @@ describe('launchArgs', () => {
   it('resumes an instance by its id', () => {
     expect(launchArgs(cli, { kind: 'resume', id: 'abc' })).toEqual([cli, 'resume', 'abc']);
   });
+
+  it("runs an instance's workflow from where it is", () => {
+    expect(launchArgs(cli, { kind: 'step', id: 'abc' })).toEqual([cli, 'step', 'abc']);
+  });
 });

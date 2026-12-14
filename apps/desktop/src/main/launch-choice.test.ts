@@ -97,6 +97,46 @@ describe('startArgs', () => {
   });
 });
 
+describe('a workflow on the card', () => {
+  it('keeps a template and its steps’ modes and models, and drops the rest', () => {
+    expect(
+      cleanChoice({
+        ticket: 'API-1',
+        workflow: ' shipped-standard ',
+        modes: ['review=human', 'plan=sometimes', 'delivery=auto', 7],
+        stepModels: ['implementation=opus', 'nope', 'review='],
+      }),
+    ).toEqual({
+      ticket: 'API-1',
+      workflow: 'shipped-standard',
+      modes: ['review=human', 'delivery=auto'],
+      stepModels: ['implementation=opus'],
+    });
+  });
+
+  it('passes the template, then each mode and model', () => {
+    expect(
+      startArgs({
+        ticket: 'API-1',
+        workflow: 'shipped-trivial',
+        modes: ['review=human'],
+        stepModels: ['implementation=opus', 'review=fable'],
+      }),
+    ).toEqual([
+      '--ticket',
+      'API-1',
+      '--workflow',
+      'shipped-trivial',
+      '--mode',
+      'review=human',
+      '--step-model',
+      'implementation=opus',
+      '--step-model',
+      'review=fable',
+    ]);
+  });
+});
+
 describe('parsePreview', () => {
   it("reads what 'start --dry-run --json' prints", () => {
     const printed = JSON.stringify({
