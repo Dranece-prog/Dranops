@@ -637,6 +637,13 @@ export function App({ api }: { readonly api: DesktopApi }) {
             setEditingTemplates(true);
           }}
           initial={launching}
+          {...(launching.master !== undefined
+            ? {
+                masterName:
+                  overview.instances.find((i) => i.key === launching.master)?.feature?.name ??
+                  launching.master.slice(0, 8),
+              }
+            : {})}
           t={t}
           preview={preview}
           onStart={startLaunch}
