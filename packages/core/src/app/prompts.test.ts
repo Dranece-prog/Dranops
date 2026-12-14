@@ -140,7 +140,7 @@ describe('stepPrompt', () => {
 
   it('names the step, and says not to go on to the next one', () => {
     expect(stepPrompt(plan).split('\n\n')[0]).toBe(
-      'Step plan: write the plan of the change, in the order you would make it, with the files it touches and how it will be tested. Do not change any file yet.',
+      "Step plan: write the plan of the change, in the order you would make it, with the files it touches and how it will be checked by the project's tests (the tests to add or change, not commands to try by hand). Do not change any file yet.",
     );
     expect(stepPrompt(plan)).toContain('Do not go on to the next step: Dranops starts it.');
   });

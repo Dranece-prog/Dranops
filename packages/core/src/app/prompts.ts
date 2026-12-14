@@ -129,9 +129,9 @@ const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
     kinds: {
       analysis:
         'analyse the ticket and the code it concerns: what has to change, the risks, and how hard it is. Do not change any file.',
-      plan: 'write the plan of the change, in the order you would make it, with the files it touches and how it will be tested. Do not change any file yet.',
+      plan: "write the plan of the change, in the order you would make it, with the files it touches and how it will be checked by the project's tests (the tests to add or change, not commands to try by hand). Do not change any file yet.",
       implementation:
-        'make the change, following the plan agreed earlier in this conversation. Keep it small, run the tests that cover it, and commit it on the current branch.',
+        "make the change, following the plan agreed earlier in this conversation. Keep it small. Check it by running the project's tests; if none covers the change, add one rather than trying the code by hand. Commit it on the current branch.",
       'unit-tests':
         'write or complete the unit tests of the change, run them, and commit them on the current branch.',
       review:
@@ -153,9 +153,9 @@ const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
     kinds: {
       analysis:
         'analyse le ticket et le code qu’il concerne : ce qui doit changer, les risques, et la difficulté. Ne modifie aucun fichier.',
-      plan: 'écris le plan du changement, dans l’ordre où tu le ferais, avec les fichiers qu’il touche et la façon de le tester. Ne modifie encore aucun fichier.',
+      plan: 'écris le plan du changement, dans l’ordre où tu le ferais, avec les fichiers qu’il touche et la façon dont il sera vérifié par les tests du projet (les tests à ajouter ou à modifier, pas des commandes à essayer à la main). Ne modifie encore aucun fichier.',
       implementation:
-        'fais le changement en suivant le plan convenu plus haut dans cette conversation. Garde-le petit, lance les tests qui le couvrent, et commite-le sur la branche courante.',
+        'fais le changement en suivant le plan convenu plus haut dans cette conversation. Garde-le petit. Vérifie-le en lançant les tests du projet ; si aucun ne couvre le changement, ajoutes-en un plutôt que d’essayer le code à la main. Commite-le sur la branche courante.',
       'unit-tests':
         'écris ou complète les tests unitaires du changement, lance-les, et commite-les sur la branche courante.',
       review:
