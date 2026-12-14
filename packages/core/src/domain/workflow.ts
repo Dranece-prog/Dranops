@@ -71,6 +71,8 @@ export interface WorkflowStep extends TemplateStep {
   readonly approved?: boolean;
   /** What its runs cost so far, in US dollars, from the status line's figures. */
   readonly costUsd?: number;
+  /** Permission requests its runs still met: its permissions may be too narrow. */
+  readonly permissionRequests?: number;
 }
 
 export const WORKFLOW_EVENT_KINDS = ['run', 'report', 'gate', 'mode', 'model', 'skip'] as const;

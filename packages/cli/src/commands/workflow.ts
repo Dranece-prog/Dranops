@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 
 import { defaultModel, MODELS, SHIPPED_TEMPLATES, stepPermissions } from '@dranops/agent-claude';
 import {
+  addPermissionRequests,
   addReviewStep,
   addStepCost,
   stepCost,
@@ -257,10 +258,18 @@ export async function runWorkflow(
     };
     const sessionId = currentSessionId(instance) ?? '';
     const before = (await ctx.hooks.status(sessionId))?.costUsd;
+    const askedBefore = await permissionRequests(ctx, sessionId);
     const ended = await runStep(ctx, instance, step, request, firstLaunch);
     const spent = stepCost(before, (await ctx.hooks.status(sessionId))?.costUsd);
-    if (spent !== undefined && spent > 0) {
-      await changeWorkflow(ctx, instance, (w) => addStepCost(w, step.id, spent));
+    const asked = (await permissionRequests(ctx, sessionId)) - askedBefore;
+    if ((spent !== undefined && spent > 0) || asked > 0) {
+      await changeWorkflow(ctx, instance, (w) =>
+        addPermissionRequests(
+          spent !== undefined && spent > 0 ? addStepCost(w, step.id, spent) : w,
+          step.id,
+          asked,
+        ),
+      );
     }
     const after = (await loadWorkflow(ctx, instance)).steps.find((s) => s.id === step.id);
     if (!ended || after?.state === 'running') {
@@ -384,6 +393,13 @@ async function noteOnTicket(
     ...notes,
     { id: ctx.newId(), createdAt: ctx.now(), text, author, instanceId: instance.id, ticket },
   ]);
+}
+
+/** How many permission requests the session met so far. */
+async function permissionRequests(ctx: Context, sessionId: string): Promise<number> {
+  if (sessionId === '') return 0;
+  const events = await ctx.hooks.events(sessionId);
+  return events.filter((e) => e.event === 'PermissionRequest').length;
 }
 
 /** Steps whose end changes the branch: the change is read again for reviews worth suggesting. */

@@ -88,6 +88,8 @@ export interface TestContext extends Context {
   readonly setDistros: (running: readonly string[]) => void;
   /** Pretends the agent CLI of a side was updated. */
   readonly setAgentVersion: (environment: string, version: string) => void;
+  /** Adds hook events to a session, as its hooks would. */
+  readonly emit: (sessionId: string, events: readonly HookEvent[]) => void;
   /** Number of sleeps so far (one per watch refresh). */
   readonly sleeps: () => number;
   /** Launches asked of the agent CLI, in order. */
@@ -326,6 +328,9 @@ export function testContext({
     io: { out: (l) => lines.push(l), err: (l) => errors.push(l) },
     store: new MemoryStore(),
     git,
+    emit: (sessionId, more) => {
+      eventsNow[sessionId] = [...(eventsNow[sessionId] ?? []), ...more];
+    },
     setDistros: (running) => {
       runningNow = [...running];
     },

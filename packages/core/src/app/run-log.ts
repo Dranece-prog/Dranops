@@ -14,7 +14,7 @@ export interface RunLogEntry {
   readonly startedAt: string;
   readonly endedAt: string;
   readonly durationMs: number;
-  /** The session's cost, as the status line last gave it. */
+  /** What the steps cost together. */
   readonly costUsd?: number;
   readonly steps: readonly {
     readonly id: string;
@@ -23,6 +23,9 @@ export interface RunLogEntry {
     readonly model?: string;
     readonly state: string;
     readonly runs: number;
+    readonly costUsd?: number;
+    /** Permission requests the step still met: its permissions may be too narrow. */
+    readonly permissionRequests?: number;
   }[];
   readonly modelChanges: readonly {
     readonly step: string;
@@ -69,6 +72,8 @@ export function runLogEntry(
       ...(s.model !== undefined ? { model: s.model } : {}),
       state: s.state,
       runs: s.runs,
+      ...(s.costUsd !== undefined ? { costUsd: s.costUsd } : {}),
+      ...(s.permissionRequests !== undefined ? { permissionRequests: s.permissionRequests } : {}),
     })),
     modelChanges: workflow.events
       .filter((e) => e.kind === 'model')

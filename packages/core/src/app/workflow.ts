@@ -512,6 +512,17 @@ export function addStepCost(workflow: Workflow, stepId: string, usd: number): Wo
   };
 }
 
+/** The workflow with the permission requests a run met added to its step. */
+export function addPermissionRequests(workflow: Workflow, stepId: string, count: number): Workflow {
+  if (count <= 0) return workflow;
+  return {
+    ...workflow,
+    steps: workflow.steps.map((s) =>
+      s.id === stepId ? { ...s, permissionRequests: (s.permissionRequests ?? 0) + count } : s,
+    ),
+  };
+}
+
 /** What the steps cost together; undefined when none has a cost. */
 export function workflowCost(workflow: Workflow): number | undefined {
   const costs = workflow.steps.flatMap((s) => (s.costUsd !== undefined ? [s.costUsd] : []));
