@@ -49,6 +49,9 @@ export function agentArguments(request: LaunchRequest): string[] {
     args.push('--permission-mode', read ? 'dontAsk' : 'acceptEdits');
   }
   if (request.mcpConfig !== undefined) args.push('--mcp-config', request.mcpConfig);
+  // Dranops' tools alone: the user's other servers would load every tool of
+  // theirs in full, since the role has no tool search (docs/validation/v9.md).
+  if (readOnlyRole) args.push('--strict-mcp-config');
   // The built-in tools the session has at all: no definition widens them, and
   // its sub-agents get no more (docs/validation/v9.md).
   if (readOnlyRole) args.push('--tools', ROLE_TOOLS.join(','));
