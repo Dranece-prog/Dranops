@@ -29,7 +29,7 @@ const SCOPE_KINDS: Record<Exclude<JobScope, 'full'>, readonly StepKind[]> = {
 /** Steps that send work back to the implementation when they find it wrong. */
 const REVIEWS: readonly StepKind[] = ['review', 'security-review', 'manual-test'];
 
-/** Steps whose work a rework sends back to, latest first. */
+/** Steps whose work a rework sends back to, latest first, when they can change the code. */
 const WORK: readonly StepKind[] = ['implementation', 'unit-tests', 'custom'];
 
 /**
@@ -242,7 +242,7 @@ function sendBack(
   const target = workflow.steps
     .slice(0, at)
     .reverse()
-    .find((s) => WORK.includes(s.kind) && s.state === 'done');
+    .find((s) => WORK.includes(s.kind) && s.state === 'done' && s.permissions.access === 'edit');
   if (target === undefined) {
     return ok(changed(workflow, review, { state: 'failed', summary: feedback }, [], now));
   }
@@ -342,7 +342,8 @@ export function decideGate(
   const comment = gate.comment?.trim() ?? '';
   if (comment === '') return fail('Say what to change: a rework needs a comment.');
   const event: Change = { by: 'user', kind: 'gate', value: 'rework', reason: comment };
-  if (step.kind === 'manual-test') {
+  // What the user tested, or was about to deliver, is the work: it goes back, not the gate.
+  if (step.kind === 'manual-test' || gateBefore(step)) {
     const recorded = changed(workflow, step, { state: 'done' }, [event], now);
     const reviewed = recorded.steps.find((s) => s.id === stepId) ?? step;
     return sendBack(recorded, reviewed, comment, models, now);
