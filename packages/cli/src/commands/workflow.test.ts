@@ -118,6 +118,24 @@ describe('start with a workflow', () => {
     expect(lines.at(-1)).toBe('The workflow is done.');
   });
 
+  it('writes one line of the run log when the job ends, none at a gate', async () => {
+    const ctx = await setup();
+    agentReports(ctx, () => done);
+    await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial');
+    expect(ctx.runLog).toEqual([]);
+    const id = (await instance(ctx)).id;
+    await ok(ctx, 'gate', id, 'delivery', 'approve');
+    await ok(ctx, 'step', id);
+    expect(ctx.runLog).toHaveLength(1);
+    expect(ctx.runLog[0]).toMatchObject({
+      instanceId: id,
+      ticket: 'API-1',
+      template: { id: 'shipped-trivial', version: 1 },
+      outcome: 'finished',
+      gates: [{ step: 'delivery', decision: 'approve' }],
+    });
+  });
+
   it('sends a step back with a comment', async () => {
     const ctx = await setup();
     agentReports(ctx, () => done);
