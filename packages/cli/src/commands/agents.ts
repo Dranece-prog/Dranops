@@ -28,14 +28,14 @@ import { CommandError, loadOrFail, UsageError, type Context } from '../context.j
 import { loadSettings } from './config.js';
 
 export const AGENT_USAGE = [
-  'dranops agent list [--project <key|name>]',
+  'dranops agent list [--project <key|name>] [--json]',
   'dranops agent show <name> [--project <key|name>]',
   'dranops agent create <name> [--project <key|name> [--folder <part>]] --description <text>',
   '                    (--prompt <text>|--prompt-file <file>) [--tools <a,b>] [--model <model>]',
   'dranops agent create <name> --proposed [--project <key|name>]',
   'dranops agent edit <name> [--project <key|name>] [--description <text>] [--prompt <text>|--prompt-file <file>]',
   '                  [--tools <a,b>] [--model <model>]',
-  'dranops agent proposals [--project <key|name>]',
+  'dranops agent proposals [--project <key|name>] [--json]',
 ];
 
 /** A definition read from its folder, or why the agent CLI skips the file. */
@@ -130,6 +130,26 @@ function summary(definition: AgentDefinition): string {
     ...(definition.model !== undefined ? [definition.model] : []),
   ];
   return `${definition.name}  ${definition.description}${notes.length > 0 ? `  (${notes.join(', ')})` : ''}`;
+}
+
+/** What the desktop app reads: each place with its definitions and skipped files. */
+async function listJson(ctx: Context, projectRef: string | undefined): Promise<void> {
+  const projects = await loadOrFail(ctx.store, projectsSpec);
+  const out = [];
+  for (const place of await places(ctx, projectRef)) {
+    const reads = await readPlace(ctx, place);
+    const where = place.place;
+    out.push({
+      label: place.label,
+      ...(where.kind === 'project'
+        ? { project: projects.find((p) => p.id === where.projectId)?.key ?? place.label }
+        : {}),
+      ...(place.unreadable !== undefined ? { unreadable: place.unreadable } : {}),
+      agents: reads.filter(isKnown).map((r) => ({ ...r.definition, file: r.file })),
+      skipped: reads.flatMap((r) => (isKnown(r) ? [] : [{ file: r.file, reason: r.skipped }])),
+    });
+  }
+  ctx.io.out(JSON.stringify({ places: out }, null, 2));
 }
 
 async function list(ctx: Context, projectRef: string | undefined): Promise<void> {
@@ -289,7 +309,11 @@ async function edit(ctx: Context, name: string, values: Options): Promise<void> 
   ctx.io.out(`Changed ${name} in ${found.file}.`);
 }
 
-async function proposals(ctx: Context, projectRef: string | undefined): Promise<void> {
+async function proposals(
+  ctx: Context,
+  projectRef: string | undefined,
+  asJson: boolean,
+): Promise<void> {
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const { language } = await loadSettings(ctx);
   let found = missingAgents(projects, await allKnown(ctx), language);
@@ -300,16 +324,23 @@ async function proposals(ctx: Context, projectRef: string | undefined): Promise<
     const id = only.id;
     found = found.filter((p) => p.place.kind === 'project' && p.place.projectId === id);
   }
+  const keyOf = (id: string) => projects.find((x) => x.id === id)?.key ?? '(removed)';
+  if (asJson) {
+    const out = found.map((p) => ({
+      ...(p.place.kind === 'project' ? { project: keyOf(p.place.projectId) } : {}),
+      reason: p.reason,
+      ...p.definition,
+    }));
+    ctx.io.out(JSON.stringify(out, null, 2));
+    return;
+  }
   if (found.length === 0) {
     ctx.io.out(only ? `Nothing to propose for ${only.key}.` : 'Nothing to propose.');
     return;
   }
   for (const p of found) {
     const place = p.place;
-    const label =
-      place.kind === 'user'
-        ? 'user'
-        : (projects.find((x) => x.id === place.projectId)?.key ?? '(removed)');
+    const label = place.kind === 'user' ? 'user' : keyOf(place.projectId);
     ctx.io.out(`${label}  ${p.definition.name}  ${p.definition.description}`);
   }
   ctx.io.out('Create one with: dranops agent create <name> --proposed [--project <key>]');
@@ -329,14 +360,15 @@ export async function agentCommand(args: readonly string[], ctx: Context): Promi
       tools: { type: 'string' },
       model: { type: 'string' },
       proposed: { type: 'boolean' },
+      json: { type: 'boolean' },
     },
   });
   const [name] = positionals;
   switch (sub) {
     case 'list':
-      return list(ctx, values.project);
+      return values.json === true ? listJson(ctx, values.project) : list(ctx, values.project);
     case 'proposals':
-      return proposals(ctx, values.project);
+      return proposals(ctx, values.project, values.json === true);
     case 'show':
       if (name === undefined) throw new UsageError('agent show needs a name');
       return show(ctx, name, values.project);
