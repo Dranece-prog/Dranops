@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentsView } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
-import { AgentForm, AgentsDialog, draftOf } from './agents.js';
+import { AgentForm, AgentsDialog, draftOf, withAgentsView } from './agents.js';
 
 const en = translator('en');
 
@@ -105,5 +105,13 @@ describe('AgentForm', () => {
     expect(markup).toMatch(/value="tester"[^>]*disabled=""|disabled=""[^>]*value="tester"/);
     expect(markup).toContain('value="Read, Bash"');
     expect(markup).toContain('>Save</button>');
+  });
+});
+
+describe('withAgentsView', () => {
+  it('fills an open window with what was read, and never reopens a closed one', () => {
+    const opening = { mode: 'create' as const, draft: { name: 'x' } };
+    expect(withAgentsView({ opening }, VIEW)).toEqual({ opening, view: VIEW });
+    expect(withAgentsView(undefined, VIEW)).toBeUndefined();
   });
 });
