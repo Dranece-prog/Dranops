@@ -126,6 +126,16 @@ describe("start: the projects' agents a session would not see", () => {
     });
   });
 
+  it('gives them again when the session is resumed', async () => {
+    const ctx = await setup({ ...MANAGER, ...PROJECT_AGENTS });
+    await ok(ctx, 'start', '--ticket', 'API-1', '--add-project', 'DOC');
+    const [instance] = await instances(ctx);
+    await ok(ctx, 'resume', instance?.id ?? '');
+    expect(ctx.launches[1]?.request.agents).toEqual({
+      'doc-writer': { description: 'Writes docs.', prompt: 'You are doc-writer.' },
+    });
+  });
+
   it('passes none when every agent is in sight', async () => {
     const ctx = await setup({ ...MANAGER, ...PROJECT_AGENTS });
     await ok(ctx, 'start', '--ticket', 'API-1');
