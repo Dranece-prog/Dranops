@@ -1,6 +1,6 @@
 // Where the overview comes from: the user's real data, or the demo's script.
 
-import type { Card, CardState, Language, Note } from '@dranops/core';
+import type { Card, CardState, Language, Note, Result, Workflow } from '@dranops/core';
 
 import type {
   AgentDraft,
@@ -52,6 +52,13 @@ export interface Source {
   decideCard(id: string, state: Exclude<CardState, 'waiting'>, outcome?: string): Promise<Outcome>;
   notes(): Promise<readonly Note[]>;
   addNote(note: Note): Promise<Outcome>;
+  /** The workflows instances follow. */
+  workflows(): Promise<readonly Workflow[]>;
+  /** Changes an instance's workflow as stored now; the engine's refusal as is. */
+  updateWorkflow(
+    instanceId: string,
+    apply: (workflow: Workflow) => Result<Workflow>,
+  ): Promise<Result<Workflow>>;
   /** Folders whose changes call for a pass at once (on this machine only). */
   readonly watched: readonly string[];
 }

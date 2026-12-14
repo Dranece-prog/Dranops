@@ -23,12 +23,15 @@ import {
   cardsSpec,
   decideCard,
   notesSpec,
+  workflowsSpec,
   parseTicketFilter,
   rememberFilter,
   type CollectionSpec,
   type HookState,
   type Language,
   type StatusFile,
+  type Result,
+  type Workflow,
 } from '@dranops/core';
 import {
   FileStore,
@@ -250,6 +253,20 @@ export function realSource(options: {
 
     async addNote(note) {
       return stored(await store.update(notesSpec, (items) => [...items, note]));
+    },
+
+    workflows: () => load(workflowsSpec),
+
+    async updateWorkflow(instanceId, apply) {
+      let outcome: Result<Workflow> = { ok: false, error: 'This instance follows no workflow.' };
+      const saved = await store.update(workflowsSpec, (items) =>
+        items.map((w) => {
+          if (w.instanceId !== instanceId) return w;
+          outcome = apply(w);
+          return outcome.ok ? outcome.value : w;
+        }),
+      );
+      return saved.ok ? outcome : saved;
     },
 
     async fetchOrigin(projectKey) {

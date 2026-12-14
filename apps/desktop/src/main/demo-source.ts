@@ -2,7 +2,7 @@
 // one-minute script. It never starts a process of any kind: nothing here
 // imports a module that could.
 
-import { EFFORT_LEVELS } from '@dranops/agent-claude';
+import { EFFORT_LEVELS, SHIPPED_TEMPLATES } from '@dranops/agent-claude';
 import {
   branchName,
   isJobScope,
@@ -13,6 +13,8 @@ import {
   type Language,
   type Note,
   type SessionStatus,
+  type Workflow,
+  type WorkflowStep,
 } from '@dranops/core';
 
 import type {
@@ -451,6 +453,25 @@ const DEMO_PROPOSALS: readonly AgentProposalView[] = [
 ];
 
 /** What the demo's agents proposed before it started. */
+/** The demo's workflow: API-1 on the standard template, its implementation running. */
+function demoWorkflow(at: string): Workflow {
+  const template = SHIPPED_TEMPLATES.find((t) => t.id === 'shipped-standard');
+  const state = (id: string): WorkflowStep['state'] =>
+    id === 'analysis' || id === 'plan' ? 'done' : id === 'implementation' ? 'running' : 'pending';
+  return {
+    instanceId: 'demo-0002',
+    template: { id: 'shipped-standard', name: 'Standard', version: 1 },
+    steps: (template?.steps ?? []).map((step) => ({
+      ...step,
+      state: state(step.id),
+      modeBy: 'template',
+      modelBy: 'template',
+      runs: state(step.id) === 'pending' ? 0 : 1,
+    })),
+    events: [{ at, by: 'user', stepId: 'plan', kind: 'gate', value: 'approve' }],
+  };
+}
+
 const DEMO_CARDS: readonly Omit<Card, 'createdAt'>[] = [
   {
     id: 'card-demo-1',
@@ -490,6 +511,7 @@ export function demoSource(clock: () => number = Date.now): Source {
     createdAt: new Date(started - 600_000).toISOString(),
   }));
   const notes: Note[] = [];
+  let workflows: Workflow[] = [demoWorkflow(new Date(started - 900_000).toISOString())];
 
   return {
     demo: true,
@@ -711,6 +733,20 @@ export function demoSource(clock: () => number = Date.now): Source {
     addNote(note) {
       notes.push(note);
       return Promise.resolve({ ok: true });
+    },
+
+    workflows() {
+      return Promise.resolve([...workflows]);
+    },
+
+    updateWorkflow(instanceId, apply) {
+      const current = workflows.find((w) => w.instanceId === instanceId);
+      if (!current) {
+        return Promise.resolve({ ok: false, error: 'This instance follows no workflow.' });
+      }
+      const outcome = apply(current);
+      if (outcome.ok) workflows = workflows.map((w) => (w === current ? outcome.value : w));
+      return Promise.resolve(outcome);
     },
 
     ticketDetail(id) {
