@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyRecords,
   EMPTY_TRANSCRIPT,
+  isDelegating,
   isMidTurn,
   pendingQuestion,
   runningTool,
@@ -207,5 +208,27 @@ describe('transcript state', () => {
       EMPTY_TRANSCRIPT,
     );
     expect(oneByOne).toEqual(applyRecords(EMPTY_TRANSCRIPT, records));
+  });
+});
+
+describe('isDelegating', () => {
+  const use = (id: string, name: string) => ({
+    type: 'assistant',
+    timestamp: '2026-01-01T11:00:00.000Z',
+    message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input: {} }] },
+  });
+  const result = (id: string) => ({
+    type: 'user',
+    timestamp: '2026-01-01T11:30:00.000Z',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'done' }] },
+  });
+
+  it('sees a sub-agent at work while a delegation call is open, under either name', () => {
+    expect(isDelegating(applyRecords(EMPTY_TRANSCRIPT, [use('t1', 'Agent')]))).toBe(true);
+    expect(isDelegating(applyRecords(EMPTY_TRANSCRIPT, [use('t1', 'Task')]))).toBe(true);
+    expect(isDelegating(applyRecords(EMPTY_TRANSCRIPT, [use('t1', 'Bash')]))).toBe(false);
+    expect(isDelegating(applyRecords(EMPTY_TRANSCRIPT, [use('t1', 'Agent'), result('t1')]))).toBe(
+      false,
+    );
   });
 });
