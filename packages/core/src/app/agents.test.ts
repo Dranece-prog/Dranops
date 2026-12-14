@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { HOST } from '../domain/environment.js';
 import type { Project } from '../domain/project.js';
 import type { KnownAgent } from '../domain/agent.js';
-import { missingAgents, SKILL_AGENTS } from './agents.js';
+import { missingAgents, roleDefinition, SKILL_AGENTS } from './agents.js';
 
 const project = (id: string, key: string, name: string): Project => ({
   id,
@@ -20,11 +20,13 @@ const agent = (name: string, place: KnownAgent['place']): KnownAgent => ({
   definition: { name, description: name, prompt: '' },
 });
 
+const USER = { kind: 'user', environment: HOST } as const;
+
 describe('missingAgents', () => {
   const api = project('p2', 'API', 'api');
   const projects = [project('p1', 'WEB', 'web-shop'), api];
 
-  it('proposes an agent for each project without one, and each missing skill agent', () => {
+  it('proposes an agent for each project without one, each missing skill agent and each role', () => {
     const proposals = missingAgents(
       projects,
       [agent('web', { kind: 'project', projectId: 'p1' })],
@@ -32,7 +34,9 @@ describe('missingAgents', () => {
     );
     expect(proposals.map((p) => [p.place, p.definition.name, p.reason])).toEqual([
       [{ kind: 'project', projectId: 'p2' }, 'api-developer', 'project'],
-      ...SKILL_AGENTS.map((name) => [{ kind: 'user', environment: HOST }, name, 'skill']),
+      ...SKILL_AGENTS.map((name) => [USER, name, 'skill']),
+      [USER, 'orchestrator', 'role'],
+      [USER, 'master', 'role'],
     ]);
   });
 
@@ -58,17 +62,29 @@ describe('missingAgents', () => {
     expect(manager('fr')?.description).toBe(manager('en')?.description);
   });
 
+  it('proposes the roles on the model given for each, leaving their tools to the launch', () => {
+    const roles = missingAgents([], [], 'en', { orchestrator: 'sonnet', master: 'haiku' }).filter(
+      (p) => p.reason === 'role',
+    );
+    expect(roles.map((p) => [p.definition.name, p.definition.model])).toEqual([
+      ['orchestrator', 'sonnet'],
+      ['master', 'haiku'],
+    ]);
+    // A definition that lists tools narrows the session's: Dranops' own would go.
+    expect(roles.every((p) => p.definition.tools === undefined)).toBe(true);
+  });
+
   it('proposes nothing that exists, wherever the name is', () => {
     const known = [
       agent('ops', { kind: 'project', projectId: 'p1' }),
       agent('ops2', { kind: 'project', projectId: 'p2' }),
-      ...SKILL_AGENTS.map((name) => agent(name, { kind: 'user', environment: HOST })),
+      ...[...SKILL_AGENTS, 'orchestrator', 'master'].map((name) => agent(name, USER)),
     ];
     expect(missingAgents(projects, known, 'en')).toEqual([]);
   });
 
   it('gives a free name when the proposed one is taken in the project', () => {
-    const known = [agent('api-developer', { kind: 'user', environment: HOST })];
+    const known = [agent('api-developer', USER)];
     const [free] = missingAgents([api], known, 'en');
     expect(free?.definition.name).toBe('api-developer-2');
   });
@@ -76,5 +92,38 @@ describe('missingAgents', () => {
   it('turns a project key into a name the agent CLI accepts', () => {
     const [p] = missingAgents([project('p3', 'SHOP_2', 'shop')], [], 'en');
     expect(p?.definition.name).toBe('shop-2-developer');
+  });
+});
+
+describe('roleDefinition', () => {
+  it('is the proposed definition, for a session of the role when the user has none', () => {
+    const proposed = missingAgents([], [], 'fr', { master: 'sonnet' }).find(
+      (p) => p.definition.name === 'master',
+    );
+    expect(roleDefinition('master', 'fr', 'sonnet')).toEqual(proposed?.definition);
+  });
+
+  it('tells the orchestrator it never implements, and how it gets work done', () => {
+    const { prompt, description } = roleDefinition('orchestrator', 'en');
+    expect(description).toBe(
+      'Manages Dranops as a whole: answers about projects, tickets and sessions, and proposes what to start. Never implements.',
+    );
+    expect(prompt).toContain('You never implement anything');
+    for (const tool of ['pending_items', 'list_instances', 'propose_dispatch', 'Agent tool']) {
+      expect(prompt).toContain(tool);
+    }
+    expect(roleDefinition('orchestrator', 'fr').prompt).toContain('Tu n’implémentes jamais rien');
+  });
+
+  it('tells a master to follow its children through their reports, not their transcripts', () => {
+    const { prompt } = roleDefinition('master', 'en');
+    for (const tool of ['list_children', 'child_detail', 'send_child_note', 'propose_dispatch']) {
+      expect(prompt).toContain(tool);
+    }
+    expect(prompt).toContain('do not read their transcripts');
+    expect(roleDefinition('master', 'fr').prompt).toContain('ne lis pas leurs transcriptions');
+    expect(roleDefinition('master', 'fr').description).toBe(
+      roleDefinition('master', 'en').description,
+    );
   });
 });

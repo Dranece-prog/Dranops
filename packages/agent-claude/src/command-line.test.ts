@@ -73,6 +73,64 @@ describe('agentArguments', () => {
   });
 });
 
+describe('agentArguments, roles', () => {
+  /** Every tool of the agent CLI that changes a file or runs a command. */
+  const WRITING = ['Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'acceptEdits'];
+
+  it.each(['orchestrator', 'master'] as const)(
+    'gives the %s the reading tools only, refused without a question beyond them',
+    (role) => {
+      const args = agentArguments({
+        mode: 'start',
+        sessionId: ID,
+        role,
+        agent: role,
+        mcpConfig: 'm.json',
+        prompt: 'Hi',
+      });
+      expect(args).toEqual([
+        '--session-id',
+        ID,
+        '--agent',
+        role,
+        '--permission-mode',
+        'dontAsk',
+        '--mcp-config',
+        'm.json',
+        '--tools',
+        'Read,Glob,Grep,Agent',
+        '--allowedTools',
+        'Read',
+        'Glob',
+        'Grep',
+        'mcp__dranops',
+        '--',
+        'Hi',
+      ]);
+      for (const tool of WRITING) expect(args.join(' ')).not.toContain(tool);
+    },
+  );
+
+  it('keeps a reading role read only, whatever permissions it is given', () => {
+    const args = agentArguments({
+      mode: 'resume',
+      sessionId: ID,
+      role: 'orchestrator',
+      permissions: { access: 'edit', allow: ['Bash(npm test)'] },
+    });
+    expect(args).toContain('dontAsk');
+    expect(args).not.toContain('acceptEdits');
+    expect(args).not.toContain('Bash(npm test)');
+  });
+
+  it.each(['project-manager', 'specialist'] as const)(
+    'leaves the %s with the tools of the session',
+    (role) => {
+      expect(agentArguments({ mode: 'start', sessionId: ID, role })).toEqual(['--session-id', ID]);
+    },
+  );
+});
+
 describe('agentArguments, cheapest model', () => {
   it('names the cheapest model itself, so callers need not know it', () => {
     expect(agentArguments({ mode: 'start', sessionId: ID, cheapestModel: true })).toEqual([

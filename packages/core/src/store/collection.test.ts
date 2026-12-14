@@ -176,6 +176,24 @@ describe('instances collection', () => {
     expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [stored] });
   });
 
+  it('reads the role of an orchestrator, and refuses a role that does the work', () => {
+    const orchestrator = { ...stored, role: 'orchestrator' };
+    const text = JSON.stringify({ version: 3, items: [orchestrator] });
+    expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [orchestrator] });
+    const worker = JSON.stringify({ version: 3, items: [{ ...stored, role: 'specialist' }] });
+    expect(decodeCollection(instancesSpec, worker)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('instances: item 0: role:') as string,
+    });
+  });
+
+  it('is refused by a build that reads instances without roles', () => {
+    const older = { ...instancesSpec, version: 2 };
+    expect(
+      decodeCollection(older, encodeCollection(instancesSpec, [{ ...stored, role: 'master' }])),
+    ).toMatchObject({ ok: false });
+  });
+
   it('refuses an unknown state with its place', () => {
     const text = JSON.stringify({
       format: 'dranops/instances',
