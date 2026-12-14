@@ -372,3 +372,30 @@ test('creates a proposed agent after review, and changes its model', async () =>
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog.locator('.agent-list li', { hasText: 'documenter' })).toContainText('haiku');
 });
+
+test("an agent's proposals wait for the user, who reviews, approves or rejects them", async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const cards = page.locator('.cards');
+  await expect(cards).toContainText('Proposed by agents');
+  const dispatch = cards.locator('li', { hasText: 'WEB-2' });
+  await expect(dispatch).toContainText('an analysis first would help');
+  // Review opens the launch card filled with the proposal, to be read and changed.
+  await dispatch.getByRole('button', { name: 'Review' }).click();
+  const launch = page.getByRole('dialog', { name: 'Start a session' });
+  await expect(launch.getByLabel('Job', { exact: true })).toHaveValue('analyse');
+  await launch.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dispatch).toBeVisible();
+  // An agent proposal opens the agent form; creating it approves the card.
+  const agent = cards.locator('li', { hasText: 'api-reviewer' });
+  await agent.getByRole('button', { name: 'Review' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Agents' });
+  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('api-reviewer');
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.locator('.notice')).toHaveText('Agent api-reviewer saved.');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(cards.locator('li', { hasText: 'api-reviewer' })).toHaveCount(0);
+  // Rejected: the card goes, and the agent reads that it was rejected.
+  await dispatch.getByRole('button', { name: 'Reject' }).click();
+  await expect(page.locator('.cards')).toHaveCount(0);
+});
