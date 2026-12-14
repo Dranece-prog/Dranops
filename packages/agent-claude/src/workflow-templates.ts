@@ -13,23 +13,30 @@ import type {
 export const MODELS = ['haiku', 'sonnet', 'opus', 'fable'] as const;
 
 /**
+ * A command allowed alone or with arguments, in the agent CLI's Bash tool and
+ * in its PowerShell tool (on Windows, agents run commands with either).
+ */
+const shell = (commands: readonly string[]): string[] =>
+  commands.flatMap((command) =>
+    ['Bash', 'PowerShell'].flatMap((tool) => [`${tool}(${command})`, `${tool}(${command} *)`]),
+  );
+
+/**
  * Reading the history and the changes, never changing them, and filtering what
  * a command printed: an agent pipes into these, and a refused pipe refuses the
  * whole command.
  */
 const GIT_READ = [
-  'Bash(git log *)',
-  'Bash(git diff *)',
-  'Bash(git show *)',
-  'Bash(git status *)',
+  ...shell(['git log', 'git diff', 'git show', 'git status']),
   ...['grep', 'head', 'tail', 'wc'].map((filter) => `Bash(${filter} *)`),
+  ...['Select-Object', 'Select-String'].map((filter) => `PowerShell(${filter} *)`),
 ];
 
 /**
- * The common ways to run a project's tests, alone or with arguments: a step
- * that changes the code is asked to run them, and must not stop on a question.
+ * The common ways to run a project's tests: a step that changes the code is
+ * asked to run them, and must not stop on a question.
  */
-const TEST_RUNS = [
+const TEST_RUNS = shell([
   'npm test',
   'npm run test',
   'pnpm test',
@@ -42,10 +49,10 @@ const TEST_RUNS = [
   'go test',
   'cargo test',
   'dotnet test',
-].flatMap((command) => [`Bash(${command})`, `Bash(${command} *)`]);
+]);
 
 /** Changing the code: its tests, and committing on the branch. */
-const CODE_CHANGE = [...GIT_READ, 'Bash(git add *)', 'Bash(git commit *)', ...TEST_RUNS];
+const CODE_CHANGE = [...GIT_READ, ...shell(['git add', 'git commit']), ...TEST_RUNS];
 
 /** The narrowest permissions that let each kind of step finish without a question. */
 const PERMISSIONS: Record<StepKind, StepPermissions> = {
@@ -56,7 +63,7 @@ const PERMISSIONS: Record<StepKind, StepPermissions> = {
   review: { access: 'read', allow: [...GIT_READ, ...TEST_RUNS] },
   'security-review': { access: 'read', allow: [...GIT_READ, ...TEST_RUNS] },
   'manual-test': { access: 'read' },
-  delivery: { access: 'read', allow: [...GIT_READ, 'Bash(git push *)'] },
+  delivery: { access: 'read', allow: [...GIT_READ, ...shell(['git push'])] },
   custom: { access: 'read', allow: GIT_READ },
 };
 

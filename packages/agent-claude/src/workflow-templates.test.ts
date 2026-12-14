@@ -91,7 +91,11 @@ describe('shipped templates', () => {
   it("give the agent CLI's PowerShell tool the same commands as its Bash tool", () => {
     for (const kind of ['analysis', 'implementation', 'review', 'delivery'] as const) {
       const allow = stepPermissions(kind).allow ?? [];
-      for (const rule of allow.filter((r) => r.startsWith('Bash('))) {
+      // Filtering differs: grep and the like in Bash, Select-Object and Select-String in PowerShell.
+      const commands = allow.filter(
+        (r) => r.startsWith('Bash(') && !/^Bash\((grep|head|tail|wc) /.test(r),
+      );
+      for (const rule of commands) {
         expect(allow).toContain(rule.replace(/^Bash\(/, 'PowerShell('));
       }
       expect(allow).toContain('PowerShell(Select-Object *)');
