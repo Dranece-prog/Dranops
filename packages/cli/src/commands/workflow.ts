@@ -6,6 +6,10 @@ import { parseArgs } from 'node:util';
 
 import { MODELS, SHIPPED_TEMPLATES } from '@dranops/agent-claude';
 import {
+  findTicket,
+  notesSpec,
+  projectsSpec,
+  ticketsSpec,
   applyTemplate,
   changeMode,
   changeModel,
@@ -248,12 +252,111 @@ export async function runWorkflow(
       );
       return;
     }
+    if (after?.kind === 'delivery' && after.state === 'done') {
+      await deliver(ctx, instance, after.summary ?? '');
+    }
     if (after?.state === 'pending' && after.model !== step.model && after.model !== undefined) {
       ctx.io.out(
         `Step ${step.id} failed: ${after.feedback ?? ''} It runs again on ${after.model}.`,
       );
     }
     firstLaunch = undefined;
+  }
+}
+
+/**
+ * What follows a delivery step the agent did (it pushed the branch): the pull
+ * request of the branch, closing the ticket's issue, and the ticket told. What
+ * cannot be done is said, the work being delivered all the same.
+ */
+async function deliver(ctx: Context, instance: Instance, summary: string): Promise<void> {
+  if (instance.ticket === undefined) return;
+  const [tickets, projects] = await Promise.all([
+    loadOrFail(ctx.store, ticketsSpec),
+    loadOrFail(ctx.store, projectsSpec),
+  ]);
+  const ticket = findTicket(tickets, instance.ticket.id);
+  if (!ticket) return;
+  const main = instance.folders?.[0];
+  const project = projects.find((p) => p.id === (main?.projectId ?? instance.projectIds[0]));
+  const link = project?.github;
+  const issue =
+    link !== undefined && ticket.ref.source === 'github' && ticket.ref.id.startsWith(`${link.key}-`)
+      ? ticket.ref.id.slice(link.key.length + 1)
+      : undefined;
+  let pull: string | undefined;
+  if (project !== undefined && link !== undefined && main?.branch !== undefined) {
+    const gh = (args: string[]) => ctx.gh(project.environment, args);
+    const repo = ['--repo', link.repo, '--head', main.branch];
+    const listed = await gh(['pr', 'list', ...repo, '--state', 'open', '--json', 'url']);
+    const open = listed.ok ? openPull(listed.value.out) : undefined;
+    if (open !== undefined) {
+      pull = open;
+      ctx.io.out(`The pull request ${open} is open already.`);
+    } else {
+      const created = listed.ok
+        ? await gh([
+            'pr',
+            'create',
+            ...repo,
+            '--title',
+            `${ticket.ref.id}: ${ticket.title}`,
+            '--body',
+            `${summary}${issue !== undefined ? `\n\nCloses #${issue}` : ''}`,
+          ])
+        : listed;
+      if (created.ok) {
+        pull = created.value.out.trim().split(/\r?\n/).at(-1);
+        ctx.io.out(`Opened the pull request ${pull ?? ''}.`);
+      } else {
+        ctx.io.out(`Could not open the pull request: ${created.error}. Open it by hand.`);
+      }
+    }
+  }
+  if (issue !== undefined && project !== undefined && link !== undefined) {
+    if (pull === undefined) return;
+    const commented = await ctx.gh(project.environment, [
+      'issue',
+      'comment',
+      issue,
+      '--repo',
+      link.repo,
+      '--body',
+      `Delivered: ${summary}\n\nPull request: ${pull}`,
+    ]);
+    ctx.io.out(
+      commented.ok
+        ? `Commented on ${ticket.ref.id}.`
+        : `Could not comment on ${ticket.ref.id}: ${commented.error}.`,
+    );
+    return;
+  }
+  if (ticket.ref.source === 'local') {
+    const text = `Delivered: ${summary}${pull !== undefined ? `\nPull request: ${pull}` : ''}`;
+    await updateOrFail(ctx.store, notesSpec, (notes) => [
+      ...notes,
+      {
+        id: ctx.newId(),
+        createdAt: ctx.now(),
+        text,
+        author: 'user' as const,
+        instanceId: instance.id,
+        ticket: ticket.ref.id,
+      },
+    ]);
+    ctx.io.out(`Noted the delivery on ${ticket.ref.id}.`);
+  }
+}
+
+/** The url of the first open pull request `gh pr list --json url` printed. */
+function openPull(out: string): string | undefined {
+  try {
+    const listed = JSON.parse(out) as unknown;
+    if (!Array.isArray(listed)) return undefined;
+    const first = listed[0] as { url?: unknown } | undefined;
+    return typeof first?.url === 'string' ? first.url : undefined;
+  } catch {
+    return undefined;
   }
 }
 

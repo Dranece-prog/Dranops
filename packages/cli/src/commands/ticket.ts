@@ -18,6 +18,8 @@ import {
   ticketSyncsSpec,
   instancesSpec,
   pullsSpec,
+  notesFor,
+  notesSpec,
   ticketLinks,
   type ProjectBranches,
   type Project,
@@ -419,6 +421,14 @@ export async function ticketCommand(args: readonly string[], ctx: Context): Prom
       if (ticket.body !== '') {
         ctx.io.out('');
         for (const line of ticket.body.split(/\r?\n/)) ctx.io.out(`  ${line}`);
+      }
+      const notes = notesFor(await loadOrFail(ctx.store, notesSpec), { ticket: ticket.ref.id });
+      if (notes.length > 0) {
+        ctx.io.out('');
+        ctx.io.out('  notes');
+        for (const note of notes) {
+          for (const line of note.text.split(/\r?\n/)) ctx.io.out(`    ${line}`);
+        }
       }
       return;
     }
