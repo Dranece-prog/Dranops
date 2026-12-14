@@ -76,8 +76,8 @@ dranops agent edit <name> --model sonnet      # changes only what is given
 Sessions are read from the agent CLI's local files; Dranops never writes to them
 and never edits your agent settings. Agent definitions (`.claude/agents`) are
 written only by `dranops agent create`, which never replaces a file, and
-`dranops agent edit`, which keeps the fields Dranops does not know. A session started with `dranops start` also
-gets, for that session only, hooks and a status line that report its events to
+`dranops agent edit`, which keeps the fields Dranops does not know. A session
+started with `dranops start` also gets, for that session only, hooks and a status line that report its events to
 Dranops: this is how a pending permission request is seen. Your own hooks keep
 running and your own status line is still shown.
 
