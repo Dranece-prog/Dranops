@@ -119,6 +119,8 @@ interface StepTexts {
   readonly again: string;
   readonly report: string;
   readonly rework: string;
+  /** The analysis recommends the rest of the workflow, given its steps and the models. */
+  readonly recommend: (steps: string, models: string) => string;
 }
 
 const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
@@ -143,6 +145,8 @@ const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
     report:
       'When the step is done, call the tool mcp__dranops__step_report with outcome "done" and a short summary; if you cannot do it, outcome "failed" with the reason. Do not go on to the next step: Dranops starts it.',
     rework: 'If the work must change, report outcome "rework" and say what to change.',
+    recommend: (steps, models) =>
+      `Then recommend the rest of the workflow with the tool mcp__dranops__workflow_recommend: the complexity, a reason, and only the changes worth making (modes, models, steps to skip, checks to add). The steps: ${steps}. The models, cheapest first: ${models}.`,
   },
   fr: {
     step: (id, instruction) => `Étape ${id} : ${instruction}`,
@@ -165,6 +169,8 @@ const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
     report:
       'Quand l’étape est faite, appelle l’outil mcp__dranops__step_report avec outcome "done" et un court résumé ; si tu ne peux pas la faire, outcome "failed" avec la raison. Ne passe pas à l’étape suivante : Dranops la lance.',
     rework: 'Si le travail doit changer, rapporte outcome "rework" et dis quoi changer.',
+    recommend: (steps, models) =>
+      `Puis recommande la suite du workflow avec l’outil mcp__dranops__workflow_recommend : la complexité, une raison, et seulement les changements utiles (modes, modèles, étapes à sauter, vérifications à ajouter). Les étapes : ${steps}. Les modèles, du moins cher au plus capable : ${models}.`,
   },
 };
 
@@ -182,6 +188,15 @@ export function stepPrompt(
     readonly ticket?: string;
     /** A rework's comment or the failure, when the step runs again. */
     readonly feedback?: string;
+    /** The workflow's steps and the models, for the analysis to recommend on. */
+    readonly workflow?: {
+      readonly steps: readonly {
+        readonly id: string;
+        readonly mode: string;
+        readonly model?: string;
+      }[];
+      readonly models: readonly string[];
+    };
   } = {},
 ): string {
   const texts = STEP_TEXTS[options.language ?? 'en'];
@@ -191,6 +206,19 @@ export function stepPrompt(
     ...(options.ticket !== undefined ? [options.ticket] : []),
     texts.step(step.id, instruction),
     ...(options.feedback !== undefined ? [`${texts.again}\n${options.feedback}`] : []),
+    ...(step.kind === 'analysis' && options.workflow !== undefined
+      ? [
+          texts.recommend(
+            options.workflow.steps
+              .map(
+                (s) =>
+                  `${s.id} (${[s.mode, ...(s.model !== undefined ? [s.model] : [])].join(', ')})`,
+              )
+              .join(', '),
+            options.workflow.models.join(', '),
+          ),
+        ]
+      : []),
     report,
   ].join('\n\n');
 }

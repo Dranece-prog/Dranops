@@ -203,6 +203,26 @@ export const TOOLS: readonly ToolDefinition[] = [
     ['outcome', 'summary'],
   ),
   tool(
+    'workflow_recommend',
+    'workflow',
+    "Gives the analysis' recommendation for the rest of this workflow, before its step_report. Changes that make it safer (a step made human, a more capable model, a check added) apply at once and the user is told; changes that make it more automatic or cheaper (a step made automatic, a cheaper model, a step skipped) become a card the user decides. The user's own choices stay.",
+    {
+      complexity: text('How hard the ticket is.', ['trivial', 'standard', 'critical']),
+      reason: text('Why, in one or two sentences, for the user.'),
+      modes: texts(
+        'Steps whose mode should change, as step=auto or step=human, each optionally followed by ": reason".',
+      ),
+      models: texts(
+        'Steps whose model should change, as step=model, each optionally followed by ": reason".',
+      ),
+      skip: texts('Steps not worth running, each optionally followed by ": reason".'),
+      add: texts(
+        'Checks to add before the delivery: review, security-review, unit-tests or manual-test.',
+      ),
+    },
+    ['reason'],
+  ),
+  tool(
     'step_require_human',
     'workflow',
     'Makes an automatic step of this workflow (this one or a later one) wait for the user, when you see a risk the user should judge: it then stops at a gate. Use it for a real risk, not by habit. No tool makes a step automatic: only the user does.',

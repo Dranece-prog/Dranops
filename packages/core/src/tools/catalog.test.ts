@@ -182,6 +182,21 @@ describe('the tool catalog', () => {
         },
         {
           "kind": "workflow",
+          "name": "workflow_recommend",
+          "properties": {
+            "add": "string[]",
+            "complexity": "trivial|standard|critical",
+            "models": "string[]",
+            "modes": "string[]",
+            "reason": "string",
+            "skip": "string[]",
+          },
+          "required": [
+            "reason",
+          ],
+        },
+        {
+          "kind": "workflow",
           "name": "step_require_human",
           "properties": {
             "reason": "string",

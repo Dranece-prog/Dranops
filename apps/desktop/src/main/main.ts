@@ -39,6 +39,7 @@ import { ptyClient, type HostPort } from './pty-client.js';
 import type { HostEvent } from './pty-host.js';
 import { realSource } from './real-source.js';
 import {
+  approveWorkflowCard,
   decideStep,
   saveAsTemplate,
   saveTemplate,
@@ -467,6 +468,11 @@ function start(): void {
       // What comes over IPC is checked, whatever its type says.
       const states: readonly unknown[] = ['approved', 'rejected'];
       if (typeof id !== 'string' || !states.includes(state)) return unknown();
+      // An approved change of a workflow applies before the card is decided.
+      const card = (await source.cards()).find((c) => c.id === id);
+      if (card?.kind === 'workflow' && state === 'approved') {
+        return afterPass(approveWorkflowCard(workflowCtx, id));
+      }
       const result = await source.decideCard(
         id,
         state,

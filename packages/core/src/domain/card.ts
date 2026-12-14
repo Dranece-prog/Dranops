@@ -1,5 +1,5 @@
 /** What a card proposes: a start, an agent definition, or a ticket sync. */
-export const CARD_KINDS = ['dispatch', 'agent', 'sync'] as const;
+export const CARD_KINDS = ['dispatch', 'agent', 'sync', 'workflow'] as const;
 export type CardKind = (typeof CARD_KINDS)[number];
 
 export const CARD_STATES = ['waiting', 'approved', 'rejected'] as const;

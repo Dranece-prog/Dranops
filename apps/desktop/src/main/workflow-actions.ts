@@ -4,6 +4,7 @@
 
 import { defaultModel, MODELS, SHIPPED_TEMPLATES, stepPermissions } from '@dranops/agent-claude';
 import {
+  applyProposals,
   changeMode,
   changeModel,
   checkTemplate,
@@ -244,4 +245,34 @@ export async function saveAsTemplate(
   const workflow = (await ctx.source.workflows()).find((w) => w.instanceId === instanceId);
   if (!workflow) return refused('This instance follows no workflow.');
   return saveTemplate(ctx, { name, steps: workflow.steps.map(stepView) });
+}
+
+const proposalList = (value: string | readonly string[] | undefined): readonly string[] =>
+  Array.isArray(value) ? (value as readonly string[]) : [];
+
+/**
+ * The user approves a card of the analysis: its changes apply as the user's.
+ * When one no longer can (its step ran meanwhile), nothing changes and the
+ * card keeps waiting.
+ */
+export async function approveWorkflowCard(
+  ctx: WorkflowActionContext,
+  cardId: string,
+): Promise<Outcome> {
+  const card = (await ctx.source.cards()).find((c) => c.id === cardId);
+  if (card?.kind !== 'workflow' || card.instanceId === undefined) return gone();
+  const { proposal } = card;
+  const changed = await change(ctx, card.instanceId, (w) =>
+    applyProposals(
+      w,
+      {
+        modes: proposalList(proposal.modes),
+        models: proposalList(proposal.models),
+        skip: proposalList(proposal.skip),
+      },
+      { models: MODELS, now: ctx.now() },
+    ),
+  );
+  if (!changed.ok) return changed;
+  return ctx.source.decideCard(cardId, 'approved', 'Applied to the workflow.');
 }

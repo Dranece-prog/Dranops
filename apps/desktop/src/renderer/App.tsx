@@ -361,6 +361,10 @@ export function App({ api }: { readonly api: DesktopApi }) {
             setReviewing(card.id);
             setAgents({ opening: { mode: 'create', draft: cardDraft(card) } });
             readAgents();
+          } else if (card.kind === 'workflow') {
+            void api.invoke('card:decide', card.id, 'approved').then((outcome) => {
+              setNotice(outcome.ok ? { key: 'cards.approved' } : outcome.error);
+            });
           } else {
             const project = cardChoice(card).project;
             void api.invoke('tickets:sync', project).then((outcome) => {

@@ -229,6 +229,14 @@ export async function runWorkflow(
         language: language,
         ...(firstLaunch?.ticketPrompt !== undefined ? { ticket: firstLaunch.ticketPrompt } : {}),
         ...(step.feedback !== undefined ? { feedback: step.feedback } : {}),
+        workflow: {
+          steps: workflow.steps.map((s) => ({
+            id: s.id,
+            mode: s.mode,
+            ...(s.model !== undefined ? { model: s.model } : {}),
+          })),
+          models: MODELS,
+        },
       }),
     };
     const ended = await runStep(ctx, instance, step, request, firstLaunch);

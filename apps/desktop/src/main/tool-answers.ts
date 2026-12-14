@@ -2,10 +2,13 @@
 // as the window; a proposal becomes a card and nothing else happens until the
 // user decides it. Answers are English: the agent reads them, not the user.
 
-import { checkAgentName, MODELS } from '@dranops/agent-claude';
+import { checkAgentName, defaultModel, MODELS, stepPermissions } from '@dranops/agent-claude';
 import {
   cardStatusText,
   changeMode,
+  parseRecommendation,
+  recommendWorkflow,
+  type StepKind,
   reportStep,
   type StepReport,
   type Workflow,
@@ -83,9 +86,15 @@ export async function answerTool(
   const tool = findTool(name);
   if (!tool) return refused(`Dranops has no tool ${name}.`);
   const args = (rawArgs ?? {}) as Args;
-  const wrong = checkToolArguments(tool, args);
-  if (wrong !== undefined) return refused(wrong);
   const { source } = ctx;
+  const wrong = checkToolArguments(tool, args);
+  if (wrong !== undefined) {
+    // A step's report that cannot be read fails the step, where the user sees it.
+    if (tool.name === 'step_report' && caller.instanceId !== undefined) {
+      return unreadableReport(source, caller.instanceId, wrong, ctx.now());
+    }
+    return refused(wrong);
+  }
 
   /** A project by key or name, any letter case. */
   const projectOf = async (given: string | undefined) => {
@@ -226,6 +235,64 @@ export async function answerTool(
       return { text: reportAnswer(result.value, stepId) };
     }
 
+    case 'workflow_recommend': {
+      if (caller.instanceId === undefined) {
+        return refused("This session is not one of Dranops' instances: it runs no workflow.");
+      }
+      const recommendation = parseRecommendation(args);
+      if (!recommendation.ok) return refused(recommendation.error);
+      let applied: readonly string[] = [];
+      let proposed: Readonly<Record<string, readonly string[]>> = {};
+      const result = await source.updateWorkflow(caller.instanceId, (workflow) => {
+        const running = workflow.steps.find((s) => s.state === 'running');
+        if (running?.kind !== 'analysis') {
+          return {
+            ok: false,
+            error: `Only the analysis recommends a workflow: the step running is ${running?.id ?? 'none'}.`,
+          };
+        }
+        const done = recommendWorkflow(workflow, recommendation.value, {
+          models: MODELS,
+          newStep: (kind: StepKind) => ({
+            id: kind,
+            kind,
+            mode: 'auto',
+            permissions: stepPermissions(kind),
+            model: defaultModel(kind),
+          }),
+          now: ctx.now(),
+        });
+        if (!done.ok) return done;
+        applied = done.value.applied;
+        proposed = { ...done.value.proposed };
+        return { ok: true, value: done.value.workflow };
+      });
+      if (!result.ok) return refused(result.error);
+      const lines: string[] = [];
+      if (applied.length > 0) {
+        lines.push(`Applied: ${applied.join('; ')}`);
+        ctx.notify(`The analysis made the workflow safer: ${applied.join('; ')}`, caller);
+      }
+      const waiting = Object.values(proposed).flat();
+      if (waiting.length > 0) {
+        const card: Card = {
+          id: ctx.newId('card'),
+          kind: 'workflow',
+          state: 'waiting',
+          createdAt: ctx.now(),
+          instanceId: caller.instanceId,
+          reason: recommendation.value.reason,
+          proposal: proposed,
+        };
+        const saved = await source.addCard(card);
+        if (!saved.ok) return failed(saved.error);
+        lines.push(`Proposed to the user on card ${card.id}: ${waiting.join(', ')}.`);
+      }
+      if (lines.length === 0) lines.push('Nothing to change.');
+      lines.push('Now report the analysis with step_report.');
+      return { text: lines.join('\n') };
+    }
+
     case 'step_require_human': {
       if (caller.instanceId === undefined) {
         return refused("This session is not one of Dranops' instances: it runs no workflow.");
@@ -278,4 +345,30 @@ function reportAnswer(workflow: Workflow, stepId: string): string {
       return `Recorded: step ${stepId} failed; Dranops runs it again on ${step?.model ?? 'the same model'}. Stop here.`;
     }
   }
+}
+
+/** A report that cannot be read: the running step fails with the reason, and runs again if it can. */
+async function unreadableReport(
+  source: Source,
+  instanceId: string,
+  wrong: string,
+  now: string,
+): Promise<ToolAnswer> {
+  let stepId = '';
+  const reason = `The report could not be read: ${wrong}`;
+  const result = await source.updateWorkflow(instanceId, (workflow) => {
+    const running = workflow.steps.find((s) => s.state === 'running');
+    if (!running) return { ok: false, error: 'No step of this workflow is running.' };
+    stepId = running.id;
+    return reportStep(workflow, running.id, { outcome: 'failed', summary: reason }, MODELS, now);
+  });
+  if (!result.ok) return refused(wrong);
+  const step = result.value.steps.find((s) => s.id === stepId);
+  const next =
+    step?.state === 'pending'
+      ? `runs again on ${step.model ?? 'the same model'}`
+      : 'waits for the user';
+  return refused(
+    `Your report could not be read (${wrong}): the step failed, and ${next}. Stop here.`,
+  );
 }
