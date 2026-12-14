@@ -188,6 +188,24 @@ describe('instances collection', () => {
     });
   });
 
+  it('reads a master with its feature: its name, tickets and children', () => {
+    const master = {
+      ...stored,
+      role: 'master',
+      feature: {
+        name: 'Faster checkout',
+        tickets: [{ source: 'local', id: 'SHOP-1' }],
+        children: ['i2', 'i3'],
+      },
+    };
+    const text = JSON.stringify({ version: 3, items: [master] });
+    expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [master] });
+    const unnamed = { ...master, feature: { ...master.feature, name: '' } };
+    expect(
+      decodeCollection(instancesSpec, JSON.stringify({ version: 3, items: [unnamed] })),
+    ).toMatchObject({ ok: false });
+  });
+
   it('is refused by a build that reads instances without roles', () => {
     const older = { ...instancesSpec, version: 2 };
     expect(
