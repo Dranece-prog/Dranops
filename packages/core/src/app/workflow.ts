@@ -459,6 +459,32 @@ export function changeModel(
   });
 }
 
+/**
+ * Makes every automatic step that edits files human, as the engine, with the
+ * reason: such a step would stop on a permission request anyway (the Windows
+ * agent CLI asks before it changes a file inside WSL).
+ */
+export function humanEditing(
+  workflow: Workflow,
+  reason: string,
+  now: string,
+): { workflow: Workflow; changed: string[] } {
+  let current = workflow;
+  const changedIds: string[] = [];
+  for (const step of workflow.steps) {
+    if (step.permissions.access !== 'edit' || step.mode !== 'auto' || finished(step)) continue;
+    current = changed(
+      current,
+      step,
+      { mode: 'human', modeBy: 'engine' },
+      [{ by: 'engine', kind: 'mode', value: 'human', reason }],
+      now,
+    );
+    changedIds.push(step.id);
+  }
+  return { workflow: current, changed: changedIds };
+}
+
 export const TICKET_STAGES = ['triage', 'analysis', 'plan', 'execution', 'review', 'done'] as const;
 export type TicketStage = (typeof TICKET_STAGES)[number];
 

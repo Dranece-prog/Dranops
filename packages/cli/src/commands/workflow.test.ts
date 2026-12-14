@@ -518,6 +518,24 @@ describe('a WSL project run by the Windows agent CLI', () => {
     await ok(ctx, 'project', 'add', '--wsl', 'Ubuntu', '/home/user/app', '--agent-side', 'windows');
     await ok(ctx, 'ticket', 'add', '--project', 'APP', '--title', 'Fix it');
     agentReports(ctx, () => done);
+    // The launch card says it before the start.
+    const preview = JSON.parse(
+      (
+        await ok(
+          ctx,
+          'start',
+          '--ticket',
+          'APP-1',
+          '--workflow',
+          'shipped-trivial',
+          '--dry-run',
+          '--json',
+        )
+      ).join('\n'),
+    ) as { warnings: string[] };
+    expect(preview.warnings).toContain(
+      'The Windows agent CLI asks before it changes a file inside WSL. Its editing steps wait for you.',
+    );
     const lines = await ok(ctx, 'start', '--ticket', 'APP-1', '--workflow', 'shipped-trivial');
     expect(lines).toContain(
       'Warning: the Windows agent CLI asks before it changes a file inside WSL, so implementation waits for you.',

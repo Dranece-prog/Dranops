@@ -13,6 +13,7 @@ import {
   HOST,
   instancesSpec,
   workflowsSpec,
+  humanEditing,
   isJobScope,
   isRunning,
   JOB_SCOPES,
@@ -578,7 +579,20 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       plan.environment.kind === 'wsl' &&
       !(await ctx.runningDistros()).includes(plan.environment.distro);
     const agent = asleep ? values.agent : await agentChoice(side);
-    await previewStart(ctx, { plan, inPlan, ticket, options, scope, json: values.json, agent });
+    const notes =
+      template !== undefined && plan.environment.kind === 'wsl' && side.kind === 'host'
+        ? [`${WINDOWS_ON_WSL} Its editing steps wait for you.`]
+        : [];
+    await previewStart(ctx, {
+      plan,
+      inPlan,
+      ticket,
+      options,
+      scope,
+      json: values.json,
+      agent,
+      notes,
+    });
     return;
   }
   // A WSL project runs the distribution's agent CLI unless it chose Windows, or
@@ -673,7 +687,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     ctx.io.out(UNC_WRITE_NOTE);
   }
   if (template !== undefined) {
-    const workflow = workflowFor(template, {
+    let workflow = workflowFor(template, {
       instanceId: instance.id,
       scope,
       agents: await definedAgentNames(ctx, place.environment, inPlan),
@@ -681,6 +695,15 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       models: values['step-model'],
       now: ctx.now(),
     });
+    if (plan.environment.kind === 'wsl' && side === 'windows') {
+      const human = humanEditing(workflow, WINDOWS_ON_WSL, ctx.now());
+      workflow = human.workflow;
+      if (human.changed.length > 0) {
+        ctx.io.out(
+          `Warning: the Windows agent CLI asks before it changes a file inside WSL, so ${human.changed.join(', ')} ${human.changed.length > 1 ? 'wait' : 'waits'} for you.`,
+        );
+      }
+    }
     try {
       await updateOrFail(ctx.store, workflowsSpec, (all) => [...all, workflow]);
       await runWorkflow(
@@ -733,6 +756,8 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   }
 }
 
+const WINDOWS_ON_WSL = 'The Windows agent CLI asks before it changes a file inside WSL.';
+
 /**
  * Says what a start would do, changing nothing: the folders, branches and
  * worktrees, with the preflight's warnings and refusals. A stopped WSL
@@ -748,6 +773,8 @@ async function previewStart(
     scope: JobScope;
     json: boolean;
     agent: string | undefined;
+    /** Warnings of the start beyond its folders. */
+    notes?: readonly string[];
   },
 ): Promise<void> {
   const { plan, inPlan, ticket, options, scope } = input;
@@ -775,7 +802,7 @@ async function previewStart(
     leftOut: plan.leftOut ?? [],
     ...(stopped !== undefined ? { stopped } : {}),
     ...(input.agent !== undefined ? { agent: input.agent } : {}),
-    warnings,
+    warnings: [...warnings, ...(input.notes ?? [])],
     blockers,
   };
   if (input.json) {
