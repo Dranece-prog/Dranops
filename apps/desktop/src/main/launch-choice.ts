@@ -40,7 +40,13 @@ export function cleanChoice(raw: unknown): LaunchChoice {
 export function startArgs(choice: LaunchChoice): string[] {
   const option = (name: string, value: string | undefined) =>
     value !== undefined ? [name, value] : [];
+  // Neither a project nor a ticket: a session of its own, in a neutral folder.
+  const free =
+    choice.project === undefined &&
+    choice.ticket === undefined &&
+    (choice.addProjects ?? []).length === 0;
   return [
+    ...(free ? ['--free'] : []),
     ...option('--project', choice.project),
     ...option('--ticket', choice.ticket),
     ...option('--branch', choice.branch),

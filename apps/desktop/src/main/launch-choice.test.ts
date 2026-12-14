@@ -75,7 +75,9 @@ describe('startArgs', () => {
       '--prompt',
       '-- a "quoted" request',
     ]);
-    expect(startArgs({ scope: 'test', noBranch: true })).toEqual([
+    expect(startArgs({ project: 'API', scope: 'test', noBranch: true })).toEqual([
+      '--project',
+      'API',
       '--no-branch',
       '--scope',
       'test',

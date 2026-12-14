@@ -223,6 +223,18 @@ const INSTANCES: readonly DemoInstance[] = [
   },
   {
     view: {
+      key: 'demo-0006',
+      instanceId: 'demo-0006',
+      sessionId: 'demo-session-0006',
+      title: 'Release checklist',
+      environment: 'host',
+      cwd: 'C:\\Users\\user\\.dranops\\free\\demo-000',
+      costUsd: 0.05,
+    },
+    steps: [{ at: 0, status: 'idle' }],
+  },
+  {
+    view: {
       key: 'demo-session-0005',
       sessionId: 'demo-session-0005',
       title: 'Exploring the build scripts',
@@ -254,6 +266,13 @@ export const DEMO_SCREENS: Readonly<Record<string, string>> = {
     bold('> Rate limit the login endpoint.'),
     '',
     'Should the limit apply per account or per address?',
+  ),
+  'session-demo-0006': screen(
+    dim('Demo session: no project'),
+    '',
+    bold('> Draft a checklist for the next release.'),
+    '',
+    'Here is a first checklist: freeze, test, tag, notes, announce.',
   ),
   'session-demo-0003': screen(
     dim('Demo session: docs, ticket DOCS-1'),

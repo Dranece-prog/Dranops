@@ -80,6 +80,8 @@ export interface Context {
    * cannot be known (a distribution that cannot be reached).
    */
   readonly worktreeRoot: (environment: Environment) => Promise<string | undefined>;
+  /** Makes the neutral folder of a session without a project, `<data>/free/<name>`; gives its path. */
+  readonly freeFolder: (name: string) => Promise<string>;
   /** Bytes in a folder of that environment; undefined when it cannot be measured. */
   readonly folderSize: (environment: Environment, folder: string) => Promise<number | undefined>;
   /** Resolves a user-given path against `cwd`; undefined when it is not an existing folder. */

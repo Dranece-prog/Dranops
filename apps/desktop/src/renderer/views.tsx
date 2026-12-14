@@ -76,6 +76,13 @@ export function InstanceRow({
               <Data>{instance.title}</Data>
             </span>
           )}
+          {/* One of Dranops' instances with no project: a free session. */}
+          {instance.instanceId !== undefined && instance.projectKey === undefined && (
+            <>
+              {' '}
+              <span className="tag">{t('instances.free')}</span>
+            </>
+          )}
         </span>
         {instance.since !== undefined && (
           <span className="age">{formatAge(instance.since, now, t)}</span>

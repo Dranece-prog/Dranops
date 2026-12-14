@@ -61,7 +61,7 @@ import { loadSettings } from './config.js';
 export const INSTANCE_USAGE = [
   'dranops start [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
   '              [--branch <name> | --no-branch] [--id <uuid>] [--scope <scope>] [--effort <level>]',
-  '              [--no-manager]',
+  '              [--no-manager] [--free]',
   '              [--add-project <p>]... [--without-project <p>]... [--dry-run [--json]]',
   'dranops resume <instance|ticket>',
   'dranops sleep <instance|ticket>',
@@ -456,6 +456,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       branch: { type: 'string' },
       'no-branch': { type: 'boolean', default: false },
       'no-manager': { type: 'boolean', default: false },
+      free: { type: 'boolean', default: false },
       id: { type: 'string' },
       scope: { type: 'string', default: 'full' },
       effort: { type: 'string' },
@@ -483,6 +484,18 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     const taken = (await loadOrFail(ctx.store, instancesSpec)).some((i) => i.id === values.id);
     if (taken) throw new CommandError(`An instance with the id ${values.id} already exists.`);
   }
+  const free = values.free;
+  if (
+    free &&
+    (values.project !== undefined || values.ticket !== undefined || values['add-project'])
+  ) {
+    throw new CommandError(
+      '--free starts without a project or a ticket: leave out --project, --ticket and --add-project.',
+    );
+  }
+  // A free session gets a neutral folder of its own, named after the instance.
+  const freeId = free && !values['dry-run'] ? (values.id ?? ctx.newId()) : undefined;
+  const freeFolder = freeId !== undefined ? await ctx.freeFolder(freeId.slice(0, 8)) : undefined;
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const tickets = await loadOrFail(ctx.store, ticketsSpec);
   const plan = unwrap(
@@ -495,7 +508,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       },
       projects,
       tickets,
-      { environment: HOST, cwd: ctx.cwd },
+      { environment: HOST, cwd: freeFolder ?? ctx.cwd },
     ),
   );
   const ticket = tickets.find((t) => t.ref.id === plan.ticket?.id);
@@ -549,7 +562,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       `Warning: ${key} is not on the side this session runs on and is left out: start another instance with --ticket ${ticket?.ref.id ?? ''} --project ${key}.`,
     );
   }
-  const instanceId = values.id ?? ctx.newId();
+  const instanceId = freeId ?? values.id ?? ctx.newId();
   const { prepared, blockers, warnings } = await prepareFolders(
     ctx,
     inPlan,

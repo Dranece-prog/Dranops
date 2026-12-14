@@ -71,6 +71,11 @@ process.exitCode = await run(process.argv.slice(2), {
     const home = await wslHome(environment.distro);
     return home === undefined ? undefined : `${home}/.dranops/worktrees`;
   },
+  freeFolder: async (name) => {
+    const folder = path.join(dataDir, 'free', name);
+    await fsp.mkdir(folder, { recursive: true });
+    return folder;
+  },
   folderSize: (environment, folder) =>
     environment.kind === 'wsl' ? wslFolderSize(environment.distro, folder) : folderSize(folder),
   existingFolder: async (p) => {

@@ -65,6 +65,8 @@ export interface TestContext extends Context {
   readonly ghCalls: string[];
   /** Branch changes, worktrees and fetches asked of the fake git, in order. */
   readonly gitCalls: string[];
+  /** Free sessions' folders made so far. */
+  readonly freeFolders: string[];
   /** Worktree path → its `git status --porcelain` lines; clean when absent. */
   readonly worktreeChanges: Map<string, string[]>;
   /** Folder → size in bytes, for `worktree list`. */
@@ -182,6 +184,7 @@ export function testContext({
   let runningNow = [...distros];
   // Folders that exist, as the host sees them; worktrees come and go.
   const known = new Set(folders);
+  const freeFolders: string[] = [];
   // Answers are keyed by "<environment> <path>", e.g. "host /work/api" or "wsl:Ubuntu /home/user/app".
   const git = (environment: Environment): Git => {
     const env = formatEnvironment(environment);
@@ -251,6 +254,13 @@ export function testContext({
       ),
     folderSize: (_environment, folder) => Promise.resolve(folderSizes.get(folder)),
     scratchRemoved: () => [...scratch],
+    freeFolders,
+    freeFolder: (name) => {
+      const folder = `/data/free/${name}`;
+      freeFolders.push(folder);
+      known.add(folder);
+      return Promise.resolve(folder);
+    },
     setAgentVersion: (environment, version) => {
       const found = agentsNow[environment];
       if (found) agentsNow[environment] = { ...found, version };
