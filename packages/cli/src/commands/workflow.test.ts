@@ -506,3 +506,25 @@ describe('review suggestions', () => {
     );
   });
 });
+
+describe('a WSL project run by the Windows agent CLI', () => {
+  it('makes the editing steps human, and says why', async () => {
+    const ctx = testContext({
+      distros: ['Ubuntu'],
+      folders: ['\\\\wsl.localhost\\Ubuntu\\home\\user\\app'],
+      repos: { 'wsl:Ubuntu /home/user/app': '/home/user/app' },
+      wslAgents: {},
+    });
+    await ok(ctx, 'project', 'add', '--wsl', 'Ubuntu', '/home/user/app', '--agent-side', 'windows');
+    await ok(ctx, 'ticket', 'add', '--project', 'APP', '--title', 'Fix it');
+    agentReports(ctx, () => done);
+    const lines = await ok(ctx, 'start', '--ticket', 'APP-1', '--workflow', 'shipped-trivial');
+    expect(lines).toContain(
+      'Warning: the Windows agent CLI asks before it changes a file inside WSL, so implementation waits for you.',
+    );
+    expect((await workflow(ctx)).steps.find((s) => s.id === 'implementation')).toMatchObject({
+      mode: 'human',
+      modeBy: 'engine',
+    });
+  });
+});

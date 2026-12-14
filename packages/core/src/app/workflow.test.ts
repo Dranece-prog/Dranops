@@ -6,6 +6,7 @@ import {
   changeMode,
   changeModel,
   decideGate,
+  humanEditing,
   interruptStep,
   nextAction,
   openGate,
@@ -461,5 +462,24 @@ describe("the ticket's stage", () => {
     expect(ticketStage(wf)).toBe('plan');
     wf = runAuto(unwrap(decideGate(wf, 'plan', { decision: 'approve' }, NOW)));
     expect(ticketStage(wf)).toBe('review');
+  });
+});
+
+describe('humanEditing', () => {
+  it('makes every automatic step that edits files human, as the engine, with the reason', () => {
+    const { workflow, changed } = humanEditing(applied(), 'The agent asks first.', NOW);
+    expect(changed).toEqual(['implementation']);
+    expect(workflow.steps.find((s) => s.id === 'implementation')).toMatchObject({
+      mode: 'human',
+      modeBy: 'engine',
+    });
+    expect(workflow.events.at(-1)).toMatchObject({
+      by: 'engine',
+      kind: 'mode',
+      value: 'human',
+      reason: 'The agent asks first.',
+    });
+    // Steps that only read stay as they were.
+    expect(workflow.steps.find((s) => s.id === 'analysis')?.mode).toBe('auto');
   });
 });
