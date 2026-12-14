@@ -46,6 +46,18 @@ describe('missingAgents', () => {
     expect(fr?.definition.prompt).toContain('Tu développes dans le projet api.');
   });
 
+  it('proposes a project manager that delegates, and reports through Dranops', () => {
+    expect(SKILL_AGENTS[0]).toBe('project-manager');
+    const manager = (language: 'en' | 'fr') =>
+      missingAgents([], [], language).find((p) => p.definition.name === 'project-manager')
+        ?.definition;
+    expect(manager('en')?.prompt).toContain('with the Agent tool');
+    expect(manager('en')?.prompt).toContain('add_note');
+    expect(manager('fr')?.prompt).toContain('avec l’outil Agent');
+    // The agent CLI chooses on the description: English in both languages.
+    expect(manager('fr')?.description).toBe(manager('en')?.description);
+  });
+
   it('proposes nothing that exists, wherever the name is', () => {
     const known = [
       agent('ops', { kind: 'project', projectId: 'p1' }),

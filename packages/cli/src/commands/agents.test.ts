@@ -197,6 +197,7 @@ describe('agent proposals', () => {
     const ctx = await withApi();
     expect(await ok(ctx, 'agent', 'proposals')).toEqual([
       'API  api-developer  Develops in the project api (/work/api): reads its code, changes it and runs its tests.',
+      'user  project-manager  Manages the work on a ticket: splits it into steps and hands each to the agent that fits (project, part of a project or skill agents).',
       'user  security-reviewer  Reviews a change for security: secrets, injections, permissions and unsafe input.',
       'user  tester  Writes and runs the tests of a change, and says what fails and why.',
       'user  documenter  Keeps the documentation in line with the code: user guides, comments, change notes.',
@@ -272,6 +273,7 @@ describe('agent list and proposals for the desktop app', () => {
     }[];
     expect(proposals.map((p) => [p.project ?? 'user', p.name])).toEqual([
       ['API', 'api-developer'],
+      ['user', 'project-manager'],
       ['user', 'security-reviewer'],
       ['user', 'documenter'],
     ]);

@@ -128,3 +128,33 @@ describe('agentArguments, effort', () => {
     expect(isEffortLevel('extreme')).toBe(false);
   });
 });
+
+describe('agentArguments, agents given at launch', () => {
+  it('passes definitions the session would not find as JSON, before the options taking several values', () => {
+    expect(
+      agentArguments({
+        mode: 'start',
+        sessionId: ID,
+        agent: 'project-manager',
+        agents: {
+          'api-developer': {
+            description: 'Develops "api".',
+            prompt: 'You develop.',
+            tools: ['Read'],
+            model: 'sonnet',
+          },
+        },
+        mcpConfig: 'm.json',
+      }),
+    ).toEqual([
+      '--session-id',
+      ID,
+      '--agent',
+      'project-manager',
+      '--agents',
+      '{"api-developer":{"description":"Develops \\"api\\".","prompt":"You develop.","tools":["Read"],"model":"sonnet"}}',
+      '--mcp-config',
+      'm.json',
+    ]);
+  });
+});
