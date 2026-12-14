@@ -17,6 +17,7 @@ import {
   hostAgentVersion,
   readAllStatus,
   readSessionStatus,
+  appendRunLog,
   hostGhSide,
   hostGitVersion,
   hostScratchFolder,
@@ -111,6 +112,7 @@ process.exitCode = await run(process.argv.slice(2), {
       args,
     ),
   wslAgent: (distro) => (withWsl ? findWslAgent(distro) : Promise.resolve(undefined)),
+  runLog: (entry) => appendRunLog(dataDir, entry),
   hooks: {
     events: (id) => readSessionEvents(dataDir, id),
     status: (id) => readSessionStatus(dataDir, id),

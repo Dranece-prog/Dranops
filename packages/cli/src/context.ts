@@ -10,6 +10,7 @@ import type {
   LaunchRequest,
   PathRules,
   Result,
+  RunLogEntry,
 } from '@dranops/core';
 
 export interface Io {
@@ -118,6 +119,8 @@ export interface Context {
   /** Looks for the agent CLI and Node.js in a distribution; undefined when it cannot be reached. */
   readonly wslAgent: (distro: string) => Promise<WslAgentFound | undefined>;
   /** Files written by the hooks of the sessions Dranops started. */
+  /** Adds a line to the run log, when a job ends. */
+  readonly runLog: (entry: RunLogEntry) => Promise<void>;
   readonly hooks: {
     readonly events: (sessionId: string) => Promise<readonly HookEvent[]>;
     /** Cost, context and quota figures the status line left for a session. */

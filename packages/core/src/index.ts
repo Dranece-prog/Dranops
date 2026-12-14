@@ -28,6 +28,7 @@ export * from './domain/note.js';
 export * from './domain/workflow.js';
 export * from './app/workflow.js';
 export * from './app/workflow-recommend.js';
+export * from './app/run-log.js';
 export * from './app/cards.js';
 export * from './app/agents.js';
 export * from './store/collection.js';

@@ -180,9 +180,10 @@ describe('decideStep', () => {
         ),
       },
     }));
+    // The delivery's gate opens next: the runner opens it, as it ends the job or runs a step.
     expect(await decideStep(ctx, 'demo-0002', 'review', 'approve')).toEqual({
       ok: true,
-      runNext: false,
+      runNext: true,
     });
     expect(await step('review')).toMatchObject({ state: 'done' });
   });

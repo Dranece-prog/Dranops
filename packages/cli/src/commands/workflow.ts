@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 
 import { MODELS, SHIPPED_TEMPLATES } from '@dranops/agent-claude';
 import {
+  runLogEntry,
   findTicket,
   notesSpec,
   projectsSpec,
@@ -196,6 +197,7 @@ export async function runWorkflow(
     switch (action.kind) {
       case 'finished':
         ctx.io.out('The workflow is done.');
+        await logRun(ctx, instance, workflow);
         return;
       case 'stopped':
         ctx.io.out(
@@ -345,6 +347,22 @@ async function deliver(ctx: Context, instance: Instance, summary: string): Promi
       },
     ]);
     ctx.io.out(`Noted the delivery on ${ticket.ref.id}.`);
+  }
+}
+
+/** The run log's line of a finished job; a log that cannot be written is said, not fatal. */
+async function logRun(ctx: Context, instance: Instance, workflow: Workflow): Promise<void> {
+  const figures = await ctx.hooks.status(currentSessionId(instance) ?? '');
+  const entry = runLogEntry(workflow, {
+    ...(instance.ticket !== undefined ? { ticket: instance.ticket.id } : {}),
+    outcome: 'finished',
+    endedAt: ctx.now(),
+    ...(figures?.costUsd !== undefined ? { costUsd: figures.costUsd } : {}),
+  });
+  try {
+    await ctx.runLog(entry);
+  } catch (error) {
+    ctx.io.err(`The run log could not be written: ${(error as Error).message}`);
   }
 }
 

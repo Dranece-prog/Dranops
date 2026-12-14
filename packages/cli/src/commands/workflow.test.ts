@@ -122,12 +122,12 @@ describe('start with a workflow', () => {
     const ctx = await setup();
     agentReports(ctx, () => done);
     await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial');
-    expect(ctx.runLog).toEqual([]);
+    expect(ctx.runs).toEqual([]);
     const id = (await instance(ctx)).id;
     await ok(ctx, 'gate', id, 'delivery', 'approve');
     await ok(ctx, 'step', id);
-    expect(ctx.runLog).toHaveLength(1);
-    expect(ctx.runLog[0]).toMatchObject({
+    expect(ctx.runs).toHaveLength(1);
+    expect(ctx.runs[0]).toMatchObject({
       instanceId: id,
       ticket: 'API-1',
       template: { id: 'shipped-trivial', version: 1 },

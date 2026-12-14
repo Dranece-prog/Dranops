@@ -163,8 +163,9 @@ export async function skipWorkflowStep(
 }
 
 /**
- * The user's decision at a step's gate. `runNext`: a step is to run now, so the
- * window starts the session for it.
+ * The user's decision at a step's gate. `runNext`: the runner has something to
+ * do (run a step, open the next gate, end the job and log it), so the window
+ * starts it; nothing while another step waits.
  */
 export async function decideStep(
   ctx: WorkflowActionContext,
@@ -183,7 +184,8 @@ export async function decideStep(
     ),
   );
   if (!result.ok) return result;
-  return { ok: true, runNext: nextAction(result.value).kind === 'run' };
+  const next = nextAction(result.value).kind;
+  return { ok: true, runNext: next === 'run' || next === 'gate' || next === 'finished' };
 }
 
 const isKind = (v: unknown): v is StepKind =>

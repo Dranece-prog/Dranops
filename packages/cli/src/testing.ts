@@ -15,6 +15,7 @@ import {
   type HookEvent,
   type LaunchRequest,
   type Result,
+  type RunLogEntry,
   type SessionFacts,
   type StatusFile,
 } from '@dranops/core';
@@ -63,6 +64,8 @@ function describePlan(plan: WorktreePlan): string {
 export interface TestContext extends Context {
   /** gh calls, as "<environment>: <arguments>", in order. */
   readonly ghCalls: string[];
+  /** The run log's lines, in order. */
+  readonly runs: RunLogEntry[];
   /** Branch changes, worktrees and fetches asked of the fake git, in order. */
   readonly gitCalls: string[];
   /** Free sessions' folders made so far. */
@@ -235,9 +238,15 @@ export function testContext({
   const folderSizes = new Map<string, number>();
   const launches: TestContext['launches'] = [];
   const ghCalls: string[] = [];
+  const runs: RunLogEntry[] = [];
   const ctx: TestContext = {
     launches,
     ghCalls,
+    runs,
+    runLog: (entry) => {
+      runs.push(entry);
+      return Promise.resolve();
+    },
     gh: (environment, args) => {
       const joined = args.join(' ');
       ghCalls.push(`${formatEnvironment(environment)}: ${joined}`);
