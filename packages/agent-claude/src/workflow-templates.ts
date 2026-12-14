@@ -12,8 +12,18 @@ import type {
  */
 export const MODELS = ['haiku', 'sonnet', 'opus', 'fable'] as const;
 
-/** Reading the history and the changes, never changing them. */
-const GIT_READ = ['Bash(git log *)', 'Bash(git diff *)', 'Bash(git show *)', 'Bash(git status *)'];
+/**
+ * Reading the history and the changes, never changing them, and filtering what
+ * a command printed: an agent pipes into these, and a refused pipe refuses the
+ * whole command.
+ */
+const GIT_READ = [
+  'Bash(git log *)',
+  'Bash(git diff *)',
+  'Bash(git show *)',
+  'Bash(git status *)',
+  ...['grep', 'head', 'tail', 'wc'].map((filter) => `Bash(${filter} *)`),
+];
 
 /**
  * The common ways to run a project's tests, alone or with arguments: a step
@@ -43,8 +53,8 @@ const PERMISSIONS: Record<StepKind, StepPermissions> = {
   plan: { access: 'read', allow: GIT_READ },
   implementation: { access: 'edit', allow: CODE_CHANGE },
   'unit-tests': { access: 'edit', allow: CODE_CHANGE },
-  review: { access: 'read', allow: GIT_READ },
-  'security-review': { access: 'read', allow: GIT_READ },
+  review: { access: 'read', allow: [...GIT_READ, ...TEST_RUNS] },
+  'security-review': { access: 'read', allow: [...GIT_READ, ...TEST_RUNS] },
   'manual-test': { access: 'read' },
   delivery: { access: 'read', allow: [...GIT_READ, 'Bash(git push *)'] },
   custom: { access: 'read', allow: GIT_READ },
