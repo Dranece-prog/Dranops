@@ -187,6 +187,78 @@ describe('the workflow tools', () => {
     });
   });
 
+  it('fails the running step when its report cannot be read', async () => {
+    const { ask, source } = setup();
+    expect(await ask('step_report', { summary: 'No outcome.' }, 'demo-0002')).toEqual({
+      text: 'Your report could not be read ("outcome" is required.): the step failed, and runs again on opus. Stop here.',
+      isError: true,
+    });
+    expect(await step(source, 'implementation')).toMatchObject({
+      state: 'pending',
+      model: 'opus',
+      feedback: 'The report could not be read: "outcome" is required.',
+    });
+  });
+
+  it("applies the analysis' safer changes, tells the user, and proposes the others on a card", async () => {
+    const { ask, source, notify } = setup();
+    // The analysis runs again: the recommendation comes from it.
+    await source.updateWorkflow('demo-0002', (w) => ({
+      ok: true,
+      value: {
+        ...w,
+        steps: w.steps.map((s) =>
+          s.id === 'analysis'
+            ? { ...s, state: 'running' }
+            : s.id === 'implementation'
+              ? { ...s, state: 'pending' }
+              : s,
+        ),
+      },
+    }));
+    const answer = await ask(
+      'workflow_recommend',
+      {
+        complexity: 'standard',
+        reason: 'The limit touches the login.',
+        modes: ['review=human: authentication code', 'delivery=auto'],
+        models: ['unit-tests=haiku'],
+        add: ['security-review'],
+      },
+      'demo-0002',
+    );
+    expect(answer.text).toBe(
+      [
+        'Applied: review becomes human: authentication code; security-review added: The limit touches the login.',
+        'Proposed to the user on card card-1: delivery=auto, unit-tests=haiku.',
+        'Now report the analysis with step_report.',
+      ].join('\n'),
+    );
+    expect(await step(source, 'review')).toMatchObject({ mode: 'human', modeBy: 'analysis' });
+    expect(await step(source, 'security-review')).toMatchObject({ state: 'pending' });
+    expect(notify).toHaveBeenCalledWith(
+      'The analysis made the workflow safer: review becomes human: authentication code; security-review added: The limit touches the login.',
+      { instanceId: 'demo-0002' },
+    );
+    expect((await source.cards()).find((c) => c.id === 'card-1')).toMatchObject({
+      kind: 'workflow',
+      state: 'waiting',
+      instanceId: 'demo-0002',
+      reason: 'The limit touches the login.',
+      proposal: { modes: ['delivery=auto'], models: ['unit-tests=haiku'] },
+    });
+  });
+
+  it('refuses a recommendation outside the analysis', async () => {
+    const { ask } = setup();
+    expect(
+      await ask('workflow_recommend', { reason: 'x', modes: ['review=human'] }, 'demo-0002'),
+    ).toEqual({
+      text: 'Only the analysis recommends a workflow: the step running is implementation.',
+      isError: true,
+    });
+  });
+
   it('changes nothing on a step already human', async () => {
     const { ask, notify } = setup();
     expect(await ask('step_require_human', { step: 'delivery', reason: 'x' }, 'demo-0002')).toEqual(

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { TemplateDraft } from '../shared/contract.js';
 import { demoSource } from './demo-source.js';
 import {
+  approveWorkflowCard,
   decideStep,
   saveAsTemplate,
   saveTemplate,
@@ -164,6 +165,51 @@ describe('decideStep', () => {
       ok: false,
       error: { key: 'error.workflow' },
     });
+  });
+});
+
+describe('a card of the analysis', () => {
+  it('applies its changes as the user’s once approved', async () => {
+    const { ctx, source, step } = setup();
+    await source.addCard({
+      id: 'card-9',
+      kind: 'workflow',
+      state: 'waiting',
+      createdAt: '2026-01-01T09:00:00.000Z',
+      instanceId: 'demo-0002',
+      reason: 'Trivial.',
+      proposal: {
+        modes: ['delivery=auto: a typo'],
+        models: ['review=sonnet'],
+        skip: ['unit-tests'],
+      },
+    });
+    expect(await approveWorkflowCard(ctx, 'card-9')).toEqual({ ok: true });
+    expect(await step('delivery')).toMatchObject({ mode: 'auto', modeBy: 'user' });
+    expect(await step('review')).toMatchObject({ model: 'sonnet', modelBy: 'user' });
+    expect(await step('unit-tests')).toMatchObject({ state: 'skipped' });
+    expect((await source.cards()).find((c) => c.id === 'card-9')).toMatchObject({
+      state: 'approved',
+      outcome: 'Applied to the workflow.',
+    });
+  });
+
+  it('says why a change no longer applies, and leaves the card waiting', async () => {
+    const { ctx, source } = setup();
+    await source.addCard({
+      id: 'card-9',
+      kind: 'workflow',
+      state: 'waiting',
+      createdAt: '2026-01-01T09:00:00.000Z',
+      instanceId: 'demo-0002',
+      reason: 'x',
+      proposal: { skip: ['implementation'] },
+    });
+    expect(await approveWorkflowCard(ctx, 'card-9')).toMatchObject({
+      ok: false,
+      error: { params: { reason: 'The step implementation is running: wait for its end.' } },
+    });
+    expect((await source.cards()).find((c) => c.id === 'card-9')?.state).toBe('waiting');
   });
 });
 

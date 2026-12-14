@@ -145,6 +145,38 @@ describe('stepPrompt', () => {
     expect(stepPrompt(plan)).toContain('Do not go on to the next step: Dranops starts it.');
   });
 
+  it('asks the analysis for its recommendation, with the steps and the models', () => {
+    const analysis = stepPrompt(
+      { id: 'analysis', kind: 'analysis' },
+      {
+        workflow: {
+          steps: [
+            { id: 'analysis', mode: 'auto', model: 'opus' },
+            { id: 'implementation', mode: 'auto', model: 'sonnet' },
+            { id: 'delivery', mode: 'human' },
+          ],
+          models: ['haiku', 'sonnet', 'opus'],
+        },
+      },
+    );
+    expect(analysis).toContain('mcp__dranops__workflow_recommend');
+    expect(analysis).toContain(
+      'The steps: analysis (auto, opus), implementation (auto, sonnet), delivery (human). The models, cheapest first: haiku, sonnet, opus.',
+    );
+    expect(analysis.indexOf('workflow_recommend')).toBeLessThan(analysis.indexOf('step_report'));
+    const french = stepPrompt(
+      { id: 'analysis', kind: 'analysis' },
+      { language: 'fr', workflow: { steps: [{ id: 'plan', mode: 'human' }], models: ['opus'] } },
+    );
+    expect(french).toContain(
+      'Les étapes : plan (human). Les modèles, du moins cher au plus capable : opus.',
+    );
+    // Another step is not asked.
+    expect(stepPrompt(plan, { workflow: { steps: [], models: [] } })).not.toContain(
+      'workflow_recommend',
+    );
+  });
+
   it('lets a review send the work back', () => {
     expect(stepPrompt({ id: 'review', kind: 'review' })).toContain('outcome "rework"');
     expect(stepPrompt(plan)).not.toContain('outcome "rework"');
