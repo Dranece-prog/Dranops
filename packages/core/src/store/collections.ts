@@ -283,8 +283,9 @@ export const cardsSpec: CollectionSpec<Card> = {
 /** Notes on tickets and instances, by agents and the user. */
 export const notesSpec: CollectionSpec<Note> = {
   name: 'notes',
-  version: 1,
-  migrations: {},
+  // 2: notes a master sends to a child, until they reach its session.
+  version: 2,
+  migrations: { 1: unchanged },
   validate: validator<Note>(
     object(
       {
@@ -294,8 +295,11 @@ export const notesSpec: CollectionSpec<Note> = {
         author: isOneOf(['agent', 'user']),
         instanceId: isNonEmptyString,
         ticket: isNonEmptyString,
+        to: isNonEmptyString,
+        from: isNonEmptyString,
+        deliveredAt: isNonEmptyString,
       },
-      ['instanceId', 'ticket'],
+      ['instanceId', 'ticket', 'to', 'from', 'deliveredAt'],
     ),
   ),
 };

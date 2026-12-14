@@ -6,4 +6,10 @@ export interface Note {
   readonly author: 'agent' | 'user';
   readonly instanceId?: string;
   readonly ticket?: string;
+  /** The instance whose session the note is for: a master's child. */
+  readonly to?: string;
+  /** The instance that sent it: the master. */
+  readonly from?: string;
+  /** When it reached the session it is for. */
+  readonly deliveredAt?: string;
 }

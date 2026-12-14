@@ -120,6 +120,8 @@ interface StepTexts {
   /** The tests step of a job that only tests: it changes nothing. */
   readonly runTests: string;
   readonly again: string;
+  /** Heads the notes the master of the feature sent. */
+  readonly notes: string;
   readonly report: string;
   readonly rework: string;
   /** How a step makes itself, or a later one, wait for the user. */
@@ -149,6 +151,7 @@ const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
     runTests:
       'run the tests that cover what was done for the ticket, and report "done" with what passes and what fails. Do not change any file.',
     again: 'This step runs again. Work from this:',
+    notes: 'The master of this feature sent these notes:',
     report:
       'When the step is done, call the tool mcp__dranops__step_report with outcome "done" and a short summary; if you cannot do it, outcome "failed" with the reason; if something outside the work stops you (a missing remote, access or tool), outcome "blocked" with what the user must do. Do not go on to the next step: Dranops starts it.',
     rework: 'If the work must change, report outcome "rework" and say what to change.',
@@ -176,6 +179,7 @@ const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
     runTests:
       'lance les tests qui couvrent ce qui a été fait pour le ticket, et rapporte "done" avec ce qui passe et ce qui échoue. Ne modifie aucun fichier.',
     again: 'Cette étape tourne à nouveau. Pars de ceci :',
+    notes: 'Le master de cette fonctionnalité a envoyé ces notes :',
     report:
       'Quand l’étape est faite, appelle l’outil mcp__dranops__step_report avec outcome "done" et un court résumé ; si tu ne peux pas la faire, outcome "failed" avec la raison ; si un obstacle extérieur au travail t’arrête (un remote, un accès ou un outil qui manque), outcome "blocked" avec ce que l’utilisateur doit faire. Ne passe pas à l’étape suivante : Dranops la lance.',
     rework: 'Si le travail doit changer, rapporte outcome "rework" et dis quoi changer.',
@@ -241,6 +245,8 @@ export function stepPrompt(
     readonly ticket?: string;
     /** A rework's comment or the failure, when the step runs again. */
     readonly feedback?: string;
+    /** Notes from the master of the feature, not delivered yet. */
+    readonly notes?: readonly string[];
     /** The part of the work the job does: a job that only reads has no work to send back. */
     readonly scope?: JobScope;
     /** The workflow's steps and the models, for the analysis to recommend on. */
@@ -268,6 +274,9 @@ export function stepPrompt(
     ...(options.ticket !== undefined ? [options.ticket] : []),
     texts.step(step.id, instruction),
     ...(options.feedback !== undefined ? [`${texts.again}\n${options.feedback}`] : []),
+    ...(options.notes !== undefined && options.notes.length > 0
+      ? [[texts.notes, ...options.notes.map((n) => `- ${n}`)].join('\n')]
+      : []),
     ...(step.kind === 'analysis' && options.workflow !== undefined
       ? [
           texts.recommend(
@@ -284,6 +293,12 @@ export function stepPrompt(
     texts.risk,
     report,
   ].join('\n\n');
+}
+
+/** Notes from the master, typed on one line at the prompt of a session that waits. */
+export function masterNoteLine(notes: readonly string[], language: Language = 'en'): string {
+  const line = notes.map((n) => n.replace(/\s*\n\s*/g, ' ').trim()).join(' | ');
+  return `${STEP_TEXTS[language].notes} ${line}`;
 }
 
 /** The skill agents Dranops proposes. */

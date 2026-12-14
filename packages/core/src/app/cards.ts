@@ -72,3 +72,17 @@ export function notesFor(
     )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
+
+/** The notes sent to an instance that have not reached its session yet, oldest first. */
+export function notesToDeliver(notes: readonly Note[], instanceId: string): Note[] {
+  return notes
+    .filter((n) => n.to === instanceId && n.deliveredAt === undefined)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** Records that these notes reached their session; a note is delivered once. */
+export function markDelivered(notes: readonly Note[], ids: readonly string[], now: string): Note[] {
+  return notes.map((n) =>
+    ids.includes(n.id) && n.deliveredAt === undefined ? { ...n, deliveredAt: now } : n,
+  );
+}
