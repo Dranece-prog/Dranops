@@ -99,7 +99,7 @@ describe('agentArguments, roles', () => {
         'm.json',
         '--strict-mcp-config',
         '--tools',
-        'Read,Glob,Grep,Agent',
+        'Read,Glob,Grep,Agent,ToolSearch',
         '--allowedTools',
         'Read',
         'Glob',
