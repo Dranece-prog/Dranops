@@ -396,7 +396,9 @@ test("an agent's proposals wait for the user, who reviews, approves or rejects t
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(cards.locator('li', { hasText: 'api-reviewer' })).toHaveCount(0);
   // Rejected: the card goes, and the agent reads that it was rejected.
+  await expect(cards.locator('.badge')).toHaveText('1');
   await dispatch.getByRole('button', { name: 'Reject' }).click();
+  await expect(page.locator('.notice')).toHaveText('Proposal rejected: the agent is told.');
   await expect(page.locator('.cards')).toHaveCount(0);
 });
 

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -89,12 +90,28 @@ describe('serveTools', () => {
     });
   });
 
-  it('leaves an endpoint another app answers on', async () => {
+  it('leaves an endpoint another Dranops app answers on, naming its process', async () => {
     await serve(() => Promise.resolve({ text: '' }));
     expect(await serveTools(endpoint, () => Promise.resolve({ text: '' }))).toEqual({
       ok: false,
-      reason: 'Another Dranops app serves the tools of this data folder.',
+      reason: `Another Dranops app (process ${String(process.pid)}) serves the tools of this data folder.`,
     });
+  });
+
+  it('says so when another program holds the endpoint', async () => {
+    // Something that accepts connections and never answers as Dranops.
+    const other = net.createServer((socket) => {
+      socket.on('data', () => socket.write('hello\n'));
+    });
+    await new Promise<void>((resolve) => other.listen(endpoint, resolve));
+    try {
+      expect(await serveTools(endpoint, () => Promise.resolve({ text: '' }))).toEqual({
+        ok: false,
+        reason: `Another program holds ${endpoint}: agents cannot reach Dranops' tools.`,
+      });
+    } finally {
+      await new Promise((resolve) => other.close(resolve));
+    }
   });
 
   it.skipIf(process.platform === 'win32')(
