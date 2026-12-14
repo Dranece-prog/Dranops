@@ -484,3 +484,13 @@ test('a master shows its feature, and opens a child from it', async () => {
   await feature.locator('button', { hasText: 'WEB-1' }).click();
   await expect(page.locator('.detail h2')).toContainText('WEB-1');
 });
+
+test('the orchestrator starts from the header, and the demo starts none', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const start = page.locator('header .action', { hasText: 'Start the orchestrator' });
+  await expect(start).toHaveAttribute('title', /never changes a file/);
+  await start.click();
+  await expect(page.locator('.messages')).toContainText('demo');
+  await expect(page.locator('.dock')).toHaveCount(0);
+});

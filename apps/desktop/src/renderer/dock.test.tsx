@@ -45,7 +45,11 @@ describe('dockState', () => {
   it('shows its session while the app holds it, and offers to resume it otherwise', () => {
     const held: WorkspaceView = {
       instances: {
-        o1: { session: { terminalId: 'session-o1', running: true, ready: false }, shells: [] },
+        o1: {
+          session: { terminalId: 'session-o1', running: true, ready: false },
+          shells: [],
+          active: 'session',
+        },
       },
       launches: [],
     };

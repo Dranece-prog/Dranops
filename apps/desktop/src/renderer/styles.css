@@ -790,3 +790,42 @@ button {
   flex: 1 1 100%;
   font: inherit;
 }
+
+/* The orchestrator, docked under the lists. */
+.dock {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.dock-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 16px;
+  white-space: nowrap;
+}
+
+/* One line, whatever the width: the terminals above keep their height. */
+.dock-bar .muted {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-body {
+  height: 32vh;
+  padding: 0 16px 8px;
+}
+
+.tag.needs-you,
+.action.attention,
+.row.attention {
+  color: var(--needs);
+}
+
+.feature ul {
+  margin: 6px 0;
+}
