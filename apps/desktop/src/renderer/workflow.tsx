@@ -241,6 +241,7 @@ export interface WorkflowActions {
   readonly model: (stepId: string, model: string) => void;
   readonly skip: (stepId: string) => void;
   readonly saveAsTemplate: (name: string) => void;
+  readonly addReview: (review: string) => void;
 }
 
 /** A step waiting for the user: approve it, or send it back with what to change. */
@@ -390,6 +391,23 @@ export function WorkflowPanel({
               <Data>{stepName(step, t)}</Data>
             </strong>{' '}
             <Data>{step.feedback ?? step.summary}</Data>
+          </p>
+        ))}
+      {(workflow.suggestions ?? [])
+        .filter((s) => !s.followed)
+        .map((s) => (
+          <p key={s.review} className="suggestion">
+            {t('workflow.suggested', { review: t(`review.${s.review}` as MessageKey) })}{' '}
+            <Data>{s.reason}</Data>{' '}
+            <button
+              type="button"
+              className="action"
+              onClick={() => {
+                actions.addReview(s.review);
+              }}
+            >
+              {t('workflow.add-review')}
+            </button>
           </p>
         ))}
       {workflow.steps

@@ -235,6 +235,11 @@ export function App({ api }: { readonly api: DesktopApi }) {
           report(outcome, undefined);
         });
       },
+      addReview: (review) => {
+        void api.invoke('workflow:add-review', key, review).then((outcome) => {
+          report(outcome, undefined);
+        });
+      },
       saveAsTemplate: (name) => {
         void api.invoke('workflow:save-template', key, name).then((outcome) => {
           report(outcome, { key: 'workflow.saved' });

@@ -132,6 +132,12 @@ export interface WorkflowView {
   /** What the engine does next: run, gate, wait, stopped or finished. */
   readonly next: string;
   readonly steps: readonly WorkflowStepView[];
+  /** Reviews suggested for the change: security, performance or dead-code. */
+  readonly suggestions?: readonly {
+    readonly review: string;
+    readonly reason: string;
+    readonly followed: boolean;
+  }[];
 }
 
 /** A step of a template, as the editor and the dispatch card show it. */
@@ -460,6 +466,8 @@ export interface Invokes {
   'workflow:mode': { args: [key: string, stepId: string, mode: 'auto' | 'human']; result: Outcome };
   'workflow:model': { args: [key: string, stepId: string, model: string]; result: Outcome };
   'workflow:skip': { args: [key: string, stepId: string]; result: Outcome };
+  /** Adds a suggested review before the delivery. */
+  'workflow:add-review': { args: [key: string, review: string]; result: Outcome };
   /** Saves an instance's workflow, as it is now, as a new template. */
   'workflow:save-template': { args: [key: string, name: string]; result: Outcome };
   /** Saves a template from the editor: a new one, or a new version of the user's. */
@@ -531,6 +539,7 @@ export const INVOKE_CHANNELS = [
   'workflow:mode',
   'workflow:model',
   'workflow:skip',
+  'workflow:add-review',
   'workflow:save-template',
   'templates:save',
   'instance:stop-session',

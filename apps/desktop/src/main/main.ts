@@ -39,6 +39,7 @@ import { ptyClient, type HostPort } from './pty-client.js';
 import type { HostEvent } from './pty-host.js';
 import { realSource } from './real-source.js';
 import {
+  addSuggestedReview,
   approveWorkflowCard,
   decideStep,
   saveAsTemplate,
@@ -533,6 +534,10 @@ function start(): void {
     'workflow:skip': (key, stepId) =>
       known(key) && typeof stepId === 'string'
         ? afterPass(skipWorkflowStep(workflowCtx, key, stepId))
+        : unknown(),
+    'workflow:add-review': (key, review) =>
+      known(key) && typeof review === 'string'
+        ? afterPass(addSuggestedReview(workflowCtx, key, review, language()))
         : unknown(),
     'workflow:save-template': (key, name) =>
       known(key) && typeof name === 'string'

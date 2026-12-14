@@ -4,8 +4,14 @@
 
 import { parseArgs } from 'node:util';
 
-import { MODELS, SHIPPED_TEMPLATES } from '@dranops/agent-claude';
+import { defaultModel, MODELS, SHIPPED_TEMPLATES, stepPermissions } from '@dranops/agent-claude';
 import {
+  addReviewStep,
+  isSuggestedReview,
+  noteSuggestions,
+  reviewStep,
+  suggestReviews,
+  type SuggestedReview,
   runLogEntry,
   findTicket,
   notesSpec,
@@ -54,6 +60,7 @@ export const WORKFLOW_USAGE = [
   'dranops workflow mode <instance|ticket> <step> auto|human',
   'dranops workflow model <instance|ticket> <step> <model>',
   'dranops workflow skip <instance|ticket> <step>',
+  'dranops workflow add <instance|ticket> security|performance|dead-code',
 ];
 
 /** How often the runner looks whether the running step reported. */
@@ -254,6 +261,9 @@ export async function runWorkflow(
       );
       return;
     }
+    if (after?.state === 'done' && WORK_KINDS.includes(after.kind)) {
+      await suggest(ctx, instance);
+    }
     if (after?.kind === 'delivery' && after.state === 'done') {
       await deliver(ctx, instance, after.summary ?? '');
     }
@@ -350,6 +360,39 @@ async function deliver(ctx: Context, instance: Instance, summary: string): Promi
   }
 }
 
+/** Steps whose end changes the branch: the change is read again for reviews worth suggesting. */
+const WORK_KINDS: readonly string[] = ['implementation', 'unit-tests', 'custom'];
+
+const REVIEW_NAME: Readonly<Record<SuggestedReview, string>> = {
+  security: 'a security review',
+  performance: 'a performance review',
+  'dead-code': 'a dead-code review',
+};
+
+/** Reads the branch's change since its base and records the reviews it calls for, saying the new ones. */
+async function suggest(ctx: Context, instance: Instance): Promise<void> {
+  const main = instance.folders?.[0];
+  const projects = await loadOrFail(ctx.store, projectsSpec);
+  const project = projects.find((p) => p.id === (main?.projectId ?? instance.projectIds[0]));
+  if (!project) return;
+  const git = ctx.git(project.environment);
+  const root = await git.root(main?.path ?? instance.cwd);
+  const base = root !== undefined ? await git.baseBranch(root) : undefined;
+  const change = root !== undefined && base !== undefined ? await git.diff(root, base) : undefined;
+  if (change === undefined) return;
+  let added: ReturnType<typeof noteSuggestions>['added'] = [];
+  await changeWorkflow(ctx, instance, (w) => {
+    const noted = noteSuggestions(w, suggestReviews(change));
+    added = noted.added;
+    return noted.workflow;
+  });
+  for (const s of added) {
+    ctx.io.out(
+      `Suggested: ${REVIEW_NAME[s.review]}, as ${s.reason}. Add it with: dranops workflow add ${short(instance.id)} ${s.review}`,
+    );
+  }
+}
+
 /** The run log's line of a finished job; a log that cannot be written is said, not fatal. */
 async function logRun(ctx: Context, instance: Instance, workflow: Workflow): Promise<void> {
   const figures = await ctx.hooks.status(currentSessionId(instance) ?? '');
@@ -358,6 +401,14 @@ async function logRun(ctx: Context, instance: Instance, workflow: Workflow): Pro
     outcome: 'finished',
     endedAt: ctx.now(),
     ...(figures?.costUsd !== undefined ? { costUsd: figures.costUsd } : {}),
+    ...(workflow.suggestions !== undefined && workflow.suggestions.length > 0
+      ? {
+          suggestions: {
+            made: workflow.suggestions.map((s) => s.review),
+            followed: workflow.suggestions.filter((s) => s.followed).map((s) => s.review),
+          },
+        }
+      : {}),
   });
   try {
     await ctx.runLog(entry);
@@ -496,6 +547,36 @@ export async function workflowCommand(args: readonly string[], ctx: Context): Pr
         (w) => unwrap(changeModel(w, stepId, model, { by: 'user' }, MODELS, ctx.now())).workflow,
       );
       ctx.io.out(`Step ${stepId} now runs on ${model}.`);
+      return;
+    }
+    case 'add': {
+      const [ref, review] = rest;
+      if (ref === undefined || review === undefined) {
+        throw new UsageError('workflow add needs an instance and a review');
+      }
+      if (!isSuggestedReview(review)) {
+        throw new CommandError(`"${review}" is not a review: security, performance or dead-code.`);
+      }
+      const { instance } = await chosen([ref], ctx, 'workflow');
+      const { language } = await loadSettings(ctx);
+      const shape = reviewStep(review, language);
+      const step = {
+        ...shape,
+        mode: 'auto' as const,
+        permissions: stepPermissions(shape.kind),
+        model: defaultModel(shape.kind),
+      };
+      const before = await loadWorkflow(ctx, instance);
+      const changed = await changeWorkflow(ctx, instance, (w) =>
+        addReviewStep(w, review, step, ctx.now()),
+      );
+      const addedStep = changed.steps.find((s) => !before.steps.some((b) => b.id === s.id));
+      if (addedStep === undefined) {
+        ctx.io.out(`Step ${step.id} is to come already.`);
+        return;
+      }
+      const delivery = changed.steps.some((s) => s.kind === 'delivery');
+      ctx.io.out(`Step ${addedStep.id} added ${delivery ? 'before the delivery' : 'at the end'}.`);
       return;
     }
     case 'skip': {

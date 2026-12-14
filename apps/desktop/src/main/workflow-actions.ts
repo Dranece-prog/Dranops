@@ -4,6 +4,10 @@
 
 import { defaultModel, MODELS, SHIPPED_TEMPLATES, stepPermissions } from '@dranops/agent-claude';
 import {
+  addReviewStep,
+  isSuggestedReview,
+  reviewStep,
+  type Language,
   applyProposals,
   changeMode,
   changeModel,
@@ -50,6 +54,7 @@ export function workflowView(workflow: Workflow): WorkflowView {
     ...(workflow.template ? { template: workflow.template } : {}),
     stage: ticketStage(workflow),
     next: nextAction(workflow).kind,
+    ...(workflow.suggestions !== undefined ? { suggestions: workflow.suggestions } : {}),
     steps: workflow.steps.map((s) => ({
       id: s.id,
       kind: s.kind,
@@ -287,4 +292,27 @@ export async function approveWorkflowCard(
   );
   if (!changed.ok) return changed;
   return ctx.source.decideCard(cardId, 'approved', 'Applied to the workflow.');
+}
+
+/** Adds a suggested review before the delivery, as the user's choice. */
+export async function addSuggestedReview(
+  ctx: WorkflowActionContext,
+  instanceId: string,
+  review: string,
+  language: Language,
+): Promise<Outcome> {
+  if (!isSuggestedReview(review)) return gone();
+  const shape = reviewStep(review, language);
+  const step: TemplateStep = {
+    ...shape,
+    mode: 'auto',
+    permissions: stepPermissions(shape.kind),
+    model: defaultModel(shape.kind),
+  };
+  return outcome(
+    await change(ctx, instanceId, (w) => ({
+      ok: true,
+      value: addReviewStep(w, review, step, ctx.now()),
+    })),
+  );
 }

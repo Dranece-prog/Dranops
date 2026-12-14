@@ -11,6 +11,7 @@ import type {
   PathRules,
   Result,
   RunLogEntry,
+  ChangeSummary,
 } from '@dranops/core';
 
 export interface Io {
@@ -45,6 +46,8 @@ export interface Git {
   /** `git status --porcelain` lines of a worktree; undefined when it is gone. */
   worktreeChanges(place: string): Promise<string[] | undefined>;
   removeWorktree(root: string, place: string, force: boolean): Promise<Result<void>>;
+  /** The files the branch changed since `base`, and the lines it added. */
+  diff(root: string, base: string): Promise<ChangeSummary | undefined>;
 }
 
 /** What was found inside a WSL distribution to run sessions there. */

@@ -85,12 +85,29 @@ export interface WorkflowEvent {
   readonly reason?: string;
 }
 
+/** The extra reviews a change may call for. */
+export const SUGGESTED_REVIEWS = ['security', 'performance', 'dead-code'] as const;
+export type SuggestedReview = (typeof SUGGESTED_REVIEWS)[number];
+
+export function isSuggestedReview(value: string): value is SuggestedReview {
+  return (SUGGESTED_REVIEWS as readonly string[]).includes(value);
+}
+
+/** A review suggested for the change, and whether the user added it. */
+export interface WorkflowSuggestion {
+  readonly review: SuggestedReview;
+  readonly reason: string;
+  readonly followed: boolean;
+}
+
 /** The workflow an instance follows: a copy of a template, then its own life. */
 export interface Workflow {
   readonly instanceId: string;
   readonly template?: { readonly id: string; readonly name: string; readonly version: number };
   readonly steps: readonly WorkflowStep[];
   readonly events: readonly WorkflowEvent[];
+  /** Reviews suggested for the change so far. */
+  readonly suggestions?: readonly WorkflowSuggestion[];
 }
 
 /** A named, saved workflow, global or for one project. */

@@ -6,6 +6,7 @@ import {
   fail,
   ok,
   type BranchInfo,
+  type ChangeSummary,
   type SwitchPlan,
   type WorktreePlan,
   type GitState,
@@ -69,6 +70,16 @@ export interface GitProbe {
   worktreeChanges(place: string): Promise<string[] | undefined>;
   /** Removes a worktree; without `force` git refuses one with changes. */
   removeWorktree(root: string, place: string, force: boolean): Promise<Result<void>>;
+  /** The files the branch changed since `base`, and the lines it added; undefined when git cannot say. */
+  diff(root: string, base: string): Promise<ChangeSummary | undefined>;
+}
+
+/** The added lines of a `git diff --unified=0`, without the file headers. */
+export function addedLines(patch: string): string[] {
+  return patch
+    .split(/\r?\n/)
+    .filter((l) => l.startsWith('+') && !l.startsWith('+++'))
+    .map((l) => l.slice(1));
 }
 
 const lines = (text: string): string[] =>
@@ -227,6 +238,18 @@ function gitProbe(side: Side): GitProbe {
       return out?.trim() ? side.normaliseRoot(out.trim()) : undefined;
     },
     baseBranch,
+    async diff(root, base) {
+      const range = `${base}...HEAD`;
+      const [names, patch] = await Promise.all([
+        git(['-C', root, 'diff', '--name-only', range]),
+        git(['-C', root, 'diff', '--unified=0', '--no-color', range]),
+      ]);
+      if (names === undefined || patch === undefined) return undefined;
+      return {
+        paths: names.split(/\r?\n/).filter((l) => l.trim() !== ''),
+        added: addedLines(patch),
+      };
+    },
     async remoteUrl(root) {
       const out = await git(['-C', root, 'remote', 'get-url', 'origin']);
       const url = out?.trim();

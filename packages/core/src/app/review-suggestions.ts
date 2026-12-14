@@ -2,8 +2,12 @@
 // added lines. A suggestion adds nothing by itself: the user accepts it. The
 // patterns are plain, so they over-trigger rather than miss; each says why.
 
-export const SUGGESTED_REVIEWS = ['security', 'performance', 'dead-code'] as const;
-export type SuggestedReview = (typeof SUGGESTED_REVIEWS)[number];
+import {
+  SUGGESTED_REVIEWS,
+  type SuggestedReview,
+  type TemplateStep,
+  type Workflow,
+} from '../domain/workflow.js';
 
 export interface ReviewSuggestion {
   readonly review: SuggestedReview;
@@ -144,4 +148,66 @@ export function suggestReviews(change: ChangeSummary): ReviewSuggestion[] {
     const reason = found.get(review);
     return reason !== undefined ? [{ review, reason }] : [];
   });
+}
+
+/** The workflow with the suggestions it did not have yet; those new, for the user. */
+export function noteSuggestions(
+  workflow: Workflow,
+  suggestions: readonly ReviewSuggestion[],
+): { workflow: Workflow; added: ReviewSuggestion[] } {
+  const known = workflow.suggestions ?? [];
+  const added = suggestions.filter((s) => !known.some((k) => k.review === s.review));
+  if (added.length === 0) return { workflow, added };
+  return {
+    workflow: {
+      ...workflow,
+      suggestions: [...known, ...added.map((s) => ({ ...s, followed: false }))],
+    },
+    added,
+  };
+}
+
+/**
+ * Adds a review step before the delivery, as the user's choice, and marks its
+ * suggestion followed. A review of that name already to come is enough.
+ */
+export function addReviewStep(
+  workflow: Workflow,
+  review: SuggestedReview,
+  step: TemplateStep,
+  now: string,
+): Workflow {
+  const suggestions = (workflow.suggestions ?? []).map((s) =>
+    s.review === review ? { ...s, followed: true } : s,
+  );
+  const followed = { ...workflow, ...(workflow.suggestions ? { suggestions } : {}) };
+  if (workflow.steps.some((s) => s.id === step.id && s.state === 'pending')) return followed;
+  const taken = new Set(workflow.steps.map((s) => s.id));
+  let id = step.id;
+  for (let n = 2; taken.has(id); n++) id = `${step.id}-${String(n)}`;
+  const delivery = workflow.steps.findIndex((s) => s.kind === 'delivery');
+  const at = delivery < 0 ? workflow.steps.length : delivery;
+  const added = {
+    ...step,
+    id,
+    state: 'pending' as const,
+    modeBy: 'user' as const,
+    modelBy: 'template' as const,
+    runs: 0,
+  };
+  return {
+    ...followed,
+    steps: [...workflow.steps.slice(0, at), added, ...workflow.steps.slice(at)],
+    events: [
+      ...workflow.events,
+      {
+        at: now,
+        by: 'user',
+        stepId: id,
+        kind: 'mode',
+        value: added.mode,
+        reason: `${review} review added`,
+      },
+    ],
+  };
 }

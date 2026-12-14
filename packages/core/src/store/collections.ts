@@ -28,6 +28,7 @@ import {
   STEP_KINDS,
   STEP_MODES,
   STEP_STATES,
+  SUGGESTED_REVIEWS,
   WORKFLOW_EVENT_KINDS,
   type Workflow,
   type WorkflowTemplate,
@@ -372,8 +373,15 @@ export const workflowsSpec: CollectionSpec<Workflow> = {
             ['reason'],
           ),
         ),
+        suggestions: arrayOf(
+          object({
+            review: isOneOf([...SUGGESTED_REVIEWS]),
+            reason: isString,
+            followed: isBoolean,
+          }),
+        ),
       },
-      ['template'],
+      ['template', 'suggestions'],
     ),
   ),
 };

@@ -3,7 +3,7 @@
 import type { JobScope } from '../domain/scope.js';
 import type { Language } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
-import type { StepKind, TemplateStep } from '../domain/workflow.js';
+import type { StepKind, SuggestedReview, TemplateStep } from '../domain/workflow.js';
 
 /** Beyond this a description is cut: a command line on Windows holds 32,767 characters. */
 export const MAX_TICKET_BODY = 20_000;
@@ -180,6 +180,48 @@ const REWORKING: readonly StepKind[] = ['review', 'security-review'];
  * The message that starts a workflow step: the ticket on the job's first step,
  * what the step does, what to work from when it runs again, and how to report.
  */
+const REVIEW_FOCUS: Readonly<
+  Record<Language, Record<'performance' | 'dead-code', { title: string; prompt: string }>>
+> = {
+  en: {
+    performance: {
+      title: 'Performance review',
+      prompt:
+        'review the changes made on this branch for performance: slow paths, repeated work, blocking calls and queries in loops. Do not change any file.',
+    },
+    'dead-code': {
+      title: 'Dead-code review',
+      prompt:
+        'review the changes made on this branch for dead code: debugging left in, code commented out, unused functions and leftovers to remove. Do not change any file.',
+    },
+  },
+  fr: {
+    performance: {
+      title: 'Revue des performances',
+      prompt:
+        'relis les changements faits sur cette branche du point de vue des performances : chemins lents, travail répété, appels bloquants et requêtes dans des boucles. Ne modifie aucun fichier.',
+    },
+    'dead-code': {
+      title: 'Revue du code mort',
+      prompt:
+        'relis les changements faits sur cette branche à la recherche de code mort : traces de débogage, code commenté, fonctions inutilisées et restes à enlever. Ne modifie aucun fichier.',
+    },
+  },
+};
+
+/**
+ * The step of a suggested review: the security review is a step kind of its
+ * own; the others are custom steps with their title and prompt.
+ */
+export function reviewStep(
+  review: SuggestedReview,
+  language: Language = 'en',
+): Pick<TemplateStep, 'id' | 'kind' | 'title' | 'prompt'> {
+  if (review === 'security') return { id: 'security-review', kind: 'security-review' };
+  const focus = REVIEW_FOCUS[language][review];
+  return { id: `${review}-review`, kind: 'custom', title: focus.title, prompt: focus.prompt };
+}
+
 export function stepPrompt(
   step: Pick<TemplateStep, 'id' | 'kind' | 'prompt'>,
   options: {

@@ -194,7 +194,9 @@ describe('WorkflowPanel', () => {
         { review: 'dead-code', reason: 'an added line logs to the console', followed: true },
       ],
     });
-    expect(html).toContain('Security review suggested: src/auth/login.ts touches authentication');
+    expect(html.replace(/<[^>]+>/g, '')).toContain(
+      'Security review suggested: src/auth/login.ts touches authentication',
+    );
     expect(html).toContain('Add this review');
     expect(html).not.toContain('Dead-code review suggested');
   });

@@ -16,6 +16,7 @@ import {
   type LaunchRequest,
   type Result,
   type RunLogEntry,
+  type ChangeSummary,
   type SessionFacts,
   type StatusFile,
 } from '@dranops/core';
@@ -116,6 +117,8 @@ export interface TestSetup {
   readonly gitStates?: Readonly<Record<string, GitState>>;
   /** "<environment> <root>" → the URL of its origin. */
   readonly remotes?: Readonly<Record<string, string>>;
+  /** "<environment> <root> <base>" → what the branch changed since its base. */
+  readonly diffs?: Readonly<Record<string, ChangeSummary>>;
   /**
    * gh's answers by its arguments joined with spaces: what it prints, or why
    * it fails. Arguments it was not given an answer for fail.
@@ -160,6 +163,7 @@ export function testContext({
   repos = {},
   branches = {},
   gitStates = {},
+  diffs = {},
   gitFailures = {},
   remotes = {},
   gh = {},
@@ -198,6 +202,7 @@ export function testContext({
       baseBranch: (root) => Promise.resolve(branches[`${env} ${root}`]),
       state: (root) => Promise.resolve(gitStates[`${env} ${root}`]),
       remoteUrl: (root) => Promise.resolve(remotes[`${env} ${root}`]),
+      diff: (root, base) => Promise.resolve(diffs[`${env} ${root} ${base}`]),
       switchTo: (root, plan) => {
         const failure = gitFailures[`${env} ${root}`];
         if (failure !== undefined) return Promise.resolve(fail(failure));
