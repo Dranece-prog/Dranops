@@ -19,7 +19,7 @@ import {
   type Card,
 } from '@dranops/core';
 
-import type { LaunchChoice, Message } from '../shared/contract.js';
+import type { InstanceView, LaunchChoice, Message } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import type { Source } from './source.js';
 
@@ -316,6 +316,87 @@ export async function answerTool(
       return { text: `Step ${stepId} now waits for the user at its gate.` };
     }
 
+    case 'list_children':
+    case 'child_detail':
+    case 'send_child_note': {
+      const { instances } = await source.collect();
+      const master = instances.find(
+        (i) => caller.instanceId !== undefined && i.instanceId === caller.instanceId,
+      );
+      const feature = master?.feature;
+      if (master === undefined || feature === undefined) {
+        return refused('Only a master has children: this session is not one.');
+      }
+      const children = feature.children.map((c) => ({
+        standing: c,
+        view: instances.find((i) => i.key === c.key),
+      }));
+      if (tool.name === 'list_children') {
+        const first = (standing: string) => (standing === 'needs-you' ? 0 : 1);
+        return data({
+          feature: feature.name,
+          tickets: feature.tickets,
+          status: feature.status,
+          children: [...children]
+            .sort((a, b) => first(a.standing.standing) - first(b.standing.standing))
+            .map(({ standing, view }) => childSummary(standing, view)),
+        });
+      }
+      const given = (str(args, 'child') ?? '').toLowerCase();
+      const found = children.find(
+        ({ standing }) =>
+          standing.ticketId?.toLowerCase() === given ||
+          (given.length >= 4 && standing.key.toLowerCase().startsWith(given)),
+      );
+      if (found === undefined) {
+        const names = children.map(({ standing }) => standing.ticketId ?? standing.key.slice(0, 8));
+        return refused(
+          `${str(args, 'child') ?? ''} is not a child of this master: its children are ${listed(names)}.`,
+        );
+      }
+      const name = found.standing.ticketId ?? found.standing.key.slice(0, 8);
+      if (tool.name === 'child_detail') {
+        const notes = notesFor(
+          await source.notes(),
+          found.standing.ticketId !== undefined
+            ? { ticket: found.standing.ticketId }
+            : { instanceId: found.standing.key },
+        );
+        const workflow = found.view?.workflow;
+        return data({
+          ...childSummary(found.standing, found.view),
+          ...(found.view?.lastAnswer !== undefined ? { lastAnswer: found.view.lastAnswer } : {}),
+          ...(workflow !== undefined
+            ? {
+                workflow: {
+                  stage: workflow.stage,
+                  next: workflow.next,
+                  steps: workflow.steps.map((step) => ({
+                    id: step.id,
+                    state: step.state,
+                    mode: step.mode,
+                    ...(step.summary !== undefined ? { report: step.summary } : {}),
+                  })),
+                },
+              }
+            : {}),
+          notes,
+        });
+      }
+      const saved = await source.addNote({
+        id: ctx.newId('note'),
+        createdAt: ctx.now(),
+        text: str(args, 'text') ?? '',
+        author: 'agent',
+        instanceId: found.standing.key,
+        ...(found.standing.ticketId !== undefined ? { ticket: found.standing.ticketId } : {}),
+        to: found.standing.key,
+        from: master.key,
+      });
+      if (!saved.ok) return failed(saved.error);
+      return { text: `Noted for ${name}: it reaches its session when the session is not working.` };
+    }
+
     case 'notify_user':
       ctx.notify(str(args, 'message') ?? '', caller);
       return { text: 'Shown to the user.' };
@@ -323,6 +404,29 @@ export async function answerTool(
     default:
       return refused(`Dranops has no tool ${name}.`);
   }
+}
+
+/** "A, B and C". */
+const listed = (items: readonly string[]): string =>
+  items.length < 2
+    ? (items[0] ?? '')
+    : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`;
+
+/** A child as its master reads it: where it stands, never what it said. */
+function childSummary(
+  standing: NonNullable<InstanceView['feature']>['children'][number],
+  view: InstanceView | undefined,
+) {
+  return {
+    child: standing.ticketId ?? standing.key.slice(0, 8),
+    instance: standing.key,
+    standing: standing.standing,
+    ...(standing.why !== undefined ? { why: standing.why } : {}),
+    ...(standing.step !== undefined ? { step: standing.step } : {}),
+    ...(view !== undefined ? { status: view.status } : {}),
+    ...(view?.projectKey !== undefined ? { project: view.projectKey } : {}),
+    ...(view?.title !== undefined ? { title: view.title } : {}),
+  };
 }
 
 /** What the agent is told once its step's report is recorded. */

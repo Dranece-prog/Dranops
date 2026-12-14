@@ -6,7 +6,7 @@
 import type { Environment } from '@dranops/core';
 
 import type { LaunchChoice } from '../shared/contract.js';
-import { startArgs } from './launch-choice.js';
+import { commandArgs } from './launch-choice.js';
 
 export interface Program {
   readonly file: string;
@@ -96,5 +96,5 @@ export type Launch =
 export function launchArgs(cli: string, launch: Launch): string[] {
   if (launch.kind === 'resume') return [cli, 'resume', launch.id];
   if (launch.kind === 'step') return [cli, 'step', launch.id];
-  return [cli, 'start', '--id', launch.id, ...startArgs(launch)];
+  return [cli, ...commandArgs(launch.id, launch)];
 }

@@ -108,6 +108,29 @@ export interface InstanceView {
   readonly place?: { readonly environment: string; readonly path: string };
   /** The workflow it follows, if any. */
   readonly workflow?: WorkflowView;
+  /** A session that coordinates: it reads and proposes, and never changes a file. */
+  readonly role?: 'orchestrator' | 'master';
+  /** What a master groups, and where each of its children stands. */
+  readonly feature?: FeatureView;
+}
+
+export interface FeatureChildView {
+  readonly key: string;
+  readonly ticketId?: string;
+  /** needs-you, working, idle, done or archived. */
+  readonly standing: string;
+  /** Why it needs the user: permission, question, interrupted, blocked, gate or stopped. */
+  readonly why?: string;
+  /** The step at its gate, or stopped. */
+  readonly step?: string;
+}
+
+export interface FeatureView {
+  readonly name: string;
+  readonly tickets: readonly string[];
+  /** needs-you, working, idle or done. */
+  readonly status: string;
+  readonly children: readonly FeatureChildView[];
 }
 
 export interface WorkflowStepView {
@@ -194,6 +217,10 @@ export interface CardView {
   readonly createdAt: string;
   /** The instance that proposed it, as the list shows it. */
   readonly from?: string;
+  /** Its key in the list, when it is listed. */
+  readonly fromKey?: string;
+  /** Set when a master proposed it: what it starts is the master's child. */
+  readonly fromMaster?: boolean;
   readonly reason: string;
   /** The tool's arguments, as the agent gave them. */
   readonly proposal: Readonly<Record<string, string | readonly string[]>>;
@@ -305,6 +332,13 @@ export interface LaunchChoice {
   readonly modes?: readonly string[];
   /** Steps whose model the user changed on the card: `step=model`. */
   readonly stepModels?: readonly string[];
+  /** The master whose child this start is. */
+  readonly master?: string;
+  /** A session that coordinates, instead of an instance that works. */
+  readonly role?: 'orchestrator' | 'master';
+  /** A master's feature, and the tickets it groups. */
+  readonly feature?: string;
+  readonly tickets?: readonly string[];
 }
 
 /** Where a start would put each project, and on which branch. */

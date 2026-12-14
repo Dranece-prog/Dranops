@@ -33,7 +33,7 @@ import type {
   TicketView,
 } from '../shared/contract.js';
 import type { Snapshot, Source } from './source.js';
-import { cardViews } from './views.js';
+import { cardViews, withFeatures, type FeatureRecord } from './views.js';
 import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 
 /** Length of the script; it starts over after that. */
@@ -239,6 +239,19 @@ const INSTANCES: readonly DemoInstance[] = [
   },
   {
     view: {
+      key: 'demo-0007',
+      instanceId: 'demo-0007',
+      sessionId: 'demo-session-0007',
+      title: 'Checkout redesign',
+      environment: 'host',
+      cwd: 'C:\\Users\\user\\.dranops\\free\\demo-007',
+      costUsd: 0.09,
+      lastAnswer: 'WEB-1 is in progress; WEB-2 sleeps. Nothing needs you yet.',
+    },
+    steps: [{ at: 0, status: 'idle' }],
+  },
+  {
+    view: {
       key: 'demo-session-0005',
       sessionId: 'demo-session-0005',
       title: 'Exploring the build scripts',
@@ -277,6 +290,13 @@ export const DEMO_SCREENS: Readonly<Record<string, string>> = {
     bold('> Draft a checklist for the next release.'),
     '',
     'Here is a first checklist: freeze, test, tag, notes, announce.',
+  ),
+  'session-demo-0007': screen(
+    dim('Demo session: master of Checkout redesign, over WEB-1 and WEB-2'),
+    '',
+    bold('> Tell me where the feature stands.'),
+    '',
+    'WEB-1 is in progress; WEB-2 sleeps. Nothing needs you yet.',
   ),
   'session-demo-0003': screen(
     dim('Demo session: docs, ticket DOCS-1'),
@@ -454,6 +474,36 @@ const DEMO_PROPOSALS: readonly AgentProposalView[] = [
   },
 ];
 
+/** What the demo's records say of its instances: the master and its children. */
+const RECORDS: readonly FeatureRecord[] = [
+  ...INSTANCES.flatMap(({ view, steps }): FeatureRecord[] =>
+    view.instanceId === undefined || view.instanceId === 'demo-0007'
+      ? []
+      : [
+          {
+            id: view.instanceId,
+            state: steps[0]?.status === 'sleeping' ? 'sleeping' : 'active',
+            ...(view.ticketId !== undefined
+              ? { ticket: { source: 'local' as const, id: view.ticketId } }
+              : {}),
+          },
+        ],
+  ),
+  {
+    id: 'demo-0007',
+    state: 'active',
+    role: 'master',
+    feature: {
+      name: 'Checkout redesign',
+      tickets: [
+        { source: 'local', id: 'WEB-1' },
+        { source: 'local', id: 'WEB-2' },
+      ],
+      children: ['demo-0001', 'demo-0004'],
+    },
+  },
+];
+
 /** The demo's workflow: API-1 on the standard template, its implementation running. */
 const COSTS: Readonly<Record<string, number>> = { analysis: 0.42, plan: 0.31 };
 
@@ -545,7 +595,7 @@ export function demoSource(clock: () => number = Date.now): Source {
           ...(view.lastAnswer !== undefined ? { lastAnswerAt: iso(since) } : {}),
         };
       });
-      const instances = withWorkflows(listed, workflows);
+      const instances = withWorkflows(withFeatures(listed, RECORDS, workflows), workflows);
       const tickets = withTicketStages(TICKETS, instances);
       instances.sort(
         (a, b) =>
@@ -737,6 +787,15 @@ export function demoSource(clock: () => number = Date.now): Source {
 
     notes() {
       return Promise.resolve([...notes]);
+    },
+
+    markNotesDelivered(ids, at) {
+      for (const [i, note] of notes.entries()) {
+        if (ids.includes(note.id) && note.deliveredAt === undefined) {
+          notes[i] = { ...note, deliveredAt: at };
+        }
+      }
+      return Promise.resolve({ ok: true });
     },
 
     addNote(note) {

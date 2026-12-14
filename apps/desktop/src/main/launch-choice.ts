@@ -46,6 +46,10 @@ export function cleanChoice(raw: unknown): LaunchChoice {
     workflow: text(v.workflow),
     modes: nonEmpty(stepPairs(v.modes, true)),
     stepModels: nonEmpty(stepPairs(v.stepModels, false)),
+    master: text(v.master),
+    role: v.role === 'orchestrator' || v.role === 'master' ? v.role : undefined,
+    feature: text(v.feature),
+    tickets: texts(v.tickets),
   };
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }
@@ -75,8 +79,32 @@ export function startArgs(choice: LaunchChoice): string[] {
     ...option('--workflow', choice.workflow),
     ...(choice.modes ?? []).flatMap((m) => ['--mode', m]),
     ...(choice.stepModels ?? []).flatMap((m) => ['--step-model', m]),
+    ...option('--master', choice.master),
     ...option('--prompt', choice.prompt),
   ];
+}
+
+/** The command that starts a choice, with the id the app gave it. */
+export function commandArgs(id: string, choice: LaunchChoice): string[] {
+  const option = (name: string, value: string | undefined) =>
+    value !== undefined ? [name, value] : [];
+  const tuning = [...option('--model', choice.model), ...option('--effort', choice.effort)];
+  switch (choice.role) {
+    case 'orchestrator':
+      return ['orchestrator', '--id', id, ...tuning];
+    case 'master':
+      return [
+        'master',
+        'start',
+        choice.feature ?? '',
+        ...(choice.tickets ?? []).flatMap((t) => ['--ticket', t]),
+        '--id',
+        id,
+        ...tuning,
+      ];
+    default:
+      return ['start', '--id', id, ...startArgs(choice)];
+  }
 }
 
 const isText = (v: unknown): v is string => typeof v === 'string';

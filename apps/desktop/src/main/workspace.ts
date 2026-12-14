@@ -88,6 +88,8 @@ export const AGENT_QUIET_MS = 1000;
 
 /** Layouts are written this long after the last change, not on every keystroke. */
 const SAVE_DELAY_MS = 500;
+/** Between a typed message and the key that sends it. */
+const SUBMIT_DELAY_MS = 300;
 /** Lines of a shell's output kept for after a restart, as `screenText` keeps them. */
 const TAIL_LINES = 300;
 const COLS = 120;
@@ -230,7 +232,7 @@ export class Workspace {
     if (!opened.ok) return opened;
     const session = this.sessions.get(key);
     if (session) {
-      session.launchLabel = choice.ticket ?? choice.project ?? '';
+      session.launchLabel = choice.ticket ?? choice.project ?? choice.feature ?? '';
       session.launchChoice = choice;
     }
     this.publish();
@@ -444,6 +446,22 @@ export class Workspace {
       environment === undefined ? undefined : parseEnvironment(environment),
     );
     if (distro !== undefined) this.deps.notice({ key: 'wsl.starting', params: { distro } });
+  }
+
+  /** Whether a line typed now reaches the agent waiting in this session's terminal. */
+  canType(key: string): boolean {
+    const session = this.sessions.get(key);
+    return session?.running === true && session.ready;
+  }
+
+  /** A message typed at the agent's prompt, then sent apart, so it is not read as a paste. */
+  typeLine(key: string, line: string): void {
+    const session = this.sessions.get(key);
+    if (!session) return;
+    session.gate.write(line);
+    this.deps.timers.set(() => {
+      session.gate.write('\r');
+    }, SUBMIT_DELAY_MS);
   }
 
   private markReady(session: Session): void {

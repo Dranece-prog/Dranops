@@ -105,6 +105,15 @@ test('every visible string comes from the translations', async () => {
   await page.locator('.template-editor .dialog-actions .action').first().click();
   // The agents window, its list and its form.
   await page.locator('.dispatch .dialog-actions .action').first().click();
+  // A master: its feature in the detail, and the dialog that starts one.
+  await page.locator('.instances button.row', { hasText: 'Checkout redesign' }).click();
+  await expect(page.locator('.feature')).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await page.locator('header .action', { hasText: 'New master' }).click();
+  const masterDialog = page.getByRole('dialog', { name: 'New master' });
+  await expect(masterDialog).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await masterDialog.locator('.action', { hasText: 'Cancel' }).click();
   await page.locator('header .action').nth(1).click();
   await expect(page.locator('.dialog.agents .proposals')).toBeVisible();
   expect(await bareText()).toEqual([]);
@@ -463,4 +472,15 @@ test('a free session, with no project, is listed and marked', async () => {
   await expect(running.page.locator('.detail')).toContainText(
     'C:\\Users\\user\\.dranops\\free\\demo-000',
   );
+});
+
+test('a master shows its feature, and opens a child from it', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.instances button.row', { hasText: 'Checkout redesign' }).click();
+  const feature = page.locator('.feature');
+  await expect(feature).toContainText('Checkout redesign');
+  await expect(feature).toContainText('WEB-2 is idle');
+  await feature.locator('button', { hasText: 'WEB-1' }).click();
+  await expect(page.locator('.detail h2')).toContainText('WEB-1');
 });

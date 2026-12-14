@@ -22,6 +22,7 @@ import { Data, InstanceDetail, InstanceList, MessageText, Quotas } from './views
 import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
 import { cardChoice, cardDraft, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
+import { FeaturePanel, MasterDialog } from './master.js';
 import { TemplateEditor, WorkflowPanel, type WorkflowActions } from './workflow.js';
 import {
   ForceConfirm,
@@ -50,6 +51,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [workspace, setWorkspace] = useState<WorkspaceView>({ instances: {}, launches: [] });
   const [launching, setLaunching] = useState<LaunchChoice | undefined>();
   const [editingTemplates, setEditingTemplates] = useState(false);
+  const [newMaster, setNewMaster] = useState(false);
   /** The agents window: closed, reading, or showing what was read. */
   const [agents, setAgents] = useState<AgentsWindow | undefined>();
   /** The agent's proposal being reviewed: approved once its form succeeds. */
@@ -325,6 +327,15 @@ export function App({ api }: { readonly api: DesktopApi }) {
             type="button"
             className="action"
             onClick={() => {
+              setNewMaster(true);
+            }}
+          >
+            {t('master.new')}
+          </button>
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
               void api.invoke('instance:longest-wait').then((key) => {
                 if (key === undefined) setNotice({ key: 'shortcut.nothing' });
                 else setNotice(undefined);
@@ -543,6 +554,9 @@ export function App({ api }: { readonly api: DesktopApi }) {
               }}
             />
           )}
+          {!shownTicket && current?.feature !== undefined && (
+            <FeaturePanel instance={current} t={t} onSelect={selectInstance} />
+          )}
           {!shownTicket && current?.workflow !== undefined && (
             <WorkflowPanel
               key={current.key}
@@ -600,6 +614,22 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onAnother={setLaunching}
           onFetch={(key) => api.invoke('project:fetch', key)}
+        />
+      )}
+      {newMaster && (
+        <MasterDialog
+          tickets={overview.tickets.filter((tk) => tk.state === 'open')}
+          t={t}
+          onStart={(choice) => {
+            setNewMaster(false);
+            void api.invoke('instance:launch', choice).then((outcome) => {
+              if (outcome.ok) selectInstance(outcome.key);
+              else setNotice(outcome.error);
+            });
+          }}
+          onCancel={() => {
+            setNewMaster(false);
+          }}
         />
       )}
       {editingTemplates && (

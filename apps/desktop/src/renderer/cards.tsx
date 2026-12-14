@@ -32,6 +32,8 @@ export function cardChoice(card: CardView): LaunchChoice {
   }
   const more = texts(card, 'add_projects');
   if (more !== undefined) choice.addProjects = more;
+  // What a master proposes starts as its child.
+  if (card.fromMaster === true && card.fromKey !== undefined) choice.master = card.fromKey;
   return choice;
 }
 

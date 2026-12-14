@@ -3,6 +3,8 @@
 import {
   formatEnvironment,
   quotaReadings,
+  rollUp,
+  type ChildState,
   type Card,
   type Environment,
   type Instance,
@@ -12,11 +14,13 @@ import {
   type Ticket,
   type TicketFilterSetting,
   type TicketSync,
+  type Workflow,
   ALL_PROJECTS_SCOPE,
 } from '@dranops/core';
 
 import type {
   CardView,
+  FeatureView,
   InstanceView,
   Message,
   Overview,
@@ -296,8 +300,60 @@ export function cardViews(cards: readonly Card[], instances: readonly InstanceVi
         kind: c.kind,
         createdAt: c.createdAt,
         ...(label ? { from: label } : c.instanceId !== undefined ? { from: c.instanceId } : {}),
+        ...(from ? { fromKey: from.key } : {}),
+        ...(from?.role === 'master' ? { fromMaster: true } : {}),
         reason: c.reason,
         proposal: c.proposal,
       };
     });
+}
+
+/** What `withFeatures` reads of an instance record. */
+export type FeatureRecord = Pick<Instance, 'id' | 'state' | 'role' | 'feature' | 'ticket'>;
+
+/**
+ * The sessions that coordinate get their role, and a master its feature: where
+ * each child stands, from its session as listed and its workflow. A child
+ * archived, or no longer listed, keeps its place in the master's order.
+ */
+export function withFeatures(
+  views: readonly InstanceView[],
+  records: readonly FeatureRecord[],
+  workflows: readonly Workflow[],
+): InstanceView[] {
+  const byId = new Map(records.map((r) => [r.id, r]));
+  const viewOf = new Map(views.map((v) => [v.instanceId ?? '', v]));
+  return views.map((view) => {
+    const record = view.instanceId !== undefined ? byId.get(view.instanceId) : undefined;
+    if (record?.role === undefined) return view;
+    if (record.feature === undefined) return { ...view, role: record.role };
+    const children = record.feature.children.flatMap((id): ChildState[] => {
+      const child = byId.get(id);
+      if (!child) return [];
+      const workflow = workflows.find((w) => w.instanceId === id);
+      return [
+        {
+          instanceId: id,
+          state: child.state,
+          status: viewOf.get(id)?.status ?? 'ended',
+          ...(child.ticket !== undefined ? { ticket: child.ticket.id } : {}),
+          ...(workflow !== undefined ? { workflow } : {}),
+        },
+      ];
+    });
+    const rollup = rollUp(children);
+    const feature: FeatureView = {
+      name: record.feature.name,
+      tickets: record.feature.tickets.map((t) => t.id),
+      status: rollup.status,
+      children: rollup.children.map((c) => ({
+        key: c.instanceId,
+        ...(c.ticket !== undefined ? { ticketId: c.ticket } : {}),
+        standing: c.standing,
+        ...(c.why !== undefined ? { why: c.why } : {}),
+        ...(c.step !== undefined ? { step: c.step } : {}),
+      })),
+    };
+    return { ...view, role: record.role, feature };
+  });
 }
