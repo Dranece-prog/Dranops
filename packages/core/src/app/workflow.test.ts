@@ -235,6 +235,29 @@ describe('the engine', () => {
     });
   });
 
+  it('stops a blocked step for the user, without a more capable model', () => {
+    let wf = applied(TEMPLATE, 'implement');
+    wf = unwrap(startStep(wf, 'implementation', NOW));
+    wf = unwrap(
+      reportStep(
+        wf,
+        'implementation',
+        { outcome: 'blocked', summary: 'The repository has no remote.' },
+        MODELS,
+        NOW,
+      ),
+    );
+    expect(state(wf, 'implementation')).toMatchObject({
+      state: 'failed',
+      model: 'small',
+      modelBy: 'template',
+    });
+    expect(nextAction(wf)).toMatchObject({
+      kind: 'stopped',
+      reason: 'The repository has no remote.',
+    });
+  });
+
   it('fails the step once it ran as many times as the cap allows', () => {
     let wf = applied(TEMPLATE, 'implement');
     const models = ['small', 'medium', 'large', 'larger', 'largest'];

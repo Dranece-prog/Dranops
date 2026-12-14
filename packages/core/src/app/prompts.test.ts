@@ -192,6 +192,11 @@ describe('stepPrompt', () => {
     expect(reviewStep('security')).toEqual({ id: 'security-review', kind: 'security-review' });
   });
 
+  it('tells the agent to report a step blocked by something a better model would not fix', () => {
+    expect(stepPrompt(plan)).toContain('outcome "blocked"');
+    expect(stepPrompt(plan, { language: 'fr' })).toContain('outcome "blocked"');
+  });
+
   it('lets a review send the work back', () => {
     expect(stepPrompt({ id: 'review', kind: 'review' })).toContain('outcome "rework"');
     expect(stepPrompt(plan)).not.toContain('outcome "rework"');

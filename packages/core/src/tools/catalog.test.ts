@@ -172,7 +172,7 @@ describe('the tool catalog', () => {
           "kind": "workflow",
           "name": "step_report",
           "properties": {
-            "outcome": "done|failed|rework|needs-input",
+            "outcome": "done|failed|blocked|rework|needs-input",
             "summary": "string",
           },
           "required": [
@@ -237,7 +237,7 @@ describe('the tool catalog', () => {
 describe('the workflow tools', () => {
   it('let a step report its end, and an agent make a step human, never automatic', () => {
     expect(findTool('step_report')?.inputSchema).toMatchObject({
-      properties: { outcome: { enum: ['done', 'failed', 'rework', 'needs-input'] } },
+      properties: { outcome: { enum: ['done', 'failed', 'blocked', 'rework', 'needs-input'] } },
       required: ['outcome', 'summary'],
     });
     expect(findTool('step_require_human')?.inputSchema).toMatchObject({
