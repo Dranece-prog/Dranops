@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { TemplateStep, Workflow, WorkflowTemplate } from '../domain/workflow.js';
 import {
+  addPermissionRequests,
   addStepCost,
   stepCost,
   workflowCost,
@@ -516,5 +517,13 @@ describe('workflowCost', () => {
     expect(workflowCost(applied())).toBeUndefined();
     const w = addStepCost(addStepCost(applied(), 'analysis', 0.1), 'plan', 0.2);
     expect(workflowCost(w)).toBe(0.3);
+  });
+});
+
+describe('addPermissionRequests', () => {
+  it('counts the permission requests a step still met, over its runs', () => {
+    const w = addPermissionRequests(addPermissionRequests(applied(), 'plan', 1), 'plan', 2);
+    expect(w.steps.find((s) => s.id === 'plan')?.permissionRequests).toBe(3);
+    expect(addPermissionRequests(applied(), 'plan', 0)).toEqual(applied());
   });
 });

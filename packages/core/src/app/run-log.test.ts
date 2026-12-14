@@ -146,3 +146,18 @@ describe('runLogEntry', () => {
     expect(entry).toMatchObject({ startedAt: '2026-01-01T11:00:00.000Z', durationMs: 0 });
   });
 });
+
+describe('the steps of the run log', () => {
+  it('carry what each step cost and the permission requests it met', () => {
+    const steps = WORKFLOW.steps.map((s) =>
+      s.id === 'implementation' ? { ...s, costUsd: 1.25, permissionRequests: 2 } : s,
+    );
+    const entry = runLogEntry(
+      { ...WORKFLOW, steps },
+      { outcome: 'finished', endedAt: '2026-01-01T11:00:00.000Z' },
+    );
+    expect(entry.steps[1]).toMatchObject({ costUsd: 1.25, permissionRequests: 2 });
+    expect(entry.steps[0]).not.toHaveProperty('costUsd');
+    expect(entry.steps[0]).not.toHaveProperty('permissionRequests');
+  });
+});

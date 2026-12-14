@@ -609,3 +609,35 @@ describe('the trace of each step', () => {
     );
   });
 });
+
+describe('permission requests', () => {
+  it('counts on each step the permission requests it still met, for the run log', async () => {
+    const ctx = await setup();
+    agentReports(ctx, () => done);
+    const reported = ctx.duringLaunch;
+    ctx.duringLaunch = async (request, instanceId) => {
+      const running = (await workflow(ctx)).steps.find((s) => s.state === 'running');
+      if (running?.id === 'implementation') {
+        ctx.emit(request.sessionId, [
+          { event: 'PermissionRequest', ts: ctx.now(), tool: 'Bash' },
+          { event: 'PermissionRequest', ts: ctx.now(), tool: 'Bash' },
+        ]);
+      }
+      await reported?.(request, instanceId);
+    };
+    await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial');
+    const id = (await instance(ctx)).id;
+    expect((await workflow(ctx)).steps.map((s) => s.permissionRequests)).toEqual([
+      undefined,
+      undefined,
+      2,
+      undefined,
+      undefined,
+    ]);
+    await ok(ctx, 'gate', id, 'delivery', 'approve');
+    await ok(ctx, 'step', id);
+    expect(ctx.runs[0]?.steps.find((s) => s.id === 'implementation')).toMatchObject({
+      permissionRequests: 2,
+    });
+  });
+});
