@@ -51,6 +51,7 @@ dranops start --ticket <KEY-n>                # agent session on a ticket, in th
 dranops start --ticket <KEY-n> --scope review # analyse, implement, test or review only;
                                               #   --effort <level>, --add-project <KEY>
 dranops start --ticket <KEY-n> --dry-run      # what a start would do, changing nothing
+dranops start --free                          # a session with no project, in a folder of its own
 dranops project set <KEY> --github origin     # take the project's tickets from GitHub too
 dranops ticket sync                           # read GitHub issues and pull requests (through gh)
 dranops ticket list --filter "label:bug -assignee:@me"  # remembered per project
@@ -82,6 +83,18 @@ status line that report its events to Dranops: this is how a pending permission
 request is seen. Your own hooks keep running and your own status line is still
 shown.
 
+A session started by Dranops also gets Dranops' tools (`--mcp-config`, next to
+your own tool servers): it can list instances, projects, tickets and agents,
+preview a start, write notes and notify you. What would act, such as starting a
+session, creating an agent or syncing tickets, it can only propose: the
+proposal waits as a card in the desktop app until you approve or reject it, and
+the agent reads your decision. The tools answer only while the desktop app
+runs; otherwise they say so at once. On a ticket, a session runs as your
+`project-manager` agent when you have one (`dranops agent proposals` offers
+it): it hands each step to the agent that fits. `--no-manager` or `--agent`
+choose otherwise. A session in a worktree, or on a ticket of several projects,
+is given the projects' agents it would not find in its folder.
+
 For a project inside WSL, the session runs with the agent CLI of the
 distribution when it has one, otherwise with the Windows one;
 `dranops project set <KEY> --agent-side windows|wsl|auto` chooses. The Windows
@@ -105,6 +118,11 @@ you and the window is not looking at it. Ctrl+Shift+J goes to the session
 waiting the longest. "Open in terminal" (Windows) resumes a session in Windows
 Terminal, or in a console window; it needs Node.js on the PATH. The language
 follows `dranops config language`. The installer is not signed.
+
+The Agents button lists your agents and each project's, and proposes the
+missing ones, created only once you have read them. Proposals from agents show
+above the lists: Review opens the launch card or the agent form filled with the
+proposal, so nothing happens until you start or create it there.
 
 ## Layout
 
