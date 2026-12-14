@@ -303,4 +303,22 @@ describe('a session that delegates to a sub-agent', () => {
     const plain = { ...delegating, delegating: false };
     expect(sessionStatus(plain, undefined, NOW).status).not.toBe('working');
   });
+
+  // The agent CLI may run the sub-agent in the background: the turn has ended.
+  const waiting = facts({
+    midTurn: false,
+    delegating: true,
+    lastAnswerAt: ago(60),
+    lastActivityAt: ago(5 * 60),
+  });
+
+  it('is working after its turn while a sub-agent it launched in the background works', () => {
+    expect(sessionStatus(waiting, undefined, NOW)).toEqual({ status: 'working' });
+  });
+
+  it('is no longer working once that sub-agent too has been silent for long', () => {
+    expect(
+      sessionStatus({ ...waiting, lastActivityAt: ago(20 * 60) }, undefined, NOW).status,
+    ).not.toBe('working');
+  });
 });
