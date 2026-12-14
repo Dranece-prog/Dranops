@@ -200,6 +200,32 @@ describe('start with a workflow', () => {
     expect(next?.mode).toBe('resume');
   });
 
+  it('runs a step again when the Dranops that ran it is gone, and waits while it still runs', async () => {
+    const ctx = await setup();
+    await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial');
+    const id = (await instance(ctx)).id;
+    // The terminal running the step was closed: the step stays running, its runner gone.
+    const leftRunning = (runner: number) =>
+      ctx.store.update(workflowsSpec, (items) =>
+        items.map((wf) => ({
+          ...wf,
+          steps: wf.steps.map((s) =>
+            s.id === 'analysis' ? { ...s, state: 'running', runner } : s,
+          ),
+        })),
+      );
+    await leftRunning(ctx.pid);
+    expect(await refused(ctx, 'step', id)).toBe('Step analysis is running already.');
+    await leftRunning(999);
+    agentReports(ctx, () => done);
+    const lines = await ok(ctx, 'step', id);
+    expect(lines[0]).toBe(
+      'The step analysis was left running by a Dranops that has stopped: it runs again.',
+    );
+    expect(ctx.launches.at(1)?.request.prompt).toContain('Step analysis: analyse the ticket');
+    expect((await workflow(ctx)).steps[0]).toMatchObject({ state: 'done', runner: ctx.pid });
+  });
+
   it("takes the user's modes and models from the card as their own choices", async () => {
     const ctx = await setup();
     agentReports(ctx, () => done);

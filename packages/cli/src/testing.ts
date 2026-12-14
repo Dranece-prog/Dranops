@@ -104,6 +104,8 @@ export interface TestContext extends Context {
    * not trust the folder; no SessionStart event is left. True by default.
    */
   sessionStarts?: boolean;
+  /** Processes still running, this one included. */
+  readonly alive: Set<number>;
   readonly launches: {
     request: LaunchRequest;
     cwd: string;
@@ -409,6 +411,9 @@ export function testContext({
       return Promise.resolve();
     },
     stopRequested: () => sleeps >= watchRefreshes,
+    pid: 4242,
+    alive: new Set([4242]),
+    isAlive: (pid) => ctx.alive.has(pid),
   };
   return ctx;
 }

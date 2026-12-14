@@ -520,6 +520,13 @@ describe('workflowCost', () => {
   });
 });
 
+describe('startStep', () => {
+  it('records the process that runs the step, to tell later whether it still does', () => {
+    const wf = unwrap(startStep(applied(), 'analysis', NOW, 4242));
+    expect(state(wf, 'analysis')).toMatchObject({ state: 'running', runs: 1, runner: 4242 });
+  });
+});
+
 describe('addPermissionRequests', () => {
   it('counts the permission requests a step still met, over its runs', () => {
     const w = addPermissionRequests(addPermissionRequests(applied(), 'plan', 1), 'plan', 2);
