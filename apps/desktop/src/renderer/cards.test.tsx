@@ -77,7 +77,7 @@ describe('a card as the form it opens', () => {
   });
 
   it('starts the child of the master that proposed it, under that master', () => {
-    expect(cardChoice({ ...DISPATCH, fromKey: 'm1', fromMaster: true })).toEqual({
+    expect(cardChoice({ ...DISPATCH, fromKey: 'm1', fromRole: 'master' })).toEqual({
       ticket: 'API-1',
       scope: 'review',
       addProjects: ['DOCS'],
@@ -94,5 +94,19 @@ describe('a card as the form it opens', () => {
       prompt: 'You review.',
       tools: ['Read', 'Grep'],
     });
+  });
+});
+
+describe('the origin of a card', () => {
+  it('names the role of the session that proposed it', () => {
+    const markup = renderToStaticMarkup(
+      <CardsStrip
+        cards={[{ ...DISPATCH, from: undefined, fromRole: 'orchestrator' }]}
+        t={translator('fr')}
+        onReview={noop}
+        onReject={noop}
+      />,
+    );
+    expect(markup).toContain('orchestrateur');
   });
 });

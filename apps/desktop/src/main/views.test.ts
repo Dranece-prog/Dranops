@@ -317,7 +317,32 @@ describe('withFeatures', () => {
       reason: 'WEB-2 has no child yet.',
       proposal: { ticket: 'WEB-2' },
     };
-    expect(cardViews([card], shown)[0]).toMatchObject({ fromKey: 'm', fromMaster: true });
-    expect(cardViews([{ ...card, instanceId: 'c1' }], shown)[0]?.fromMaster).toBeUndefined();
+    expect(cardViews([card], shown)[0]).toMatchObject({ fromKey: 'm', fromRole: 'master' });
+    expect(cardViews([{ ...card, instanceId: 'c1' }], shown)[0]?.fromRole).toBeUndefined();
+  });
+});
+
+describe('cardViews, from a session that coordinates', () => {
+  it('names its role, never its raw id, when it has no ticket or title', () => {
+    const orchestrator: InstanceView = {
+      key: 'o1',
+      instanceId: 'o1',
+      sessionId: 's-o1',
+      environment: 'host',
+      status: 'idle',
+      role: 'orchestrator',
+    };
+    const card = {
+      id: 'card-1',
+      kind: 'dispatch' as const,
+      state: 'waiting' as const,
+      createdAt: NOW,
+      instanceId: 'o1',
+      reason: 'WEB-2 waits.',
+      proposal: { ticket: 'WEB-2' },
+    };
+    const view = cardViews([card], [orchestrator])[0];
+    expect(view).toMatchObject({ fromKey: 'o1', fromRole: 'orchestrator' });
+    expect(view?.from).toBeUndefined();
   });
 });
