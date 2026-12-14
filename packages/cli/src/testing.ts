@@ -15,6 +15,8 @@ import {
   type HookEvent,
   type LaunchRequest,
   type Result,
+  type RunLogEntry,
+  type ChangeSummary,
   type SessionFacts,
   type StatusFile,
 } from '@dranops/core';
@@ -63,6 +65,8 @@ function describePlan(plan: WorktreePlan): string {
 export interface TestContext extends Context {
   /** gh calls, as "<environment>: <arguments>", in order. */
   readonly ghCalls: string[];
+  /** The run log's lines, in order. */
+  readonly runs: RunLogEntry[];
   /** Branch changes, worktrees and fetches asked of the fake git, in order. */
   readonly gitCalls: string[];
   /** Free sessions' folders made so far. */
@@ -84,6 +88,8 @@ export interface TestContext extends Context {
   readonly setDistros: (running: readonly string[]) => void;
   /** Pretends the agent CLI of a side was updated. */
   readonly setAgentVersion: (environment: string, version: string) => void;
+  /** Adds hook events to a session, as its hooks would. */
+  readonly emit: (sessionId: string, events: readonly HookEvent[]) => void;
   /** Number of sleeps so far (one per watch refresh). */
   readonly sleeps: () => number;
   /** Launches asked of the agent CLI, in order. */
@@ -91,6 +97,15 @@ export interface TestContext extends Context {
   readonly agentFiles: Record<string, string>;
   /** Called on each definition file read, to change the world behind the command's back. */
   onAgentFileRead?: (file: string) => void;
+  /** Runs while a launched session is open, as the agent would (a step reporting through the tools). */
+  duringLaunch?: (request: LaunchRequest, instanceId: string, stop?: AbortSignal) => Promise<void>;
+  /**
+   * False: a launch leaves without starting its session, as when the user does
+   * not trust the folder; no SessionStart event is left. True by default.
+   */
+  sessionStarts?: boolean;
+  /** Processes still running, this one included. */
+  readonly alive: Set<number>;
   readonly launches: {
     request: LaunchRequest;
     cwd: string;
@@ -111,6 +126,8 @@ export interface TestSetup {
   readonly gitStates?: Readonly<Record<string, GitState>>;
   /** "<environment> <root>" → the URL of its origin. */
   readonly remotes?: Readonly<Record<string, string>>;
+  /** "<environment> <root> <base>" → what the branch changed since its base. */
+  readonly diffs?: Readonly<Record<string, ChangeSummary>>;
   /**
    * gh's answers by its arguments joined with spaces: what it prints, or why
    * it fails. Arguments it was not given an answer for fail.
@@ -155,6 +172,7 @@ export function testContext({
   repos = {},
   branches = {},
   gitStates = {},
+  diffs = {},
   gitFailures = {},
   remotes = {},
   gh = {},
@@ -193,6 +211,7 @@ export function testContext({
       baseBranch: (root) => Promise.resolve(branches[`${env} ${root}`]),
       state: (root) => Promise.resolve(gitStates[`${env} ${root}`]),
       remoteUrl: (root) => Promise.resolve(remotes[`${env} ${root}`]),
+      diff: (root, base) => Promise.resolve(diffs[`${env} ${root} ${base}`]),
       switchTo: (root, plan) => {
         const failure = gitFailures[`${env} ${root}`];
         if (failure !== undefined) return Promise.resolve(fail(failure));
@@ -233,9 +252,15 @@ export function testContext({
   const folderSizes = new Map<string, number>();
   const launches: TestContext['launches'] = [];
   const ghCalls: string[] = [];
+  const runs: RunLogEntry[] = [];
   const ctx: TestContext = {
     launches,
     ghCalls,
+    runs,
+    runLog: (entry) => {
+      runs.push(entry);
+      return Promise.resolve();
+    },
     gh: (environment, args) => {
       const joined = args.join(' ');
       ghCalls.push(`${formatEnvironment(environment)}: ${joined}`);
@@ -289,6 +314,12 @@ export function testContext({
           ts: '2026-01-01T00:00:00.000Z',
           instance: where.instanceId,
         }));
+      } else if (ctx.sessionStarts !== false) {
+        // An interactive session that starts leaves its SessionStart, like the real hooks.
+        eventsNow[request.sessionId] = [
+          ...(eventsNow[request.sessionId] ?? []),
+          { event: 'SessionStart', ts: '2026-01-01T00:00:00.000Z', instance: where.instanceId },
+        ];
       }
       launches.push({
         request,
@@ -297,7 +328,10 @@ export function testContext({
         environment: where.environment,
         ...(where.wsl ? { wsl: where.wsl } : {}),
       });
-      return Promise.resolve(ok(launchExit));
+      const during = ctx.duringLaunch;
+      return during === undefined
+        ? Promise.resolve(ok(launchExit))
+        : during(request, where.instanceId, where.stop).then(() => ok(launchExit));
     },
     wslAgent: (distro) => Promise.resolve(wslAgents[distro]),
     lines,
@@ -307,6 +341,9 @@ export function testContext({
     io: { out: (l) => lines.push(l), err: (l) => errors.push(l) },
     store: new MemoryStore(),
     git,
+    emit: (sessionId, more) => {
+      eventsNow[sessionId] = [...(eventsNow[sessionId] ?? []), ...more];
+    },
     setDistros: (running) => {
       runningNow = [...running];
     },
@@ -374,6 +411,9 @@ export function testContext({
       return Promise.resolve();
     },
     stopRequested: () => sleeps >= watchRefreshes,
+    pid: 4242,
+    alive: new Set([4242]),
+    isAlive: (pid) => ctx.alive.has(pid),
   };
   return ctx;
 }

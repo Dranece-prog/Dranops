@@ -21,6 +21,18 @@ import type { TerminalLayout } from '../app/layouts.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
 import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
+import {
+  ACCESS_LEVELS,
+  CHANGE_AUTHORS,
+  checkTemplate,
+  STEP_KINDS,
+  STEP_MODES,
+  STEP_STATES,
+  SUGGESTED_REVIEWS,
+  WORKFLOW_EVENT_KINDS,
+  type Workflow,
+  type WorkflowTemplate,
+} from '../domain/workflow.js';
 import type { CollectionSpec } from './collection.js';
 
 const isEnvironment: Check = (v) => {
@@ -276,6 +288,114 @@ export const notesSpec: CollectionSpec<Note> = {
         ticket: isNonEmptyString,
       },
       ['instanceId', 'ticket'],
+    ),
+  ),
+};
+
+const isPositive: Check = (v) =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 ? undefined : 'expected a count';
+
+const isAmount: Check = (v) =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 ? undefined : 'expected an amount';
+
+const STEP_FIELDS = {
+  id: isNonEmptyString,
+  kind: isOneOf([...STEP_KINDS]),
+  mode: isOneOf([...STEP_MODES]),
+  permissions: object({ access: isOneOf([...ACCESS_LEVELS]), allow: arrayOf(isNonEmptyString) }, [
+    'allow',
+  ]),
+  agent: isNonEmptyString,
+  model: isNonEmptyString,
+  title: isString,
+  prompt: isString,
+};
+const STEP_OPTIONAL = ['agent', 'model', 'title', 'prompt'];
+
+const isTemplate: Check = (v) => {
+  const problem = object(
+    {
+      id: isNonEmptyString,
+      name: isString,
+      description: isString,
+      projectId: isNonEmptyString,
+      version: isPositive,
+      steps: arrayOf(object(STEP_FIELDS, STEP_OPTIONAL)),
+    },
+    ['description', 'projectId'],
+  )(v);
+  if (problem !== undefined) return problem;
+  const runs = checkTemplate(v as WorkflowTemplate);
+  return runs.ok ? undefined : runs.error;
+};
+
+/** Workflow templates the user saved; the shipped ones come with the agent adapter. */
+export const templatesSpec: CollectionSpec<WorkflowTemplate> = {
+  name: 'templates',
+  version: 1,
+  migrations: {},
+  validate: validator<WorkflowTemplate>(isTemplate),
+};
+
+/** The workflow of each instance that follows one. */
+export const workflowsSpec: CollectionSpec<Workflow> = {
+  name: 'workflows',
+  version: 1,
+  migrations: {},
+  validate: validator<Workflow>(
+    object(
+      {
+        instanceId: isNonEmptyString,
+        template: object({ id: isNonEmptyString, name: isString, version: isPositive }),
+        steps: arrayOf(
+          object(
+            {
+              ...STEP_FIELDS,
+              state: isOneOf([...STEP_STATES]),
+              modeBy: isOneOf([...CHANGE_AUTHORS]),
+              modelBy: isOneOf([...CHANGE_AUTHORS]),
+              runs: isPositive,
+              feedback: isString,
+              summary: isString,
+              approved: isBoolean,
+              costUsd: isAmount,
+              permissionRequests: isPositive,
+              runner: isPositive,
+            },
+            [
+              ...STEP_OPTIONAL,
+              'feedback',
+              'summary',
+              'approved',
+              'costUsd',
+              'permissionRequests',
+              'runner',
+            ],
+          ),
+          { nonEmpty: true },
+        ),
+        events: arrayOf(
+          object(
+            {
+              at: isNonEmptyString,
+              by: isOneOf([...CHANGE_AUTHORS]),
+              stepId: isNonEmptyString,
+              kind: isOneOf([...WORKFLOW_EVENT_KINDS]),
+              value: isString,
+              reason: isString,
+            },
+            ['reason'],
+          ),
+        ),
+        suggestions: arrayOf(
+          object({
+            review: isOneOf([...SUGGESTED_REVIEWS]),
+            reason: isString,
+            followed: isBoolean,
+          }),
+        ),
+      },
+      ['template', 'suggestions'],
     ),
   ),
 };

@@ -66,8 +66,10 @@ export function reasonText(instance: InstanceView, t: Translate): string | undef
       return instance.detail !== undefined
         ? t('reason.permission', { tool: instance.detail })
         : t('reason.permission-any');
-    case 'needs-you:question':
-      return t('reason.question');
+    case 'needs-you:question': {
+      const gate = instance.workflow?.steps.find((s) => s.state === 'waiting');
+      return gate !== undefined ? t('reason.gate', { step: gate.id }) : t('reason.question');
+    }
     case 'needs-you:interrupted':
       return t('reason.interrupted');
     case 'unread':

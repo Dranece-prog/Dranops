@@ -38,6 +38,16 @@ import { handleAll, push } from './ipc.js';
 import { ptyClient, type HostPort } from './pty-client.js';
 import type { HostEvent } from './pty-host.js';
 import { realSource } from './real-source.js';
+import {
+  addSuggestedReview,
+  approveWorkflowCard,
+  decideStep,
+  saveAsTemplate,
+  saveTemplate,
+  setStepMode,
+  setStepModel,
+  skipWorkflowStep,
+} from './workflow-actions.js';
 import { answerTool, type ToolCaller } from './tool-answers.js';
 import { serveTools, type ToolServer } from './tool-server.js';
 import { passScheduler } from './scheduler.js';
@@ -338,7 +348,8 @@ function start(): void {
         now: () => new Date().toISOString(),
       });
       // A new card shows at once.
-      if (name.startsWith('propose_') && answer.isError !== true) scheduler.trigger();
+      // A new card, or a step's end, shows at once.
+      if (/^(propose|step)_/.test(name) && answer.isError !== true) scheduler.trigger();
       return answer;
     }).then((result) => {
       if (result.ok) tools = result.server;
@@ -400,6 +411,17 @@ function start(): void {
   }
 
   const unknown = (): Outcome => ({ ok: false, error: { key: 'error.gone' } });
+  const workflowCtx = {
+    source,
+    newId: (prefix: string) => `${prefix}-${randomUUID().slice(0, 8)}`,
+    now: () => new Date().toISOString(),
+  };
+  /** A change the window shows at once. */
+  const afterPass = async <T>(change: Promise<T>): Promise<T> => {
+    const result = await change;
+    scheduler.trigger();
+    return result;
+  };
   /** An instance of the last overview: the window only names those. */
   const known = (key: unknown): key is string =>
     typeof key === 'string' &&
@@ -447,6 +469,11 @@ function start(): void {
       // What comes over IPC is checked, whatever its type says.
       const states: readonly unknown[] = ['approved', 'rejected'];
       if (typeof id !== 'string' || !states.includes(state)) return unknown();
+      // An approved change of a workflow applies before the card is decided.
+      const card = (await source.cards()).find((c) => c.id === id);
+      if (card?.kind === 'workflow' && state === 'approved') {
+        return afterPass(approveWorkflowCard(workflowCtx, id));
+      }
       const result = await source.decideCard(
         id,
         state,
@@ -479,6 +506,47 @@ function start(): void {
     'instance:launch': (choice) => workspace.launch(cleanChoice(choice)),
     'launch:preview': (choice) => source.previewStart(cleanChoice(choice)),
     'instance:resume': (key) => (known(key) ? workspace.resume(key) : unknown()),
+    'workflow:run': (key) => (known(key) ? workspace.runStep(key) : unknown()),
+    'workflow:gate': async (key, stepId, decision, comment) => {
+      if (!known(key) || typeof stepId !== 'string') return unknown();
+      // What comes over IPC is checked, whatever its type says.
+      const decisions: readonly unknown[] = ['approve', 'rework'];
+      if (!decisions.includes(decision)) return unknown();
+      const decided = await decideStep(
+        workflowCtx,
+        key,
+        stepId,
+        decision,
+        typeof comment === 'string' ? comment : undefined,
+      );
+      scheduler.trigger();
+      if (!decided.ok) return decided;
+      return decided.runNext ? workspace.runStep(key) : { ok: true };
+    },
+    'workflow:mode': (key, stepId, mode) =>
+      known(key) && typeof stepId === 'string' && typeof mode === 'string'
+        ? afterPass(setStepMode(workflowCtx, key, stepId, mode))
+        : unknown(),
+    'workflow:model': (key, stepId, model) =>
+      known(key) && typeof stepId === 'string' && typeof model === 'string'
+        ? afterPass(setStepModel(workflowCtx, key, stepId, model))
+        : unknown(),
+    'workflow:skip': (key, stepId) =>
+      known(key) && typeof stepId === 'string'
+        ? afterPass(skipWorkflowStep(workflowCtx, key, stepId))
+        : unknown(),
+    'workflow:add-review': (key, review) =>
+      known(key) && typeof review === 'string'
+        ? afterPass(addSuggestedReview(workflowCtx, key, review, language()))
+        : unknown(),
+    'workflow:save-template': (key, name) =>
+      known(key) && typeof name === 'string'
+        ? afterPass(saveAsTemplate(workflowCtx, key, name))
+        : unknown(),
+    'templates:save': (draft) =>
+      typeof (draft as unknown) === 'object' && (draft as unknown) !== null
+        ? afterPass(saveTemplate(workflowCtx, draft))
+        : Promise.resolve({ ok: false, error: { key: 'error.gone' } } as const),
     'instance:stop-session': (key) => {
       workspace.stopSession(key);
       return undefined;

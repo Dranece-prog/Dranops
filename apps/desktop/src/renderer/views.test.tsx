@@ -35,6 +35,8 @@ function overview(instances: InstanceView[]): Overview {
     ticketSyncs: [],
     ticketFilters: {},
     efforts: [],
+    templates: [],
+    models: [],
     instances,
     quotas: [],
     cards: [],
@@ -93,6 +95,30 @@ describe('instance list', () => {
     expect(shown).toBe(
       'Needs you (2) ? question API-1 1h * unread WEB-2 10m Working (1) > working WEB-1 2m Put aside or ended (1) z sleeping DOC-1',
     );
+  });
+
+  it('says which step of a workflow waits for the user', () => {
+    const gate = view('g', 'needs-you:question', {
+      ticketId: 'API-1',
+      workflow: {
+        stage: 'review',
+        next: 'wait',
+        steps: [
+          {
+            id: 'review',
+            kind: 'review',
+            mode: 'human',
+            state: 'waiting',
+            modeBy: 'template',
+            runs: 1,
+          },
+        ],
+      },
+    });
+    const html = renderToStaticMarkup(
+      <InstanceDetail instance={gate} now={NOW} t={en} onOpenTerminal={() => undefined} />,
+    );
+    expect(html).toContain('step review waits for your decision');
   });
 
   it('lists what needs the user by the oldest wait first, whatever the reason', () => {

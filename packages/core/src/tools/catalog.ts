@@ -16,8 +16,11 @@ export interface ToolProperty {
 export interface ToolDefinition {
   readonly name: string;
   readonly description: string;
-  /** `read` answers from what Dranops knows; `propose` makes a card; `note` and `notify` record or tell. */
-  readonly kind: 'read' | 'propose' | 'note' | 'notify';
+  /**
+   * `read` answers from what Dranops knows; `propose` makes a card; `note` and
+   * `notify` record or tell; `workflow` reports on the step a session runs.
+   */
+  readonly kind: 'read' | 'propose' | 'note' | 'notify' | 'workflow';
   readonly inputSchema: {
     readonly type: 'object';
     readonly properties: Readonly<Record<string, ToolProperty>>;
@@ -185,6 +188,49 @@ export const TOOLS: readonly ToolDefinition[] = [
     'read',
     'Reads the notes written on a ticket, or on this instance, newest first.',
     { ticket: text('A ticket code; absent: this instance’s notes.') },
+  ),
+  tool(
+    'step_report',
+    'workflow',
+    'Reports the end of the workflow step this session runs, as its prompt asks. Dranops then starts the next step, or waits for the user at a gate: stop after reporting.',
+    {
+      outcome: text(
+        '"done" when the step did its work; "failed" when the work did not succeed, saying why (it runs again on a more capable model); "blocked" when something outside the work stops you, such as a missing remote, access or tool, which a more capable model would not fix (the user decides); "rework" (reviews only) when the work must change, saying what; "needs-input" when you asked the user something in the session.',
+        ['done', 'failed', 'blocked', 'rework', 'needs-input'],
+      ),
+      summary: text('What was done or found, for the user and the next steps: a few sentences.'),
+    },
+    ['outcome', 'summary'],
+  ),
+  tool(
+    'workflow_recommend',
+    'workflow',
+    "Gives the analysis' recommendation for the rest of this workflow, before its step_report. Changes that make it safer (a step made human, a more capable model, a check added) apply at once and the user is told; changes that make it more automatic or cheaper (a step made automatic, a cheaper model, a step skipped) become a card the user decides. The user's own choices stay.",
+    {
+      complexity: text('How hard the ticket is.', ['trivial', 'standard', 'critical']),
+      reason: text('Why, in one or two sentences, for the user.'),
+      modes: texts(
+        'Steps whose mode should change, as step=auto or step=human, each optionally followed by ": reason".',
+      ),
+      models: texts(
+        'Steps whose model should change, as step=model, each optionally followed by ": reason".',
+      ),
+      skip: texts('Steps not worth running, each optionally followed by ": reason".'),
+      add: texts(
+        'Checks to add before the delivery: review, security-review, unit-tests or manual-test.',
+      ),
+    },
+    ['reason'],
+  ),
+  tool(
+    'step_require_human',
+    'workflow',
+    'Makes an automatic step of this workflow (this one or a later one) wait for the user, when you see a risk the user should judge: it then stops at a gate. Use it for a real risk, not by habit. No tool makes a step automatic: only the user does.',
+    {
+      step: text('The step to make human, as named in the workflow.'),
+      reason: text('The risk, in one or two sentences, for the user who decides.'),
+    },
+    ['step', 'reason'],
   ),
   tool(
     'card_status',

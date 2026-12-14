@@ -3,6 +3,7 @@
 import type { JobScope } from '../domain/scope.js';
 import type { Language } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
+import type { StepKind, SuggestedReview, TemplateStep } from '../domain/workflow.js';
 
 /** Beyond this a description is cut: a command line on Windows holds 32,767 characters. */
 export const MAX_TICKET_BODY = 20_000;
@@ -81,9 +82,11 @@ export function ticketPrompt(
     readonly request?: string;
     readonly otherFolders?: readonly string[];
     readonly scope?: JobScope;
+    /** False: the ticket alone, a workflow step saying what to do. */
+    readonly ask?: boolean;
   } = {},
 ): string {
-  const { language = 'en', request, otherFolders = [], scope = 'full' } = options;
+  const { language = 'en', request, otherFolders = [], scope = 'full', ask = true } = options;
   const texts = TICKET_TEXTS[language];
   const body = ticket.body.trim();
   const description =
@@ -106,7 +109,159 @@ export function ticketPrompt(
     request === undefined || scope !== 'full' ? texts.handle(heading) : texts.about(heading),
     `${description}\n${source}`,
     ...(otherFolders.length > 0 ? [`${texts.otherFolders}\n${folders}`] : []),
-    ...asked,
+    ...(ask ? asked : []),
+  ].join('\n\n');
+}
+
+interface StepTexts {
+  readonly step: (id: string, instruction: string) => string;
+  readonly kinds: Readonly<Record<Exclude<StepKind, 'custom'>, string>>;
+  readonly again: string;
+  readonly report: string;
+  readonly rework: string;
+  /** The analysis recommends the rest of the workflow, given its steps and the models. */
+  readonly recommend: (steps: string, models: string) => string;
+}
+
+const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
+  en: {
+    step: (id, instruction) => `Step ${id}: ${instruction}`,
+    kinds: {
+      analysis:
+        'analyse the ticket and the code it concerns: what has to change, the risks, and how hard it is. Do not change any file.',
+      plan: "write the plan of the change, in the order you would make it, with the files it touches and how it will be checked by the project's tests (the tests to add or change, not commands to try by hand). Do not change any file yet.",
+      implementation:
+        "make the change, following the plan agreed earlier in this conversation. Keep it small. Check it by running the project's tests; if none covers the change, add one rather than trying the code by hand. Commit it on the current branch.",
+      'unit-tests':
+        'write or complete the unit tests of the change, run them, and commit them on the current branch.',
+      review:
+        'review the changes made on this branch, compared with its base branch, and list the problems, most serious first. Do not change any file.',
+      'security-review':
+        'review the changes made on this branch for security: secrets, injections, permissions and unsafe input. Do not change any file.',
+      'manual-test': 'the user tests the change by hand.',
+      delivery: 'deliver the work: push the branch to its remote. Do nothing else.',
+    },
+    again: 'This step runs again. Work from this:',
+    report:
+      'When the step is done, call the tool mcp__dranops__step_report with outcome "done" and a short summary; if you cannot do it, outcome "failed" with the reason; if something outside the work stops you (a missing remote, access or tool), outcome "blocked" with what the user must do. Do not go on to the next step: Dranops starts it.',
+    rework: 'If the work must change, report outcome "rework" and say what to change.',
+    recommend: (steps, models) =>
+      `Then recommend the rest of the workflow with the tool mcp__dranops__workflow_recommend: the complexity, a reason, and only the changes worth making (modes, models, steps to skip, checks to add). The steps: ${steps}. The models, cheapest first: ${models}.`,
+  },
+  fr: {
+    step: (id, instruction) => `Étape ${id} : ${instruction}`,
+    kinds: {
+      analysis:
+        'analyse le ticket et le code qu’il concerne : ce qui doit changer, les risques, et la difficulté. Ne modifie aucun fichier.',
+      plan: 'écris le plan du changement, dans l’ordre où tu le ferais, avec les fichiers qu’il touche et la façon dont il sera vérifié par les tests du projet (les tests à ajouter ou à modifier, pas des commandes à essayer à la main). Ne modifie encore aucun fichier.',
+      implementation:
+        'fais le changement en suivant le plan convenu plus haut dans cette conversation. Garde-le petit. Vérifie-le en lançant les tests du projet ; si aucun ne couvre le changement, ajoutes-en un plutôt que d’essayer le code à la main. Commite-le sur la branche courante.',
+      'unit-tests':
+        'écris ou complète les tests unitaires du changement, lance-les, et commite-les sur la branche courante.',
+      review:
+        'relis les changements faits sur cette branche, par rapport à sa branche de base, et liste les problèmes, les plus graves d’abord. Ne modifie aucun fichier.',
+      'security-review':
+        'relis les changements faits sur cette branche du point de vue de la sécurité : secrets, injections, permissions et entrées non sûres. Ne modifie aucun fichier.',
+      'manual-test': 'l’utilisateur teste le changement à la main.',
+      delivery: 'livre le travail : pousse la branche sur son dépôt distant. Ne fais rien d’autre.',
+    },
+    again: 'Cette étape tourne à nouveau. Pars de ceci :',
+    report:
+      'Quand l’étape est faite, appelle l’outil mcp__dranops__step_report avec outcome "done" et un court résumé ; si tu ne peux pas la faire, outcome "failed" avec la raison ; si un obstacle extérieur au travail t’arrête (un remote, un accès ou un outil qui manque), outcome "blocked" avec ce que l’utilisateur doit faire. Ne passe pas à l’étape suivante : Dranops la lance.',
+    rework: 'Si le travail doit changer, rapporte outcome "rework" et dis quoi changer.',
+    recommend: (steps, models) =>
+      `Puis recommande la suite du workflow avec l’outil mcp__dranops__workflow_recommend : la complexité, une raison, et seulement les changements utiles (modes, modèles, étapes à sauter, vérifications à ajouter). Les étapes : ${steps}. Les modèles, du moins cher au plus capable : ${models}.`,
+  },
+};
+
+const REWORKING: readonly StepKind[] = ['review', 'security-review'];
+
+/**
+ * The message that starts a workflow step: the ticket on the job's first step,
+ * what the step does, what to work from when it runs again, and how to report.
+ */
+const REVIEW_FOCUS: Readonly<
+  Record<Language, Record<'performance' | 'dead-code', { title: string; prompt: string }>>
+> = {
+  en: {
+    performance: {
+      title: 'Performance review',
+      prompt:
+        'review the changes made on this branch for performance: slow paths, repeated work, blocking calls and queries in loops. Do not change any file.',
+    },
+    'dead-code': {
+      title: 'Dead-code review',
+      prompt:
+        'review the changes made on this branch for dead code: debugging left in, code commented out, unused functions and leftovers to remove. Do not change any file.',
+    },
+  },
+  fr: {
+    performance: {
+      title: 'Revue des performances',
+      prompt:
+        'relis les changements faits sur cette branche du point de vue des performances : chemins lents, travail répété, appels bloquants et requêtes dans des boucles. Ne modifie aucun fichier.',
+    },
+    'dead-code': {
+      title: 'Revue du code mort',
+      prompt:
+        'relis les changements faits sur cette branche à la recherche de code mort : traces de débogage, code commenté, fonctions inutilisées et restes à enlever. Ne modifie aucun fichier.',
+    },
+  },
+};
+
+/**
+ * The step of a suggested review: the security review is a step kind of its
+ * own; the others are custom steps with their title and prompt.
+ */
+export function reviewStep(
+  review: SuggestedReview,
+  language: Language = 'en',
+): Pick<TemplateStep, 'id' | 'kind' | 'title' | 'prompt'> {
+  if (review === 'security') return { id: 'security-review', kind: 'security-review' };
+  const focus = REVIEW_FOCUS[language][review];
+  return { id: `${review}-review`, kind: 'custom', title: focus.title, prompt: focus.prompt };
+}
+
+export function stepPrompt(
+  step: Pick<TemplateStep, 'id' | 'kind' | 'prompt'>,
+  options: {
+    readonly language?: Language;
+    /** The ticket's prompt, on the job's first step. */
+    readonly ticket?: string;
+    /** A rework's comment or the failure, when the step runs again. */
+    readonly feedback?: string;
+    /** The workflow's steps and the models, for the analysis to recommend on. */
+    readonly workflow?: {
+      readonly steps: readonly {
+        readonly id: string;
+        readonly mode: string;
+        readonly model?: string;
+      }[];
+      readonly models: readonly string[];
+    };
+  } = {},
+): string {
+  const texts = STEP_TEXTS[options.language ?? 'en'];
+  const instruction = step.kind === 'custom' ? (step.prompt ?? '') : texts.kinds[step.kind];
+  const report = REWORKING.includes(step.kind) ? `${texts.report} ${texts.rework}` : texts.report;
+  return [
+    ...(options.ticket !== undefined ? [options.ticket] : []),
+    texts.step(step.id, instruction),
+    ...(options.feedback !== undefined ? [`${texts.again}\n${options.feedback}`] : []),
+    ...(step.kind === 'analysis' && options.workflow !== undefined
+      ? [
+          texts.recommend(
+            options.workflow.steps
+              .map(
+                (s) =>
+                  `${s.id} (${[s.mode, ...(s.model !== undefined ? [s.model] : [])].join(', ')})`,
+              )
+              .join(', '),
+            options.workflow.models.join(', '),
+          ),
+        ]
+      : []),
+    report,
   ].join('\n\n');
 }
 

@@ -11,10 +11,12 @@ import type {
   Outcome,
   ProjectView,
   StartPreviewView,
+  TemplateView,
   TicketView,
 } from '../shared/contract.js';
 import type { Translate } from '../shared/i18n.js';
 import { Data } from './views.js';
+import { WorkflowChoice } from './workflow.js';
 
 /** The job scopes, as the command line names them; `full` is the default. */
 export const SCOPES = ['full', 'analyse', 'implement', 'test', 'review'] as const;
@@ -205,6 +207,8 @@ export function DispatchCard({
   projects,
   tickets,
   efforts,
+  templates = [],
+  models = [],
   initial,
   t,
   preview,
@@ -212,10 +216,14 @@ export function DispatchCard({
   onCancel,
   onAnother,
   onFetch,
+  onEditTemplates,
 }: {
   readonly projects: readonly ProjectView[];
   readonly tickets: readonly TicketView[];
   readonly efforts: readonly string[];
+  /** Workflow templates a ticket's instance can follow, and the models of its steps. */
+  readonly templates?: readonly TemplateView[];
+  readonly models?: readonly string[];
   readonly initial: LaunchChoice;
   readonly t: Translate;
   /** The command line's dry run for a choice. */
@@ -226,6 +234,7 @@ export function DispatchCard({
   readonly onAnother: (choice: LaunchChoice) => void;
   /** Fetches origin for a project, when the user asks. */
   readonly onFetch: (project: string) => Promise<Outcome>;
+  readonly onEditTemplates?: () => void;
 }) {
   const [choice, setChoice] = useState<LaunchChoice>(initial);
   const [result, setResult] = useState<{ for: string; value: PreviewResult } | undefined>();
@@ -332,7 +341,15 @@ export function DispatchCard({
               onChange={(event) => {
                 const id = event.target.value;
                 setChoice((before) => {
-                  const rest = omit(before, 'ticket', 'addProjects', 'withoutProjects', 'branch');
+                  // A workflow runs on a ticket: none, no workflow.
+                  const rest = omit(
+                    before,
+                    'ticket',
+                    'addProjects',
+                    'withoutProjects',
+                    'branch',
+                    ...(id === '' ? (['workflow', 'modes', 'stepModels'] as const) : []),
+                  );
                   return id === '' ? rest : { ...rest, ticket: id };
                 });
               }}
@@ -483,6 +500,18 @@ export function DispatchCard({
               </select>
             )}
           </fieldset>
+        )}
+        {choice.ticket !== undefined && templates.length > 0 && (
+          <WorkflowChoice
+            templates={templates}
+            models={models}
+            choice={choice}
+            t={t}
+            onChange={setChoice}
+            onEditTemplates={() => {
+              onEditTemplates?.();
+            }}
+          />
         )}
         <label>
           {t('launch.prompt')}

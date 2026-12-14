@@ -140,6 +140,20 @@ export async function sessionAgent(
   return known.some((d) => d.name === PROJECT_MANAGER) ? PROJECT_MANAGER : undefined;
 }
 
+/** The names of the agents a session on this side, in these projects, can run as. */
+export async function definedAgentNames(
+  ctx: Context,
+  side: Environment,
+  projects: readonly Project[],
+): Promise<string[]> {
+  const userFolder = await ctx.definitions.userFolder(side);
+  const names = [
+    ...(userFolder !== undefined ? await definitionsIn(ctx, userFolder) : []),
+    ...(await Promise.all(projects.map((p) => folderAgents(ctx, p.environment, p.path)))).flat(),
+  ].map((d) => d.name);
+  return [...new Set(names)];
+}
+
 /**
  * The projects' agents a session would not see: the agent CLI reads the agents
  * of its working folder only, so a worktree misses the project folder's

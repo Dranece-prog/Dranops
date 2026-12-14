@@ -12,6 +12,8 @@ export function runInTerminal(
     readonly env: NodeJS.ProcessEnv;
     /** Not the user's terminal: no input, and the output is dropped (a non-interactive run). */
     readonly detached?: boolean;
+    /** Ends the program when aborted: a workflow step whose report came. */
+    readonly signal?: AbortSignal;
   },
 ): Promise<number> {
   const ignore = (): void => undefined;
@@ -33,9 +35,15 @@ export function runInTerminal(
       restore();
       reject(error);
     });
+    const stop = (): void => {
+      child.kill();
+    };
+    options.signal?.addEventListener('abort', stop, { once: true });
     child.once('exit', (code) => {
+      options.signal?.removeEventListener('abort', stop);
       restore();
-      resolve(code ?? 1);
+      // Ended on purpose: as if the user had left it.
+      resolve(options.signal?.aborted === true ? 0 : (code ?? 1));
     });
   });
 }

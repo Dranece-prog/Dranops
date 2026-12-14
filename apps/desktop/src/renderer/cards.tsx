@@ -51,6 +51,7 @@ const KIND_KEY = {
   dispatch: 'cards.kind-dispatch',
   agent: 'cards.kind-agent',
   sync: 'cards.kind-sync',
+  workflow: 'cards.kind-workflow',
 } as const;
 
 export function CardsStrip({
@@ -102,7 +103,11 @@ export function CardsStrip({
                 onReview(card);
               }}
             >
-              {card.kind === 'sync' ? t('cards.sync') : t('cards.review')}
+              {card.kind === 'sync'
+                ? t('cards.sync')
+                : card.kind === 'workflow'
+                  ? t('cards.apply')
+                  : t('cards.review')}
             </button>{' '}
             <button
               type="button"

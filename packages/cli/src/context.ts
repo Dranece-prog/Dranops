@@ -10,6 +10,8 @@ import type {
   LaunchRequest,
   PathRules,
   Result,
+  RunLogEntry,
+  ChangeSummary,
 } from '@dranops/core';
 
 export interface Io {
@@ -44,6 +46,8 @@ export interface Git {
   /** `git status --porcelain` lines of a worktree; undefined when it is gone. */
   worktreeChanges(place: string): Promise<string[] | undefined>;
   removeWorktree(root: string, place: string, force: boolean): Promise<Result<void>>;
+  /** The files the branch changed since `base`, and the lines it added. */
+  diff(root: string, base: string): Promise<ChangeSummary | undefined>;
 }
 
 /** What was found inside a WSL distribution to run sessions there. */
@@ -60,6 +64,8 @@ export interface LaunchPlace {
   readonly instanceId: string;
   /** Inside a distribution: its agent CLI and the Node.js running Dranops' hooks. */
   readonly wsl?: { readonly agent: string; readonly node: string };
+  /** Ends the agent CLI when aborted: the workflow step it ran has reported. */
+  readonly stop?: AbortSignal;
 }
 
 /** Everything a command touches outside pure logic; replaced by fakes in tests. */
@@ -116,6 +122,8 @@ export interface Context {
   /** Looks for the agent CLI and Node.js in a distribution; undefined when it cannot be reached. */
   readonly wslAgent: (distro: string) => Promise<WslAgentFound | undefined>;
   /** Files written by the hooks of the sessions Dranops started. */
+  /** Adds a line to the run log, when a job ends. */
+  readonly runLog: (entry: RunLogEntry) => Promise<void>;
   readonly hooks: {
     readonly events: (sessionId: string) => Promise<readonly HookEvent[]>;
     /** Cost, context and quota figures the status line left for a session. */
@@ -141,6 +149,10 @@ export interface Context {
   readonly sleep: (ms: number) => Promise<void>;
   /** True once the user asked to stop a long-running command (Ctrl+C). */
   readonly stopRequested: () => boolean;
+  /** This process's id: it is recorded on the workflow step it runs. */
+  readonly pid: number;
+  /** Whether a process still runs. */
+  readonly isAlive: (pid: number) => boolean;
 }
 
 /** Raised by commands for a refusal the user should read; becomes exit code 1. */

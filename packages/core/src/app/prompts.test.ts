@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { isJobScope, JOB_SCOPES, readsOnly, type JobScope } from '../domain/scope.js';
 import { LANGUAGES, parseLanguage } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
-import { MAX_TICKET_BODY, ticketPrompt } from './prompts.js';
+import { STEP_KINDS } from '../domain/workflow.js';
+import { MAX_TICKET_BODY, reviewStep, stepPrompt, ticketPrompt } from './prompts.js';
 
 const rate: Ticket = {
   ref: { source: 'local', id: 'APP-1' },
@@ -119,5 +120,113 @@ describe('parseLanguage', () => {
   it('reads the supported languages whatever the case', () => {
     expect(parseLanguage('FR')).toBe('fr');
     expect(parseLanguage('de')).toBeUndefined();
+  });
+});
+
+describe('stepPrompt', () => {
+  const plan = { id: 'plan', kind: 'plan' as const };
+
+  it('has every step kind in each language, each ending on how to report', () => {
+    for (const language of LANGUAGES) {
+      for (const kind of STEP_KINDS) {
+        if (kind === 'custom' || kind === 'manual-test') continue;
+        const prompt = stepPrompt({ id: kind, kind }, { language });
+        expect(prompt.length).toBeGreaterThan(40);
+        expect(prompt).toContain('mcp__dranops__step_report');
+      }
+    }
+    expect(stepPrompt(plan, { language: 'fr' })).not.toBe(stepPrompt(plan, { language: 'en' }));
+  });
+
+  it('names the step, and says not to go on to the next one', () => {
+    expect(stepPrompt(plan).split('\n\n')[0]).toBe(
+      "Step plan: write the plan of the change, in the order you would make it, with the files it touches and how it will be checked by the project's tests (the tests to add or change, not commands to try by hand). Do not change any file yet.",
+    );
+    expect(stepPrompt(plan)).toContain('Do not go on to the next step: Dranops starts it.');
+  });
+
+  it('asks the analysis for its recommendation, with the steps and the models', () => {
+    const analysis = stepPrompt(
+      { id: 'analysis', kind: 'analysis' },
+      {
+        workflow: {
+          steps: [
+            { id: 'analysis', mode: 'auto', model: 'opus' },
+            { id: 'implementation', mode: 'auto', model: 'sonnet' },
+            { id: 'delivery', mode: 'human' },
+          ],
+          models: ['haiku', 'sonnet', 'opus'],
+        },
+      },
+    );
+    expect(analysis).toContain('mcp__dranops__workflow_recommend');
+    expect(analysis).toContain(
+      'The steps: analysis (auto, opus), implementation (auto, sonnet), delivery (human). The models, cheapest first: haiku, sonnet, opus.',
+    );
+    expect(analysis.indexOf('workflow_recommend')).toBeLessThan(analysis.indexOf('step_report'));
+    const french = stepPrompt(
+      { id: 'analysis', kind: 'analysis' },
+      { language: 'fr', workflow: { steps: [{ id: 'plan', mode: 'human' }], models: ['opus'] } },
+    );
+    expect(french).toContain(
+      'Les étapes : plan (human). Les modèles, du moins cher au plus capable : opus.',
+    );
+    // Another step is not asked.
+    expect(stepPrompt(plan, { workflow: { steps: [], models: [] } })).not.toContain(
+      'workflow_recommend',
+    );
+  });
+
+  it('gives a suggested review its title and prompt, in each language', () => {
+    expect(reviewStep('performance')).toEqual({
+      id: 'performance-review',
+      kind: 'custom',
+      title: 'Performance review',
+      prompt:
+        'review the changes made on this branch for performance: slow paths, repeated work, blocking calls and queries in loops. Do not change any file.',
+    });
+    expect(reviewStep('dead-code', 'fr')).toMatchObject({
+      id: 'dead-code-review',
+      title: 'Revue du code mort',
+    });
+    expect(reviewStep('security')).toEqual({ id: 'security-review', kind: 'security-review' });
+  });
+
+  it('tells the agent to report a step blocked by something a better model would not fix', () => {
+    expect(stepPrompt(plan)).toContain('outcome "blocked"');
+    expect(stepPrompt(plan, { language: 'fr' })).toContain('outcome "blocked"');
+  });
+
+  it("has the work checked through the project's tests, not with commands tried by hand", () => {
+    const plan = stepPrompt({ id: 'plan', kind: 'plan' });
+    expect(plan).toContain("checked by the project's tests");
+    const implementation = stepPrompt({ id: 'implementation', kind: 'implementation' });
+    expect(implementation).toContain("Check it by running the project's tests");
+    expect(implementation).toContain('add one rather than trying the code by hand');
+    const fr = stepPrompt({ id: 'implementation', kind: 'implementation' }, { language: 'fr' });
+    expect(fr).toContain('en lançant les tests du projet');
+    expect(fr).toContain('plutôt que d’essayer le code à la main');
+    expect(stepPrompt({ id: 'plan', kind: 'plan' }, { language: 'fr' })).toContain(
+      'vérifié par les tests du projet',
+    );
+  });
+
+  it('lets a review send the work back', () => {
+    expect(stepPrompt({ id: 'review', kind: 'review' })).toContain('outcome "rework"');
+    expect(stepPrompt(plan)).not.toContain('outcome "rework"');
+  });
+
+  it('gives a custom step its own prompt, and a step run again what to work from', () => {
+    const custom = { id: 'docs', kind: 'custom' as const, prompt: 'Update the user guide.' };
+    expect(stepPrompt(custom).split('\n\n')[0]).toBe('Step docs: Update the user guide.');
+    expect(stepPrompt(plan, { feedback: 'Split the migration.' })).toContain(
+      'This step runs again. Work from this:\nSplit the migration.',
+    );
+  });
+
+  it("puts the ticket first on the job's first step", () => {
+    expect(stepPrompt(plan, { ticket: 'Work on ticket APP-1' }).split('\n\n')[0]).toBe(
+      'Work on ticket APP-1',
+    );
   });
 });

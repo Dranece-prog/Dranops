@@ -69,6 +69,11 @@ dranops agent list                            # the agent CLI's agents: yours an
 dranops agent proposals                       # agents worth creating; created only on request:
 dranops agent create <name> --proposed [--project <KEY>]
 dranops agent edit <name> --model sonnet      # changes only what is given
+dranops start --ticket <KEY-n> --workflow shipped-standard  # one step after the other
+dranops workflow <instance|ticket>            # its steps, modes, models and costs
+dranops workflow mode|model <instance> <step> <value>
+dranops gate <instance> <step> approve|rework --comment "..."
+dranops step <instance>                       # run the next steps, up to a gate
 ```
 
 `dranops --help` lists every command. Data is stored in `~/.dranops`, or in
@@ -103,6 +108,26 @@ the distribution's own agent CLI is the one to prefer. A ticket whose projects
 are on both sides needs one instance per side; `start` says which project it
 leaves out.
 
+### Workflows
+
+`start --workflow <template>` runs a ticket as a series of steps (analysis,
+plan, implementation, tests, reviews, delivery), in one conversation, each in
+its own agent CLI process with its model, its permissions and its prompt. A
+step is automatic or waits for you; the shipped templates (trivial, standard,
+critical) make the delivery wait. `--mode <step>=auto|human` and
+`--step-model <step>=<model>` change a step for this job; `dranops workflow`
+changes it later.
+
+An agent can make a step safer (human, or a more capable model) at once; only
+you make it automatic or cheaper: the analysis proposes it on a card. A step
+that fails runs again on a more capable model. Each step done leaves its
+summary on the ticket, and its cost shows on the instance. After a step that
+changes the branch, Dranops suggests the reviews the change calls for
+(security, performance, dead code); `dranops workflow add <instance> <review>`
+adds one. When the delivery is done, Dranops opens the branch's pull request
+(through gh) and comments on the GitHub issue, or notes it on a local ticket.
+Each finished job adds a line to `~/.dranops/runs.jsonl`.
+
 ## Desktop app
 
 ```sh
@@ -118,6 +143,10 @@ you and the window is not looking at it. Ctrl+Shift+J goes to the session
 waiting the longest. "Open in terminal" (Windows) resumes a session in Windows
 Terminal, or in a console window; it needs Node.js on the PATH. The language
 follows `dranops config language`. The installer is not signed.
+
+The launch card chooses a ticket's workflow and the mode and model of each
+step; the instance shows its steps, approves or reworks a gate, and saves its
+workflow as a template, which the template editor changes.
 
 The Agents button lists your agents and each project's, and proposes the
 missing ones, created only once you have read them. Proposals from agents show

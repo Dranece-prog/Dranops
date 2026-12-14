@@ -709,3 +709,84 @@ button {
   font-size: 0.85em;
   text-align: center;
 }
+
+/* Workflows: the card's section, the instance's panel and the template editor. */
+.dialog.template-editor {
+  width: min(760px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+}
+
+.workflow-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.workflow-choice > label {
+  align-self: stretch;
+}
+
+.workflow-steps {
+  border-collapse: collapse;
+}
+
+.workflow-steps td {
+  padding: 2px 8px 2px 0;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.workflow-steps tr.changed td:first-child {
+  font-weight: 600;
+}
+
+.workflow-steps .kind,
+.workflow-steps .runs {
+  color: var(--muted);
+}
+
+.template-editor .workflow-steps td:first-child {
+  white-space: normal;
+}
+
+.template-editor .workflow-steps textarea,
+.template-editor .workflow-steps input[aria-label] {
+  display: block;
+  margin-top: 2px;
+}
+
+.workflow-panel {
+  margin: 12px 0;
+}
+
+.workflow-panel .step-running td:nth-child(2),
+.workflow-panel .step-waiting td:nth-child(2) {
+  font-weight: 600;
+}
+
+.workflow-panel .step-failed td:nth-child(2) {
+  color: var(--danger, #b42318);
+}
+
+.workflow-panel .step-report {
+  margin: 4px 0;
+}
+
+.workflow-panel .gate,
+.workflow-panel .save-template,
+.template-editor .add-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.workflow-panel .gate textarea {
+  flex: 1 1 100%;
+  font: inherit;
+}

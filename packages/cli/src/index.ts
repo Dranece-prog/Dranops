@@ -14,6 +14,7 @@ import { fetchCommand, projectCommand, PROJECT_USAGE } from './commands/project.
 import { seenCommand, sessionsCommand, SESSIONS_USAGE, watchCommand } from './commands/sessions.js';
 import { ticketCommand, TICKET_USAGE } from './commands/ticket.js';
 import { usageCommand, USAGE_USAGE } from './commands/usage.js';
+import { gateCommand, stepCommand, workflowCommand, WORKFLOW_USAGE } from './commands/workflow.js';
 import { worktreeCommand, WORKTREE_USAGE } from './commands/worktrees.js';
 import { CommandError, ForceNeeded, UsageError, type Context } from './context.js';
 
@@ -31,6 +32,7 @@ const HELP = [
   ...TICKET_USAGE.map((l) => `  ${l}`),
   ...SESSIONS_USAGE.map((l) => `  ${l}`),
   ...INSTANCE_USAGE.map((l) => `  ${l}`),
+  ...WORKFLOW_USAGE.map((l) => `  ${l}`),
   ...WORKTREE_USAGE.map((l) => `  ${l}`),
   ...AGENT_USAGE.map((l) => `  ${l}`),
   ...CONFIG_USAGE.map((l) => `  ${l}`),
@@ -85,6 +87,15 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
       case 'sleep':
       case 'archive':
         await putAsideCommand(command, rest, ctx);
+        return 0;
+      case 'step':
+        await stepCommand(rest, ctx);
+        return 0;
+      case 'gate':
+        await gateCommand(rest, ctx);
+        return 0;
+      case 'workflow':
+        await workflowCommand(rest, ctx);
         return 0;
       case 'worktree':
         await worktreeCommand(rest, ctx);

@@ -169,6 +169,45 @@ describe('the tool catalog', () => {
           "required": [],
         },
         {
+          "kind": "workflow",
+          "name": "step_report",
+          "properties": {
+            "outcome": "done|failed|blocked|rework|needs-input",
+            "summary": "string",
+          },
+          "required": [
+            "outcome",
+            "summary",
+          ],
+        },
+        {
+          "kind": "workflow",
+          "name": "workflow_recommend",
+          "properties": {
+            "add": "string[]",
+            "complexity": "trivial|standard|critical",
+            "models": "string[]",
+            "modes": "string[]",
+            "reason": "string",
+            "skip": "string[]",
+          },
+          "required": [
+            "reason",
+          ],
+        },
+        {
+          "kind": "workflow",
+          "name": "step_require_human",
+          "properties": {
+            "reason": "string",
+            "step": "string",
+          },
+          "required": [
+            "step",
+            "reason",
+          ],
+        },
+        {
           "kind": "read",
           "name": "card_status",
           "properties": {
@@ -192,6 +231,19 @@ describe('the tool catalog', () => {
       TOOLS.filter((t) => t.kind === 'propose').every((t) => t.description.includes('card')),
     ).toBe(true);
     expect(new Set(TOOLS.map((t) => t.name)).size).toBe(TOOLS.length);
+  });
+});
+
+describe('the workflow tools', () => {
+  it('let a step report its end, and an agent make a step human, never automatic', () => {
+    expect(findTool('step_report')?.inputSchema).toMatchObject({
+      properties: { outcome: { enum: ['done', 'failed', 'blocked', 'rework', 'needs-input'] } },
+      required: ['outcome', 'summary'],
+    });
+    expect(findTool('step_require_human')?.inputSchema).toMatchObject({
+      required: ['step', 'reason'],
+    });
+    expect(TOOLS.some((t) => t.name.includes('automatic'))).toBe(false);
   });
 });
 

@@ -14,7 +14,7 @@ import {
 
 import type { Overview, TicketDetail, TicketSyncView, TicketView } from '../shared/contract.js';
 import { formatAge } from '../shared/format.js';
-import type { Translate } from '../shared/i18n.js';
+import type { MessageKey, Translate } from '../shared/i18n.js';
 import { Data } from './views.js';
 
 const filterable = (ticket: TicketView): FilterableTicket & { view: TicketView } => ({
@@ -193,6 +193,9 @@ export function TicketPanel({
                 </span>
                 {ticket.state === 'closed' && (
                   <span className="muted"> ({t('ticket.closed')})</span>
+                )}
+                {ticket.stage !== undefined && (
+                  <span className="stage"> {t(`ticket-stage.${ticket.stage}` as MessageKey)}</span>
                 )}
                 {ticket.labels.map((label) => (
                   <span key={label} className="label">

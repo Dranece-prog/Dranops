@@ -76,12 +76,16 @@ test('every visible string comes from the translations', async () => {
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const value = node.textContent?.trim() ?? '';
         // Symbols on buttons that carry a translated label.
-        if (value === '' || /^[\s()·,+×⇹]*$/.test(value)) continue;
+        if (value === '' || /^[\s()·,+×⇹—↑↓]*$/.test(value)) continue;
         if (node.parentElement?.closest('[data-data]')) continue;
         if (!value.includes('⟦')) found.push(value);
       }
       return found;
     });
+  expect(await bareText()).toEqual([]);
+  // An instance following a workflow.
+  await page.locator('.instances button.row', { hasText: 'API-1' }).click();
+  await expect(page.locator('.workflow-panel')).toBeVisible();
   expect(await bareText()).toEqual([]);
   // A ticket with branches and a pull request, and its list with something hidden.
   await page.locator('.ticket-row', { hasText: 'SHOP-41' }).click();
@@ -91,6 +95,14 @@ test('every visible string comes from the translations', async () => {
   await page.locator('.ticket-detail .action.primary').click();
   await expect(page.locator('.dispatch .blockers')).toBeVisible();
   expect(await bareText()).toEqual([]);
+  // A workflow on the card, and the template editor.
+  await page.locator('.workflow-choice select').first().selectOption('shipped-critical');
+  await expect(page.locator('.workflow-choice .workflow-steps')).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await page.locator('.workflow-choice button').click();
+  await expect(page.locator('.template-editor')).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await page.locator('.template-editor .dialog-actions .action').first().click();
   // The agents window, its list and its form.
   await page.locator('.dispatch .dialog-actions .action').first().click();
   await page.locator('header .action').nth(1).click();
@@ -99,6 +111,34 @@ test('every visible string comes from the translations', async () => {
   await page.locator('.dialog.agents .proposals button').first().click();
   await expect(page.locator('.agent-form')).toBeVisible();
   expect(await bareText()).toEqual([]);
+});
+
+test("changes an instance's workflow, and saves it as a template for the editor", async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.instances button.row', { hasText: 'API-1' }).click();
+  const panel = page.locator('.workflow-panel');
+  await expect(panel).toContainText('Ticket stage: Execution');
+  await expect(panel.getByLabel('Mode of implementation')).toBeDisabled();
+  await panel.getByLabel('Mode of review').selectOption('human');
+  await expect(panel.getByLabel('Mode of review')).toHaveValue('human');
+  await panel.getByLabel('Model of unit-tests').selectOption('opus');
+  await expect(panel.getByLabel('Model of unit-tests')).toHaveValue('opus');
+  await panel.getByLabel('Template name').fill('API flow');
+  await panel.getByRole('button', { name: 'Save as template' }).click();
+  // The editor, from the launch card of a ticket.
+  await page.locator('.ticket-row', { hasText: 'SHOP-41' }).click();
+  await page.locator('.ticket-detail .action.primary').click();
+  await page.locator('.dispatch').getByRole('button', { name: 'Edit templates' }).click();
+  const editor = page.locator('.template-editor');
+  await editor.getByLabel('Template', { exact: true }).selectOption({ label: 'API flow' });
+  await expect(editor.getByLabel('Mode of review')).toHaveValue('human');
+  await editor.getByRole('button', { name: 'Add a step' }).click();
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toContainText('Template saved.');
+  await editor.getByLabel('Name', { exact: true }).fill('');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor.getByRole('alert')).toContainText('A template needs a name.');
 });
 
 test('a second launch exits and leaves the first window in place', async () => {

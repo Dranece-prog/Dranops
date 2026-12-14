@@ -22,6 +22,7 @@ import { Data, InstanceDetail, InstanceList, MessageText, Quotas } from './views
 import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
 import { cardChoice, cardDraft, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
+import { TemplateEditor, WorkflowPanel, type WorkflowActions } from './workflow.js';
 import {
   ForceConfirm,
   LaunchList,
@@ -48,6 +49,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [showSleeping, setShowSleeping] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceView>({ instances: {}, launches: [] });
   const [launching, setLaunching] = useState<LaunchChoice | undefined>();
+  const [editingTemplates, setEditingTemplates] = useState(false);
   /** The agents window: closed, reading, or showing what was read. */
   const [agents, setAgents] = useState<AgentsWindow | undefined>();
   /** The agent's proposal being reviewed: approved once its form succeeds. */
@@ -206,6 +208,47 @@ export function App({ api }: { readonly api: DesktopApi }) {
     [api, report],
   );
 
+  const flow = useCallback(
+    (key: string): WorkflowActions => ({
+      run: () => {
+        void api.invoke('workflow:run', key).then((outcome) => {
+          report(outcome, undefined);
+        });
+      },
+      gate: (stepId, decision, comment) => {
+        void api.invoke('workflow:gate', key, stepId, decision, comment).then((outcome) => {
+          report(outcome, undefined);
+        });
+      },
+      mode: (stepId, mode) => {
+        void api.invoke('workflow:mode', key, stepId, mode).then((outcome) => {
+          report(outcome, undefined);
+        });
+      },
+      model: (stepId, model) => {
+        void api.invoke('workflow:model', key, stepId, model).then((outcome) => {
+          report(outcome, undefined);
+        });
+      },
+      skip: (stepId) => {
+        void api.invoke('workflow:skip', key, stepId).then((outcome) => {
+          report(outcome, undefined);
+        });
+      },
+      addReview: (review) => {
+        void api.invoke('workflow:add-review', key, review).then((outcome) => {
+          report(outcome, undefined);
+        });
+      },
+      saveAsTemplate: (name) => {
+        void api.invoke('workflow:save-template', key, name).then((outcome) => {
+          report(outcome, { key: 'workflow.saved' });
+        });
+      },
+    }),
+    [api, report],
+  );
+
   const preview = useCallback(
     (choice: LaunchChoice) => api.invoke('launch:preview', choice),
     [api],
@@ -323,6 +366,10 @@ export function App({ api }: { readonly api: DesktopApi }) {
             setReviewing(card.id);
             setAgents({ opening: { mode: 'create', draft: cardDraft(card) } });
             readAgents();
+          } else if (card.kind === 'workflow') {
+            void api.invoke('card:decide', card.id, 'approved').then((outcome) => {
+              setNotice(outcome.ok ? { key: 'cards.approved' } : outcome.error);
+            });
           } else {
             const project = cardChoice(card).project;
             void api.invoke('tickets:sync', project).then((outcome) => {
@@ -496,6 +543,16 @@ export function App({ api }: { readonly api: DesktopApi }) {
               }}
             />
           )}
+          {!shownTicket && current?.workflow !== undefined && (
+            <WorkflowPanel
+              key={current.key}
+              instance={current}
+              models={overview.models}
+              sessionRunning={workspace.instances[current.key]?.session?.running === true}
+              t={t}
+              actions={flow(current.key)}
+            />
+          )}
           {!shownTicket && current?.instanceId !== undefined && (
             <TerminalsPanel
               instance={current}
@@ -528,6 +585,11 @@ export function App({ api }: { readonly api: DesktopApi }) {
           projects={overview.projects}
           tickets={overview.tickets}
           efforts={overview.efforts}
+          templates={overview.templates}
+          models={overview.models}
+          onEditTemplates={() => {
+            setEditingTemplates(true);
+          }}
           initial={launching}
           t={t}
           preview={preview}
@@ -538,6 +600,17 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onAnother={setLaunching}
           onFetch={(key) => api.invoke('project:fetch', key)}
+        />
+      )}
+      {editingTemplates && (
+        <TemplateEditor
+          templates={overview.templates}
+          models={overview.models}
+          t={t}
+          onSave={(draft) => api.invoke('templates:save', draft)}
+          onClose={() => {
+            setEditingTemplates(false);
+          }}
         />
       )}
     </div>
