@@ -99,9 +99,16 @@ describe('a card as the form it opens', () => {
 
 describe('the origin of a card', () => {
   it('names the role of the session that proposed it', () => {
+    const withoutFrom: CardView = {
+      id: DISPATCH.id,
+      kind: DISPATCH.kind,
+      createdAt: DISPATCH.createdAt,
+      reason: DISPATCH.reason,
+      proposal: DISPATCH.proposal,
+    };
     const markup = renderToStaticMarkup(
       <CardsStrip
-        cards={[{ ...DISPATCH, from: undefined, fromRole: 'orchestrator' }]}
+        cards={[{ ...withoutFrom, fromRole: 'orchestrator' }]}
         t={translator('fr')}
         onReview={noop}
         onReject={noop}

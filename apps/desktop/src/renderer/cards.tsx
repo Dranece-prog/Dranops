@@ -33,7 +33,7 @@ export function cardChoice(card: CardView): LaunchChoice {
   const more = texts(card, 'add_projects');
   if (more !== undefined) choice.addProjects = more;
   // What a master proposes starts as its child.
-  if (card.fromMaster === true && card.fromKey !== undefined) choice.master = card.fromKey;
+  if (card.fromRole === 'master' && card.fromKey !== undefined) choice.master = card.fromKey;
   return choice;
 }
 
@@ -80,6 +80,11 @@ export function CardsStrip({
         {cards.map((card) => (
           <li key={card.id}>
             <span className="tag">{t(KIND_KEY[card.kind])}</span>{' '}
+            {card.fromRole !== undefined && (
+              <>
+                <span className="tag">{t(`role.${card.fromRole}`)}</span>{' '}
+              </>
+            )}
             {card.from !== undefined && (
               <span className="muted">
                 <Data>{card.from}</Data>

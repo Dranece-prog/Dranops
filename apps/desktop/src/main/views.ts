@@ -299,9 +299,14 @@ export function cardViews(cards: readonly Card[], instances: readonly InstanceVi
         id: c.id,
         kind: c.kind,
         createdAt: c.createdAt,
-        ...(label ? { from: label } : c.instanceId !== undefined ? { from: c.instanceId } : {}),
+        // A session that coordinates is named by its role, not by its id.
+        ...(label
+          ? { from: label }
+          : c.instanceId !== undefined && from?.role === undefined
+            ? { from: c.instanceId }
+            : {}),
         ...(from ? { fromKey: from.key } : {}),
-        ...(from?.role === 'master' ? { fromMaster: true } : {}),
+        ...(from?.role !== undefined ? { fromRole: from.role } : {}),
         reason: c.reason,
         proposal: c.proposal,
       };

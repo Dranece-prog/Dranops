@@ -219,8 +219,8 @@ export interface CardView {
   readonly from?: string;
   /** Its key in the list, when it is listed. */
   readonly fromKey?: string;
-  /** Set when a master proposed it: what it starts is the master's child. */
-  readonly fromMaster?: boolean;
+  /** Set when a session that coordinates proposed it; what a master proposes starts as its child. */
+  readonly fromRole?: 'orchestrator' | 'master';
   readonly reason: string;
   /** The tool's arguments, as the agent gave them. */
   readonly proposal: Readonly<Record<string, string | readonly string[]>>;
