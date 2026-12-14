@@ -231,3 +231,53 @@ describe('agent show', () => {
     ]);
   });
 });
+
+describe('agent list and proposals for the desktop app', () => {
+  it('print JSON', async () => {
+    const ctx = await withApi({
+      [path.join(USER, 'tester.md')]: file('tester', 'Runs the tests.', 'tools: Read\n'),
+      [path.join(API, 'broken.md')]: 'No front matter here.',
+    });
+    expect(JSON.parse((await ok(ctx, 'agent', 'list', '--json')).join('\n'))).toEqual({
+      places: [
+        {
+          label: 'user',
+          agents: [
+            {
+              name: 'tester',
+              description: 'Runs the tests.',
+              tools: ['Read'],
+              prompt: 'Prompt of tester.',
+              file: path.join(USER, 'tester.md'),
+            },
+          ],
+          skipped: [],
+        },
+        {
+          label: 'API',
+          project: 'API',
+          agents: [],
+          skipped: [
+            {
+              file: path.join(API, 'broken.md'),
+              reason: 'no front matter (a block between two --- lines at the top)',
+            },
+          ],
+        },
+      ],
+    });
+    const proposals = JSON.parse((await ok(ctx, 'agent', 'proposals', '--json')).join('\n')) as {
+      name: string;
+      project?: string;
+    }[];
+    expect(proposals.map((p) => [p.project ?? 'user', p.name])).toEqual([
+      ['API', 'api-developer'],
+      ['user', 'security-reviewer'],
+      ['user', 'documenter'],
+    ]);
+    expect(proposals[0]).toMatchObject({
+      reason: 'project',
+      prompt: expect.stringContaining('api'),
+    });
+  });
+});
