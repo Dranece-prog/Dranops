@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { suggestReviews } from './review-suggestions.js';
+import type { Workflow, WorkflowStep } from '../domain/workflow.js';
+
+import { noteSuggestions, suggestReviews } from './review-suggestions.js';
 
 const none = { paths: ['src/button.css'], added: ['color: red;'] };
 
@@ -73,5 +75,36 @@ describe('suggestReviews', () => {
     expect(
       suggestReviews({ paths: ['docs/author.md', 'src/evaluate.ts'], added: ['evaluate(x);'] }),
     ).toEqual([]);
+  });
+});
+
+describe('noteSuggestions', () => {
+  const step = (id: string, kind: WorkflowStep['kind']): WorkflowStep => ({
+    id,
+    kind,
+    mode: 'auto',
+    permissions: { access: 'read' },
+    state: 'pending',
+    modeBy: 'template',
+    modelBy: 'template',
+    runs: 0,
+  });
+  const workflow = (steps: WorkflowStep[]): Workflow => ({ instanceId: 'i', steps, events: [] });
+  const security = { review: 'security', reason: 'src/auth.js touches authentication' } as const;
+  const deadCode = { review: 'dead-code', reason: 'an added line logs to the console' } as const;
+
+  it('records the new suggestions, once', () => {
+    const first = noteSuggestions(workflow([step('delivery', 'delivery')]), [security]);
+    expect(first.added).toEqual([security]);
+    expect(noteSuggestions(first.workflow, [security]).added).toEqual([]);
+  });
+
+  it('suggests nothing the workflow already reviews', () => {
+    const reviewed = workflow([
+      step('security-review', 'security-review'),
+      step('dead-code-review', 'custom'),
+      step('delivery', 'delivery'),
+    ]);
+    expect(noteSuggestions(reviewed, [security, deadCode]).added).toEqual([]);
   });
 });
