@@ -91,6 +91,8 @@ export interface TestContext extends Context {
   readonly agentFiles: Record<string, string>;
   /** Called on each definition file read, to change the world behind the command's back. */
   onAgentFileRead?: (file: string) => void;
+  /** Runs while a launched session is open, as the agent would (a step reporting through the tools). */
+  duringLaunch?: (request: LaunchRequest, instanceId: string) => Promise<void>;
   readonly launches: {
     request: LaunchRequest;
     cwd: string;
@@ -297,7 +299,10 @@ export function testContext({
         environment: where.environment,
         ...(where.wsl ? { wsl: where.wsl } : {}),
       });
-      return Promise.resolve(ok(launchExit));
+      const during = ctx.duringLaunch;
+      return during === undefined
+        ? Promise.resolve(ok(launchExit))
+        : during(request, where.instanceId).then(() => ok(launchExit));
     },
     wslAgent: (distro) => Promise.resolve(wslAgents[distro]),
     lines,
