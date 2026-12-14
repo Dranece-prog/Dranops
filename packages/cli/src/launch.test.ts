@@ -1,11 +1,12 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AGENT_MARK, AGENT_MARK_ENV } from '@dranops/core';
 
-import { agentEnvironment, hookScript, markAgentStart } from './launch.js';
+import { agentEnvironment, hookScript, markAgentStart, writeToolFiles } from './launch.js';
 
 describe('markAgentStart', () => {
   it("marks where the agent's output starts, in a terminal of the desktop app only", async () => {
@@ -37,5 +38,35 @@ describe('hookScript', () => {
     const folder = path.resolve('bundle', 'hooks');
     vi.stubEnv('DRANOPS_HOOKS_DIR', folder);
     expect(hookScript('status-line.mjs')).toBe(path.join(folder, 'status-line.mjs'));
+  });
+});
+
+describe('writeToolFiles', () => {
+  it('writes the tool list once and a configuration per instance that names the bridge', async () => {
+    const data = mkdtempSync(path.join(os.tmpdir(), 'dranops tools '));
+    try {
+      const file = await writeToolFiles(data, 'inst-1', {
+        node: 'node',
+        bridge: '/b/tool-bridge.mjs',
+        endpoint: '/e/tools.sock',
+        toolsFile: (f) => `seen:${f}`,
+      });
+      expect(file).toBe(path.join(data, 'tools', 'inst-1.json'));
+      const config = JSON.parse(readFileSync(file, 'utf8')) as {
+        mcpServers: { dranops: { args: string[] } };
+      };
+      expect(config.mcpServers.dranops.args).toEqual([
+        '/b/tool-bridge.mjs',
+        '/e/tools.sock',
+        `seen:${path.join(data, 'tools.json')}`,
+        'inst-1',
+      ]);
+      const tools = JSON.parse(readFileSync(path.join(data, 'tools.json'), 'utf8')) as {
+        name: string;
+      }[];
+      expect(tools.map((t) => t.name)).toContain('propose_dispatch');
+    } finally {
+      rmSync(data, { recursive: true, force: true });
+    }
   });
 });

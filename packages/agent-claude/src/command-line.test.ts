@@ -45,6 +45,27 @@ describe('agentArguments', () => {
     ]);
   });
 
+  it("gives Dranops' tool server before the extra folders, both taking several values", () => {
+    expect(
+      agentArguments({
+        mode: 'start',
+        sessionId: ID,
+        mcpConfig: 'C:\\data\\tools\\inst-1.json',
+        extraDirs: ['C:\\work\\doc'],
+        prompt: 'Go',
+      }),
+    ).toEqual([
+      '--session-id',
+      ID,
+      '--mcp-config',
+      'C:\\data\\tools\\inst-1.json',
+      '--add-dir',
+      'C:\\work\\doc',
+      '--',
+      'Go',
+    ]);
+  });
+
   it('leaves out an empty list of extra folders', () => {
     expect(agentArguments({ mode: 'start', sessionId: ID, extraDirs: [] })).not.toContain(
       '--add-dir',
