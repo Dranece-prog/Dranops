@@ -1,0 +1,116 @@
+// Proposals from agents, waiting for the user. Nothing an agent proposes
+// happens before the user reviews it in the usual form and confirms it there.
+
+import type { AgentDraft, CardView, LaunchChoice } from '../shared/contract.js';
+import type { Translate } from '../shared/i18n.js';
+import { Data } from './views.js';
+
+const text = (card: CardView, name: string): string | undefined => {
+  const value = card.proposal[name];
+  return typeof value === 'string' ? value : undefined;
+};
+const texts = (card: CardView, name: string): readonly string[] | undefined => {
+  const value = card.proposal[name];
+  return Array.isArray(value) ? (value as readonly string[]) : undefined;
+};
+
+/** The launch card's choices from a proposed start. */
+export function cardChoice(card: CardView): LaunchChoice {
+  const choice: Record<string, unknown> = {};
+  for (const name of [
+    'project',
+    'ticket',
+    'scope',
+    'branch',
+    'agent',
+    'model',
+    'effort',
+    'prompt',
+  ]) {
+    const value = text(card, name);
+    if (value !== undefined) choice[name] = value;
+  }
+  const more = texts(card, 'add_projects');
+  if (more !== undefined) choice.addProjects = more;
+  return choice;
+}
+
+/** The agent form's fields from a proposed agent. */
+export function cardDraft(card: CardView): AgentDraft {
+  const draft: Record<string, unknown> = { name: text(card, 'name') ?? '' };
+  for (const name of ['project', 'folder', 'description', 'prompt', 'model']) {
+    const value = text(card, name);
+    if (value !== undefined) draft[name] = value;
+  }
+  const tools = texts(card, 'tools');
+  if (tools !== undefined) draft.tools = tools;
+  return draft as unknown as AgentDraft;
+}
+
+const KIND_KEY = {
+  dispatch: 'cards.kind-dispatch',
+  agent: 'cards.kind-agent',
+  sync: 'cards.kind-sync',
+} as const;
+
+export function CardsStrip({
+  cards,
+  t,
+  onReview,
+  onReject,
+}: {
+  readonly cards: readonly CardView[];
+  readonly t: Translate;
+  readonly onReview: (card: CardView) => void;
+  readonly onReject: (card: CardView) => void;
+}) {
+  if (cards.length === 0) return null;
+  return (
+    <section className="cards" aria-label={t('cards.heading')}>
+      <h2>{t('cards.heading')}</h2>
+      <ul>
+        {cards.map((card) => (
+          <li key={card.id}>
+            <span className="tag">{t(KIND_KEY[card.kind])}</span>{' '}
+            {card.from !== undefined && (
+              <span className="muted">
+                <Data>{card.from}</Data>
+              </span>
+            )}
+            <p>
+              <Data>{card.reason}</Data>
+            </p>
+            <p className="proposal">
+              <Data>
+                {Object.entries(card.proposal)
+                  .map(
+                    ([name, value]) =>
+                      `${name}: ${Array.isArray(value) ? value.join(', ') : String(value)}`,
+                  )
+                  .join(' · ')}
+              </Data>
+            </p>
+            <button
+              type="button"
+              className="action primary"
+              onClick={() => {
+                onReview(card);
+              }}
+            >
+              {card.kind === 'sync' ? t('cards.sync') : t('cards.review')}
+            </button>{' '}
+            <button
+              type="button"
+              className="action"
+              onClick={() => {
+                onReject(card);
+              }}
+            >
+              {t('cards.reject')}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

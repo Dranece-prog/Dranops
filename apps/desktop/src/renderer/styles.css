@@ -663,3 +663,38 @@ button {
   flex-direction: column;
   gap: 10px;
 }
+
+.cards {
+  margin: 0 16px 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+}
+
+.cards h2 {
+  margin: 0 0 4px;
+  font-size: 1em;
+}
+
+.cards ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards li {
+  padding: 6px 0;
+}
+
+.cards li + li {
+  border-top: 1px solid var(--muted);
+}
+
+.cards p {
+  margin: 2px 0;
+}
+
+.cards .proposal {
+  font-family: var(--mono, monospace);
+  font-size: 0.9em;
+}

@@ -30,6 +30,7 @@ import type {
   TicketView,
 } from '../shared/contract.js';
 import type { Snapshot, Source } from './source.js';
+import { cardViews } from './views.js';
 
 /** Length of the script; it starts over after that. */
 export const DEMO_CYCLE_MS = 60_000;
@@ -415,6 +416,32 @@ const DEMO_PROPOSALS: readonly AgentProposalView[] = [
   },
 ];
 
+/** What the demo's agents proposed before it started. */
+const DEMO_CARDS: readonly Omit<Card, 'createdAt'>[] = [
+  {
+    id: 'card-demo-1',
+    kind: 'dispatch',
+    state: 'waiting',
+    instanceId: 'demo-0001',
+    reason: 'The dark theme touches the styles WEB-1 changes: an analysis first would help.',
+    proposal: { ticket: 'WEB-2', scope: 'analyse' },
+  },
+  {
+    id: 'card-demo-2',
+    kind: 'agent',
+    state: 'waiting',
+    instanceId: 'demo-0002',
+    reason: 'Each review of the api asks for the same checks.',
+    proposal: {
+      name: 'api-reviewer',
+      project: 'API',
+      description: 'Reviews changes to the api: security, tests and error handling.',
+      prompt: 'You review changes to the api.',
+      tools: ['Read', 'Grep', 'Glob'],
+    },
+  },
+];
+
 export function demoSource(clock: () => number = Date.now): Source {
   const agents = demoAgents();
   const started = clock();
@@ -424,7 +451,10 @@ export function demoSource(clock: () => number = Date.now): Source {
   const filters: Record<string, string> = {};
   /** When each session was last seen, in ms. */
   const seen = new Map<string, number>();
-  let cards: Card[] = [];
+  let cards: Card[] = DEMO_CARDS.map((c) => ({
+    ...c,
+    createdAt: new Date(started - 600_000).toISOString(),
+  }));
   const notes: Note[] = [];
 
   return {
@@ -475,6 +505,7 @@ export function demoSource(clock: () => number = Date.now): Source {
         ticketFilters: { ...filters },
         efforts: [...EFFORT_LEVELS],
         instances,
+        cards: cardViews(cards, instances),
         quotas: [
           {
             window: 'five-hour',

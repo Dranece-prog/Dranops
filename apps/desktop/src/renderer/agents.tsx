@@ -200,6 +200,7 @@ export function AgentsDialog({
   t,
   onSave,
   onClose,
+  opening,
 }: {
   readonly view: AgentsView | undefined;
   readonly projects: readonly string[];
@@ -207,8 +208,10 @@ export function AgentsDialog({
   /** Creates or changes a definition; resolves true when it was saved. */
   readonly onSave: (mode: Mode, draft: AgentDraft) => Promise<boolean> | undefined;
   readonly onClose: () => void;
+  /** A form to open with, such as an agent's proposal to review. */
+  readonly opening?: { mode: Mode; draft: AgentDraft };
 }) {
-  const [editing, setEditing] = useState<{ mode: Mode; draft: AgentDraft } | undefined>();
+  const [editing, setEditing] = useState<{ mode: Mode; draft: AgentDraft } | undefined>(opening);
   const save = (draft: AgentDraft) => {
     if (!editing) return;
     void onSave(editing.mode, draft)?.then((saved) => {

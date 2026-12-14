@@ -47,6 +47,7 @@ import { parsePreview, startArgs } from './launch-choice.js';
 import type { Snapshot, Source } from './source.js';
 import { openInTerminal, type TerminalAccess } from './terminal.js';
 import {
+  cardViews,
   instanceView,
   listedRows,
   projectViews,
@@ -112,7 +113,7 @@ export function realSource(options: {
         );
         if (updated.ok) instances = [...updated.value];
       }
-      const [projects, tickets, seen, settings, allStatus, running, syncs, filters] =
+      const [projects, tickets, seen, settings, allStatus, running, syncs, filters, cards] =
         await Promise.all([
           load(projectsSpec),
           load(ticketsSpec),
@@ -122,6 +123,7 @@ export function realSource(options: {
           withWsl ? runningDistros() : Promise.resolve([]),
           load(ticketSyncsSpec),
           load(ticketFiltersSpec),
+          load(cardsSpec),
         ]);
       const hooks = new Map<string, HookState>();
       const figures = new Map<string, StatusFile>();
@@ -132,6 +134,7 @@ export function realSource(options: {
         if (status) figures.set(f.sessionId, status);
       }
       const rows = sessionRows(facts, projects, seen, now, rules, instances, hooks, figures);
+      const shown = listedRows(rows).map(instanceView);
       return {
         now,
         language: (settings[0] ?? DEFAULT_SETTINGS).language,
@@ -140,8 +143,9 @@ export function realSource(options: {
         ticketSyncs: ticketSyncViews(projects, syncs),
         ticketFilters: ticketFilterViews(projects, filters),
         efforts: [...EFFORT_LEVELS],
-        instances: listedRows(rows).map(instanceView),
+        instances: shown,
         quotas: quotaViews(allStatus, now),
+        cards: cardViews(cards, shown),
         notes: stoppedDistroNotes(projects, running),
       };
     },

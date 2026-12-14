@@ -245,6 +245,14 @@ export const en = {
   'agents.saved': 'Agent {name} saved.',
   'agents.exists': 'An agent {name} exists already.',
   'agents.missing': 'No agent {name}.',
+  'note.tools-unavailable': 'Agents cannot reach Dranops’ tools: {reason}',
+  'cards.heading': 'Proposed by agents',
+  'cards.kind-dispatch': 'Start a session',
+  'cards.kind-agent': 'New agent',
+  'cards.kind-sync': 'Sync tickets',
+  'cards.review': 'Review',
+  'cards.sync': 'Sync',
+  'cards.reject': 'Reject',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -495,6 +503,14 @@ export const fr: Record<MessageKey, string> = {
   'agents.saved': 'Agent {name} enregistré.',
   'agents.exists': 'Un agent {name} existe déjà.',
   'agents.missing': 'Aucun agent {name}.',
+  'note.tools-unavailable': 'Les agents ne peuvent pas joindre les outils de Dranops : {reason}',
+  'cards.heading': 'Proposé par les agents',
+  'cards.kind-dispatch': 'Lancer une session',
+  'cards.kind-agent': 'Nouvel agent',
+  'cards.kind-sync': 'Synchroniser les tickets',
+  'cards.review': 'Examiner',
+  'cards.sync': 'Synchroniser',
+  'cards.reject': 'Refuser',
 };
 
 const DICTIONARIES: Readonly<Record<Language, Readonly<Record<MessageKey, string>>>> = { en, fr };
