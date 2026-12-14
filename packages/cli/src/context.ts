@@ -149,6 +149,10 @@ export interface Context {
   readonly sleep: (ms: number) => Promise<void>;
   /** True once the user asked to stop a long-running command (Ctrl+C). */
   readonly stopRequested: () => boolean;
+  /** This process's id: it is recorded on the workflow step it runs. */
+  readonly pid: number;
+  /** Whether a process still runs. */
+  readonly isAlive: (pid: number) => boolean;
 }
 
 /** Raised by commands for a refusal the user should read; becomes exit code 1. */

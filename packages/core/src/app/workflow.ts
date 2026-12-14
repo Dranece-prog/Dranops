@@ -138,7 +138,12 @@ function find(workflow: Workflow, stepId: string): Result<WorkflowStep> {
 }
 
 /** The step starts running: the app launched it. */
-export function startStep(workflow: Workflow, stepId: string, now: string): Result<Workflow> {
+export function startStep(
+  workflow: Workflow,
+  stepId: string,
+  now: string,
+  runner?: number,
+): Result<Workflow> {
   const found = find(workflow, stepId);
   if (!found.ok) return found;
   const step = found.value;
@@ -148,7 +153,7 @@ export function startStep(workflow: Workflow, stepId: string, now: string): Resu
     changed(
       workflow,
       step,
-      { state: 'running', runs: step.runs + 1 },
+      { state: 'running', runs: step.runs + 1, runner },
       [{ by: 'engine', kind: 'run', value: step.model ?? 'default' }],
       now,
     ),

@@ -225,12 +225,22 @@ export async function runWorkflow(
           ctx.io.out(waits(instance, action.step));
           return;
         }
-        throw new CommandError(`Step ${action.step.id} is running already.`);
+        if (action.step.runner !== undefined && ctx.isAlive(action.step.runner)) {
+          throw new CommandError(`Step ${action.step.id} is running already.`);
+        }
+        // Its terminal was closed, or Dranops stopped, while it ran.
+        await changeWorkflow(ctx, instance, (w) =>
+          unwrap(interruptStep(w, action.step.id, ctx.now())),
+        );
+        ctx.io.out(
+          `The step ${action.step.id} was left running by a Dranops that has stopped: it runs again.`,
+        );
+        continue;
       case 'run':
         break;
     }
     const step = action.step;
-    await changeWorkflow(ctx, instance, (w) => unwrap(startStep(w, step.id, ctx.now())));
+    await changeWorkflow(ctx, instance, (w) => unwrap(startStep(w, step.id, ctx.now(), ctx.pid)));
     const agent = step.agent ?? firstLaunch?.agent;
     const request: LaunchRequest = {
       mode: firstLaunch !== undefined ? 'start' : 'resume',

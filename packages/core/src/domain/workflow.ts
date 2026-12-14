@@ -73,6 +73,8 @@ export interface WorkflowStep extends TemplateStep {
   readonly costUsd?: number;
   /** Permission requests its runs still met: its permissions may be too narrow. */
   readonly permissionRequests?: number;
+  /** The process that started its last run: a running step whose runner is gone runs again. */
+  readonly runner?: number;
 }
 
 export const WORKFLOW_EVENT_KINDS = ['run', 'report', 'gate', 'mode', 'model', 'skip'] as const;

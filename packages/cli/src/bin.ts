@@ -24,6 +24,7 @@ import {
   runGh,
   wslGhSide,
   hostProcesses,
+  nodeLockOps,
   readSessionEvents,
   removeOldSessionFiles,
   resolveDataDir,
@@ -135,4 +136,6 @@ process.exitCode = await run(process.argv.slice(2), {
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   stopRequested: () => stop,
+  pid: process.pid,
+  isAlive: (pid) => nodeLockOps.isAlive(pid),
 });
