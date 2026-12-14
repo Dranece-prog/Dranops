@@ -48,7 +48,7 @@ import {
 import type { InstanceView, Message, Outcome } from '../shared/contract.js';
 import { createArgs, editArgs, parseAgents } from './agent-drafts.js';
 import { parsePreview, startArgs } from './launch-choice.js';
-import { templateViews, withWorkflows } from './workflow-actions.js';
+import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 import type { Snapshot, Source } from './source.js';
 import { openInTerminal, type TerminalAccess } from './terminal.js';
 import {
@@ -157,7 +157,7 @@ export function realSource(options: {
         now,
         language: (settings[0] ?? DEFAULT_SETTINGS).language,
         projects: projectViews(projects),
-        tickets: ticketViews(tickets, projects),
+        tickets: withTicketStages(ticketViews(tickets, projects), shown),
         ticketSyncs: ticketSyncViews(projects, syncs),
         ticketFilters: ticketFilterViews(projects, filters),
         efforts: [...EFFORT_LEVELS],

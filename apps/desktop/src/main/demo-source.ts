@@ -34,7 +34,7 @@ import type {
 } from '../shared/contract.js';
 import type { Snapshot, Source } from './source.js';
 import { cardViews } from './views.js';
-import { templateViews, withWorkflows } from './workflow-actions.js';
+import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 
 /** Length of the script; it starts over after that. */
 export const DEMO_CYCLE_MS = 60_000;
@@ -454,8 +454,9 @@ const DEMO_PROPOSALS: readonly AgentProposalView[] = [
   },
 ];
 
-/** What the demo's agents proposed before it started. */
 /** The demo's workflow: API-1 on the standard template, its implementation running. */
+const COSTS: Readonly<Record<string, number>> = { analysis: 0.42, plan: 0.31 };
+
 function demoWorkflow(at: string): Workflow {
   const template = SHIPPED_TEMPLATES.find((t) => t.id === 'shipped-standard');
   const state = (id: string): WorkflowStep['state'] =>
@@ -469,6 +470,7 @@ function demoWorkflow(at: string): Workflow {
       modeBy: 'template',
       modelBy: 'template',
       runs: state(step.id) === 'pending' ? 0 : 1,
+      ...(COSTS[step.id] !== undefined ? { costUsd: COSTS[step.id] } : {}),
     })),
     events: [{ at, by: 'user', stepId: 'plan', kind: 'gate', value: 'approve' }],
   };
@@ -544,6 +546,7 @@ export function demoSource(clock: () => number = Date.now): Source {
         };
       });
       const instances = withWorkflows(listed, workflows);
+      const tickets = withTicketStages(TICKETS, instances);
       instances.sort(
         (a, b) =>
           STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) ||
@@ -553,7 +556,7 @@ export function demoSource(clock: () => number = Date.now): Source {
         now: iso(nowMs),
         language,
         projects: PROJECTS,
-        tickets: TICKETS,
+        tickets,
         ticketSyncs: [
           {
             projectKey: 'WEB',

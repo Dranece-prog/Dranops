@@ -32,6 +32,7 @@ import type {
   TemplateDraft,
   TemplateStepView,
   TemplateView,
+  TicketView,
   WorkflowView,
 } from '../shared/contract.js';
 import type { Source } from './source.js';
@@ -66,8 +67,26 @@ export function workflowView(workflow: Workflow): WorkflowView {
       ...(s.title !== undefined ? { title: s.title } : {}),
       ...(s.summary !== undefined ? { summary: s.summary } : {}),
       ...(s.feedback !== undefined ? { feedback: s.feedback } : {}),
+      ...(s.costUsd !== undefined ? { costUsd: s.costUsd } : {}),
     })),
   };
+}
+
+/**
+ * The tickets, each with the stage of its instance's workflow: one still under
+ * way before one that is done.
+ */
+export function withTicketStages(
+  tickets: readonly TicketView[],
+  instances: readonly InstanceView[],
+): TicketView[] {
+  return tickets.map((ticket) => {
+    const stages = instances.flatMap((i) =>
+      i.ticketId === ticket.id && i.workflow ? [i.workflow.stage] : [],
+    );
+    const stage = stages.find((s) => s !== 'done') ?? stages[0];
+    return stage !== undefined ? { ...ticket, stage } : ticket;
+  });
 }
 
 /** The instances' views, each with the workflow it follows. */

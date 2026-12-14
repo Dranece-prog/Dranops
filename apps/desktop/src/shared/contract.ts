@@ -31,6 +31,8 @@ export interface TicketView {
   /** A GitHub milestone: the ticket's cycle. */
   readonly milestone?: string;
   readonly url?: string;
+  /** Where its workflow stands: triage, analysis, plan, execution, review or done. */
+  readonly stage?: string;
 }
 
 /** The GitHub side of a project's tickets: when they were read, and how it went. */
@@ -123,6 +125,8 @@ export interface WorkflowStepView {
   readonly summary?: string;
   /** What its next run works from. */
   readonly feedback?: string;
+  /** What its runs cost so far, in US dollars. */
+  readonly costUsd?: number;
 }
 
 export interface WorkflowView {

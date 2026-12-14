@@ -69,6 +69,8 @@ export interface WorkflowStep extends TemplateStep {
   readonly summary?: string;
   /** The user let a step gated before it run (the delivery). */
   readonly approved?: boolean;
+  /** What its runs cost so far, in US dollars, from the status line's figures. */
+  readonly costUsd?: number;
 }
 
 export const WORKFLOW_EVENT_KINDS = ['run', 'report', 'gate', 'mode', 'model', 'skip'] as const;

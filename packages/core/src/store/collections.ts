@@ -295,6 +295,9 @@ export const notesSpec: CollectionSpec<Note> = {
 const isPositive: Check = (v) =>
   typeof v === 'number' && Number.isInteger(v) && v >= 0 ? undefined : 'expected a count';
 
+const isAmount: Check = (v) =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 ? undefined : 'expected an amount';
+
 const STEP_FIELDS = {
   id: isNonEmptyString,
   kind: isOneOf([...STEP_KINDS]),
@@ -355,8 +358,9 @@ export const workflowsSpec: CollectionSpec<Workflow> = {
               feedback: isString,
               summary: isString,
               approved: isBoolean,
+              costUsd: isAmount,
             },
-            [...STEP_OPTIONAL, 'feedback', 'summary', 'approved'],
+            [...STEP_OPTIONAL, 'feedback', 'summary', 'approved', 'costUsd'],
           ),
           { nonEmpty: true },
         ),

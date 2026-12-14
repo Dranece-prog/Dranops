@@ -13,6 +13,7 @@ import type {
   TemplateView,
   WorkflowStepView,
 } from '../shared/contract.js';
+import { formatCost } from '../shared/format.js';
 import type { MessageKey, Translate } from '../shared/i18n.js';
 import { omit } from './dispatch.js';
 import { Data, MessageText } from './views.js';
@@ -339,6 +340,9 @@ export function WorkflowPanel({
                   <Data>{stepName(step, t)}</Data>
                   {step.runs > 1 && (
                     <span className="runs"> {t('workflow.runs', { count: step.runs })}</span>
+                  )}
+                  {step.costUsd !== undefined && (
+                    <span className="cost"> {formatCost(step.costUsd, t)}</span>
                   )}
                 </td>
                 <td>{stateLabel(step.state, t)}</td>

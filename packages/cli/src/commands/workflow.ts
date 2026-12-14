@@ -7,6 +7,9 @@ import { parseArgs } from 'node:util';
 import { defaultModel, MODELS, SHIPPED_TEMPLATES, stepPermissions } from '@dranops/agent-claude';
 import {
   addReviewStep,
+  addStepCost,
+  stepCost,
+  workflowCost,
   isSuggestedReview,
   noteSuggestions,
   reviewStep,
@@ -252,7 +255,13 @@ export async function runWorkflow(
         },
       }),
     };
+    const sessionId = currentSessionId(instance) ?? '';
+    const before = (await ctx.hooks.status(sessionId))?.costUsd;
     const ended = await runStep(ctx, instance, step, request, firstLaunch);
+    const spent = stepCost(before, (await ctx.hooks.status(sessionId))?.costUsd);
+    if (spent !== undefined && spent > 0) {
+      await changeWorkflow(ctx, instance, (w) => addStepCost(w, step.id, spent));
+    }
     const after = (await loadWorkflow(ctx, instance)).steps.find((s) => s.id === step.id);
     if (!ended || after?.state === 'running') {
       await changeWorkflow(ctx, instance, (w) => unwrap(interruptStep(w, step.id, ctx.now())));
@@ -260,6 +269,10 @@ export async function runWorkflow(
         `The step ${step.id} ended without a report. Run it again with: dranops step ${short(instance.id)}`,
       );
       return;
+    }
+    if (after?.state === 'done' && after.kind !== 'delivery') {
+      const how = step.model !== undefined ? `${step.mode}, ${step.model}` : step.mode;
+      await noteOnTicket(ctx, instance, `${step.id} (${how}): ${after.summary ?? ''}`.trimEnd());
     }
     if (after?.state === 'done' && WORK_KINDS.includes(after.kind)) {
       await suggest(ctx, instance);
@@ -270,6 +283,11 @@ export async function runWorkflow(
     if (after?.state === 'pending' && after.model !== step.model && after.model !== undefined) {
       ctx.io.out(
         `Step ${step.id} failed: ${after.feedback ?? ''} It runs again on ${after.model}.`,
+      );
+      await noteOnTicket(
+        ctx,
+        instance,
+        `${step.id} failed on ${step.model ?? '?'}: ${after.feedback ?? ''} It runs again on ${after.model}.`,
       );
     }
     firstLaunch = undefined;
@@ -345,19 +363,27 @@ async function deliver(ctx: Context, instance: Instance, summary: string): Promi
   }
   if (ticket.ref.source === 'local') {
     const text = `Delivered: ${summary}${pull !== undefined ? `\nPull request: ${pull}` : ''}`;
-    await updateOrFail(ctx.store, notesSpec, (notes) => [
-      ...notes,
-      {
-        id: ctx.newId(),
-        createdAt: ctx.now(),
-        text,
-        author: 'user' as const,
-        instanceId: instance.id,
-        ticket: ticket.ref.id,
-      },
-    ]);
+    await noteOnTicket(ctx, instance, text, 'user');
     ctx.io.out(`Noted the delivery on ${ticket.ref.id}.`);
   }
+}
+
+/**
+ * A note on the instance's ticket, kept by Dranops: what a step did stays
+ * readable on the ticket though no one clicked. Nothing leaves the machine.
+ */
+async function noteOnTicket(
+  ctx: Context,
+  instance: Instance,
+  text: string,
+  author: 'agent' | 'user' = 'agent',
+): Promise<void> {
+  const ticket = instance.ticket?.id;
+  if (ticket === undefined) return;
+  await updateOrFail(ctx.store, notesSpec, (notes) => [
+    ...notes,
+    { id: ctx.newId(), createdAt: ctx.now(), text, author, instanceId: instance.id, ticket },
+  ]);
 }
 
 /** Steps whose end changes the branch: the change is read again for reviews worth suggesting. */
@@ -395,12 +421,12 @@ async function suggest(ctx: Context, instance: Instance): Promise<void> {
 
 /** The run log's line of a finished job; a log that cannot be written is said, not fatal. */
 async function logRun(ctx: Context, instance: Instance, workflow: Workflow): Promise<void> {
-  const figures = await ctx.hooks.status(currentSessionId(instance) ?? '');
+  const costUsd = workflowCost(workflow);
   const entry = runLogEntry(workflow, {
     ...(instance.ticket !== undefined ? { ticket: instance.ticket.id } : {}),
     outcome: 'finished',
     endedAt: ctx.now(),
-    ...(figures?.costUsd !== undefined ? { costUsd: figures.costUsd } : {}),
+    ...(costUsd !== undefined ? { costUsd } : {}),
     ...(workflow.suggestions !== undefined && workflow.suggestions.length > 0
       ? {
           suggestions: {
@@ -597,8 +623,14 @@ export async function workflowCommand(args: readonly string[], ctx: Context): Pr
         ctx.io.out(`${template.name} (${template.id}, version ${String(template.version)})`);
       }
       for (const step of workflow.steps) {
+        const cost =
+          step.costUsd === undefined
+            ? ''
+            : step.costUsd > 0 && step.costUsd < 0.01
+              ? '<$0.01'
+              : `$${step.costUsd.toFixed(2)}`;
         ctx.io.out(
-          `  ${step.id.padEnd(16)} ${step.mode.padEnd(6)} ${step.state.padEnd(8)} ${step.model ?? ''}`.trimEnd(),
+          `  ${step.id.padEnd(16)} ${step.mode.padEnd(6)} ${step.state.padEnd(8)} ${(step.model ?? '').padEnd(7)} ${cost}`.trimEnd(),
         );
       }
     }

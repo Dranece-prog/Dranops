@@ -485,6 +485,39 @@ export function humanEditing(
   return { workflow: current, changed: changedIds };
 }
 
+// Amounts are kept to a hundredth of a cent, so that differences add up as written.
+const amount = (usd: number): number => Math.round(usd * 10_000) / 10_000;
+
+/**
+ * What a step cost, from the session's figure before and after it. The figure
+ * may start again from zero in a new process: a figure lower than before is
+ * then the step's whole cost.
+ */
+export function stepCost(
+  before: number | undefined,
+  after: number | undefined,
+): number | undefined {
+  if (after === undefined) return undefined;
+  return amount(before === undefined || after < before ? after : after - before);
+}
+
+/** The workflow with a run's cost added to its step. */
+export function addStepCost(workflow: Workflow, stepId: string, usd: number): Workflow {
+  if (!workflow.steps.some((s) => s.id === stepId)) return workflow;
+  return {
+    ...workflow,
+    steps: workflow.steps.map((s) =>
+      s.id === stepId ? { ...s, costUsd: amount((s.costUsd ?? 0) + usd) } : s,
+    ),
+  };
+}
+
+/** What the steps cost together; undefined when none has a cost. */
+export function workflowCost(workflow: Workflow): number | undefined {
+  const costs = workflow.steps.flatMap((s) => (s.costUsd !== undefined ? [s.costUsd] : []));
+  return costs.length === 0 ? undefined : amount(costs.reduce((a, b) => a + b, 0));
+}
+
 export const TICKET_STAGES = ['triage', 'analysis', 'plan', 'execution', 'review', 'done'] as const;
 export type TicketStage = (typeof TICKET_STAGES)[number];
 
