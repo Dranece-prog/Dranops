@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyRecords,
   EMPTY_TRANSCRIPT,
+  isDelegating,
   isMidTurn,
   pendingQuestion,
   runningTool,
@@ -207,5 +208,82 @@ describe('transcript state', () => {
       EMPTY_TRANSCRIPT,
     );
     expect(oneByOne).toEqual(applyRecords(EMPTY_TRANSCRIPT, records));
+  });
+});
+
+describe('isDelegating', () => {
+  const use = (id: string, name: string) => ({
+    type: 'assistant',
+    timestamp: '2026-01-01T11:00:00.000Z',
+    message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input: {} }] },
+  });
+  const result = (id: string) => ({
+    type: 'user',
+    timestamp: '2026-01-01T11:30:00.000Z',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'done' }] },
+  });
+
+  it('sees a sub-agent at work while a delegation call is open, under either name', () => {
+    expect(isDelegating(applyRecords(EMPTY_TRANSCRIPT, [use('t1', 'Agent')]))).toBe(true);
+    expect(isDelegating(applyRecords(EMPTY_TRANSCRIPT, [use('t1', 'Task')]))).toBe(true);
+    expect(isDelegating(applyRecords(EMPTY_TRANSCRIPT, [use('t1', 'Bash')]))).toBe(false);
+    expect(isDelegating(applyRecords(EMPTY_TRANSCRIPT, [use('t1', 'Agent'), result('t1')]))).toBe(
+      false,
+    );
+  });
+
+  // The agent CLI may run a sub-agent in the background: the call answers at
+  // once, the turn ends, and the sub-agent reports later.
+  const launched = (id: string, agent: string) => ({
+    ...result(id),
+    timestamp: '2026-01-01T11:00:02.000Z',
+    toolUseResult: { isAsync: true, status: 'async_launched', agentId: agent },
+  });
+  const turnEnd = {
+    type: 'system',
+    subtype: 'turn_duration',
+    timestamp: '2026-01-01T11:00:05.000Z',
+  };
+  const notification = (agent: string, status: string, note = '') => ({
+    type: 'user',
+    timestamp: '2026-01-01T11:00:09.000Z',
+    origin: { kind: 'task-notification' },
+    message: {
+      role: 'user',
+      content: `<task-notification>\n<task-id>${agent}</task-id>\n<status>${status}</status>\n${note}<result>…</result>\n</task-notification>`,
+    },
+  });
+  const handBack = (agent: string) => ({
+    type: 'user',
+    timestamp: '2026-01-01T11:20:00.000Z',
+    origin: { kind: 'peer', from: agent, handback: true },
+    message: { role: 'user', content: 'Another Claude session sent a message: done' },
+  });
+  const delegating = (...records: unknown[]) =>
+    isDelegating(
+      applyRecords(EMPTY_TRANSCRIPT, [
+        use('t1', 'Agent'),
+        launched('t1', 'a1'),
+        turnEnd,
+        ...records,
+      ]),
+    );
+
+  it('sees a sub-agent launched in the background at work after the turn ended', () => {
+    expect(delegating()).toBe(true);
+  });
+
+  it('sees it done when it hands its report back, or its task ends', () => {
+    expect(delegating(handBack('a1'))).toBe(false);
+    expect(delegating(notification('a1', 'completed'))).toBe(false);
+    expect(delegating(notification('a1', 'failed'))).toBe(false);
+    expect(delegating(handBack('a2'))).toBe(true);
+  });
+
+  it('keeps it at work when its task stopped only to wait for work of its own', () => {
+    const interim =
+      '<note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>\n';
+    expect(delegating(notification('a1', 'completed', interim))).toBe(true);
+    expect(delegating(notification('a1', 'completed', interim), handBack('a1'))).toBe(false);
   });
 });

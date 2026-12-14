@@ -20,6 +20,9 @@ import {
   ticketsSpec,
   ticketSyncsSpec,
   ALL_PROJECTS_SCOPE,
+  cardsSpec,
+  decideCard,
+  notesSpec,
   parseTicketFilter,
   rememberFilter,
   type CollectionSpec,
@@ -39,10 +42,12 @@ import {
 } from '@dranops/node';
 
 import type { InstanceView, Message, Outcome } from '../shared/contract.js';
+import { createArgs, editArgs, parseAgents } from './agent-drafts.js';
 import { parsePreview, startArgs } from './launch-choice.js';
 import type { Snapshot, Source } from './source.js';
 import { openInTerminal, type TerminalAccess } from './terminal.js';
 import {
+  cardViews,
   instanceView,
   listedRows,
   projectViews,
@@ -88,6 +93,11 @@ export function realSource(options: {
     return result.value;
   }
 
+  const stored = (result: { ok: true } | { ok: false; error: string }): Outcome =>
+    result.ok
+      ? { ok: true }
+      : { ok: false, error: { key: 'error.store', params: { reason: result.error } } };
+
   return {
     demo: false,
     watched: [path.join(dataDir, 'events'), path.join(dataDir, 'status')],
@@ -103,7 +113,7 @@ export function realSource(options: {
         );
         if (updated.ok) instances = [...updated.value];
       }
-      const [projects, tickets, seen, settings, allStatus, running, syncs, filters] =
+      const [projects, tickets, seen, settings, allStatus, running, syncs, filters, cards] =
         await Promise.all([
           load(projectsSpec),
           load(ticketsSpec),
@@ -113,6 +123,7 @@ export function realSource(options: {
           withWsl ? runningDistros() : Promise.resolve([]),
           load(ticketSyncsSpec),
           load(ticketFiltersSpec),
+          load(cardsSpec),
         ]);
       const hooks = new Map<string, HookState>();
       const figures = new Map<string, StatusFile>();
@@ -123,6 +134,7 @@ export function realSource(options: {
         if (status) figures.set(f.sessionId, status);
       }
       const rows = sessionRows(facts, projects, seen, now, rules, instances, hooks, figures);
+      const shown = listedRows(rows).map(instanceView);
       return {
         now,
         language: (settings[0] ?? DEFAULT_SETTINGS).language,
@@ -131,8 +143,9 @@ export function realSource(options: {
         ticketSyncs: ticketSyncViews(projects, syncs),
         ticketFilters: ticketFilterViews(projects, filters),
         efforts: [...EFFORT_LEVELS],
-        instances: listedRows(rows).map(instanceView),
+        instances: shown,
         quotas: quotaViews(allStatus, now),
+        cards: cardViews(cards, shown),
         notes: stoppedDistroNotes(projects, running),
       };
     },
@@ -171,6 +184,72 @@ export function realSource(options: {
         SYNC_TIMEOUT_MS,
       );
       return result.ok ? { ok: true } : result;
+    },
+
+    async listAgents() {
+      const list = await options.cli(['agent', 'list', '--json']);
+      if (!list.ok) return list;
+      const proposals = await options.cli(['agent', 'proposals', '--json']);
+      if (!proposals.ok) return proposals;
+      const view = parseAgents(list.out, proposals.out);
+      return view
+        ? { ok: true, view }
+        : { ok: false, error: { key: 'error.command', params: { reason: 'unexpected output' } } };
+    },
+
+    async createAgent(draft) {
+      const result = await options.cli(createArgs(draft));
+      return result.ok ? { ok: true } : result;
+    },
+
+    async editAgent(draft) {
+      const result = await options.cli(editArgs(draft));
+      return result.ok ? { ok: true } : result;
+    },
+
+    async listTickets(projectKey, filter) {
+      const result = await options.cli([
+        'ticket',
+        'list',
+        ...(projectKey !== undefined ? ['--project', projectKey] : ['--all']),
+        ...(filter !== undefined ? ['--filter', filter] : []),
+        '--json',
+      ]);
+      if (!result.ok) return result;
+      try {
+        return { ok: true, tickets: JSON.parse(result.out) as unknown };
+      } catch {
+        return {
+          ok: false,
+          error: { key: 'error.command', params: { reason: 'unexpected output' } },
+        };
+      }
+    },
+
+    cards: () => load(cardsSpec),
+
+    async addCard(card) {
+      return stored(await store.update(cardsSpec, (items) => [...items, card]));
+    },
+
+    async decideCard(id, state, outcome) {
+      const now = new Date().toISOString();
+      try {
+        return stored(
+          await store.update(cardsSpec, (items) => decideCard(items, id, state, outcome, now)),
+        );
+      } catch (e) {
+        return {
+          ok: false,
+          error: { key: 'error.command', params: { reason: (e as Error).message } },
+        };
+      }
+    },
+
+    notes: () => load(notesSpec),
+
+    async addNote(note) {
+      return stored(await store.update(notesSpec, (items) => [...items, note]));
     },
 
     async fetchOrigin(projectKey) {

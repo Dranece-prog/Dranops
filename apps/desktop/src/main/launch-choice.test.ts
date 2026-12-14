@@ -34,6 +34,8 @@ describe('cleanChoice', () => {
     expect(cleanChoice({ scope: 'deploy', effort: 'huge', noBranch: true })).toEqual({
       noBranch: true,
     });
+    expect(cleanChoice({ noManager: true })).toEqual({ noManager: true });
+    expect(cleanChoice({ noManager: 'yes' })).toEqual({});
     expect(cleanChoice(null)).toEqual({});
   });
 });
@@ -73,10 +75,24 @@ describe('startArgs', () => {
       '--prompt',
       '-- a "quoted" request',
     ]);
-    expect(startArgs({ scope: 'test', noBranch: true })).toEqual([
+    expect(startArgs({ project: 'API', scope: 'test', noBranch: true })).toEqual([
+      '--project',
+      'API',
       '--no-branch',
       '--scope',
       'test',
+    ]);
+    // With neither a project nor a ticket, a session of its own in a neutral folder.
+    expect(startArgs({ prompt: 'Sketch a plan.' })).toEqual([
+      '--free',
+      '--prompt',
+      'Sketch a plan.',
+    ]);
+    expect(startArgs({})).toEqual(['--free']);
+    expect(startArgs({ ticket: 'API-1', noManager: true })).toEqual([
+      '--ticket',
+      'API-1',
+      '--no-manager',
     ]);
   });
 });
@@ -101,6 +117,9 @@ describe('parsePreview', () => {
       blockers: [],
     });
     expect(parsePreview(printed)).toEqual(JSON.parse(printed));
+    const managed = JSON.stringify({ ...JSON.parse(printed), agent: 'project-manager' });
+    expect(parsePreview(managed)?.agent).toBe('project-manager');
+    expect(parsePreview(JSON.stringify({ ...JSON.parse(printed), agent: 3 }))).toBeUndefined();
   });
 
   it('refuses anything else', () => {

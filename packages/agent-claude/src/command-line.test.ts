@@ -45,6 +45,27 @@ describe('agentArguments', () => {
     ]);
   });
 
+  it("gives Dranops' tool server before the extra folders, both taking several values", () => {
+    expect(
+      agentArguments({
+        mode: 'start',
+        sessionId: ID,
+        mcpConfig: 'C:\\data\\tools\\inst-1.json',
+        extraDirs: ['C:\\work\\doc'],
+        prompt: 'Go',
+      }),
+    ).toEqual([
+      '--session-id',
+      ID,
+      '--mcp-config',
+      'C:\\data\\tools\\inst-1.json',
+      '--add-dir',
+      'C:\\work\\doc',
+      '--',
+      'Go',
+    ]);
+  });
+
   it('leaves out an empty list of extra folders', () => {
     expect(agentArguments({ mode: 'start', sessionId: ID, extraDirs: [] })).not.toContain(
       '--add-dir',
@@ -105,5 +126,35 @@ describe('agentArguments, effort', () => {
     expect(EFFORT_LEVELS).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(isEffortLevel('max')).toBe(true);
     expect(isEffortLevel('extreme')).toBe(false);
+  });
+});
+
+describe('agentArguments, agents given at launch', () => {
+  it('passes definitions the session would not find as JSON, before the options taking several values', () => {
+    expect(
+      agentArguments({
+        mode: 'start',
+        sessionId: ID,
+        agent: 'project-manager',
+        agents: {
+          'api-developer': {
+            description: 'Develops "api".',
+            prompt: 'You develop.',
+            tools: ['Read'],
+            model: 'sonnet',
+          },
+        },
+        mcpConfig: 'm.json',
+      }),
+    ).toEqual([
+      '--session-id',
+      ID,
+      '--agent',
+      'project-manager',
+      '--agents',
+      '{"api-developer":{"description":"Develops \\"api\\".","prompt":"You develop.","tools":["Read"],"model":"sonnet"}}',
+      '--mcp-config',
+      'm.json',
+    ]);
   });
 });

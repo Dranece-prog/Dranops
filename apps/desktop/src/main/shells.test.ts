@@ -80,14 +80,34 @@ describe('launchArgs', () => {
   });
 
   it('passes every other choice of the card', () => {
-    expect(launchArgs(cli, { kind: 'start', id: 'abc', scope: 'review', noBranch: true })).toEqual([
+    expect(
+      launchArgs(cli, {
+        kind: 'start',
+        id: 'abc',
+        project: 'API',
+        scope: 'review',
+        noBranch: true,
+      }),
+    ).toEqual([
       cli,
       'start',
       '--id',
       'abc',
+      '--project',
+      'API',
       '--no-branch',
       '--scope',
       'review',
+    ]);
+  });
+
+  it('starts a free session with neither a project nor a ticket', () => {
+    expect(launchArgs(cli, { kind: 'start', id: 'abc' })).toEqual([
+      cli,
+      'start',
+      '--id',
+      'abc',
+      '--free',
     ]);
   });
 

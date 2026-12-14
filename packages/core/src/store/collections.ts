@@ -19,6 +19,8 @@ import {
 import type { SeenMark } from '../app/sessions.js';
 import type { TerminalLayout } from '../app/layouts.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
+import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
+import type { Note } from '../domain/note.js';
 import type { CollectionSpec } from './collection.js';
 
 const isEnvironment: Check = (v) => {
@@ -222,4 +224,58 @@ export const settingsSpec: CollectionSpec<Settings> = {
   version: 1,
   migrations: {},
   validate: validator<Settings>(object({ language: isOneOf([...LANGUAGES]) })),
+};
+
+const isProposal: Check = (v) => {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return 'expected an object';
+  for (const value of Object.values(v)) {
+    const ok =
+      typeof value === 'string' ||
+      (Array.isArray(value) && value.every((x) => typeof x === 'string'));
+    if (!ok) return 'expected texts or lists of texts';
+  }
+  return undefined;
+};
+
+/** Proposals made by agents through the tools, and the user's decisions. */
+export const cardsSpec: CollectionSpec<Card> = {
+  name: 'cards',
+  version: 1,
+  migrations: {},
+  validate: validator<Card>(
+    object(
+      {
+        id: isNonEmptyString,
+        kind: isOneOf([...CARD_KINDS]),
+        state: isOneOf([...CARD_STATES]),
+        createdAt: isNonEmptyString,
+        decidedAt: isNonEmptyString,
+        instanceId: isNonEmptyString,
+        reason: isString,
+        proposal: isProposal,
+        outcome: isString,
+      },
+      ['decidedAt', 'instanceId', 'outcome'],
+    ),
+  ),
+};
+
+/** Notes on tickets and instances, by agents and the user. */
+export const notesSpec: CollectionSpec<Note> = {
+  name: 'notes',
+  version: 1,
+  migrations: {},
+  validate: validator<Note>(
+    object(
+      {
+        id: isNonEmptyString,
+        createdAt: isNonEmptyString,
+        text: isNonEmptyString,
+        author: isOneOf(['agent', 'user']),
+        instanceId: isNonEmptyString,
+        ticket: isNonEmptyString,
+      },
+      ['instanceId', 'ticket'],
+    ),
+  ),
 };

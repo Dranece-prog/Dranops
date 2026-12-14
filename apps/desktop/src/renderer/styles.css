@@ -632,3 +632,80 @@ button {
   margin: 4px 0;
   white-space: pre-wrap;
 }
+
+.dialog.agents {
+  width: min(760px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+}
+
+.agent-place h3 {
+  margin: 8px 0 4px;
+}
+
+.agent-list,
+.proposals {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.agent-list li,
+.proposals li {
+  margin: 4px 0;
+}
+
+.agent-list .skipped {
+  color: var(--muted, inherit);
+}
+
+.agent-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cards {
+  margin: 0 16px 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+}
+
+.cards h2 {
+  margin: 0 0 4px;
+  font-size: 1em;
+}
+
+.cards ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards li {
+  padding: 6px 0;
+}
+
+.cards li + li {
+  border-top: 1px solid var(--muted);
+}
+
+.cards p {
+  margin: 2px 0;
+}
+
+.cards .proposal {
+  font-family: var(--mono, monospace);
+  font-size: 0.9em;
+}
+
+.badge {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 0.4em;
+  border-radius: 0.7em;
+  background: var(--accent, #2f6fde);
+  color: #fff;
+  font-size: 0.85em;
+  text-align: center;
+}

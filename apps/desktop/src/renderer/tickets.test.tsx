@@ -41,6 +41,7 @@ function overview(extra: Partial<Overview> = {}): Overview {
     demo: false,
     pseudo: false,
     projects: [],
+    cards: [],
     tickets: TICKETS,
     ticketSyncs: [{ projectKey: 'WEB', repo: 'example-owner/web', login: 'user-a' }],
     ticketFilters: {},

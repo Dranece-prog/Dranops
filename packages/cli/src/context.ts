@@ -80,6 +80,8 @@ export interface Context {
    * cannot be known (a distribution that cannot be reached).
    */
   readonly worktreeRoot: (environment: Environment) => Promise<string | undefined>;
+  /** Makes the neutral folder of a session without a project, `<data>/free/<name>`; gives its path. */
+  readonly freeFolder: (name: string) => Promise<string>;
   /** Bytes in a folder of that environment; undefined when it cannot be measured. */
   readonly folderSize: (environment: Environment, folder: string) => Promise<number | undefined>;
   /** Resolves a user-given path against `cwd`; undefined when it is not an existing folder. */
@@ -122,6 +124,19 @@ export interface Context {
     readonly allStatus: () => Promise<readonly StatusFile[]>;
     /** Removes the files of sessions silent for a day. */
     readonly cleanup: () => Promise<void>;
+  };
+  /** The agent CLI's agent definition files. */
+  readonly definitions: {
+    /** The user's agents folder on that side; undefined when it cannot be reached. */
+    readonly userFolder: (environment: Environment) => Promise<string | undefined>;
+    /** The `.md` files under a folder, sub-folders included; none when it does not exist. */
+    readonly list: (folder: string) => Promise<readonly { file: string; text: string }[]>;
+    /** Writes a new file; refuses when it exists. */
+    readonly create: (file: string, text: string) => Promise<Result<void>>;
+    /** Replaces a file only while it still holds `before`. */
+    readonly replace: (file: string, before: string, text: string) => Promise<Result<void>>;
+    /** A text file given by the user, resolved against `cwd`; undefined when unreadable. */
+    readonly read: (file: string) => Promise<string | undefined>;
   };
   readonly sleep: (ms: number) => Promise<void>;
   /** True once the user asked to stop a long-running command (Ctrl+C). */

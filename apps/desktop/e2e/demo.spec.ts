@@ -91,6 +91,14 @@ test('every visible string comes from the translations', async () => {
   await page.locator('.ticket-detail .action.primary').click();
   await expect(page.locator('.dispatch .blockers')).toBeVisible();
   expect(await bareText()).toEqual([]);
+  // The agents window, its list and its form.
+  await page.locator('.dispatch .dialog-actions .action').first().click();
+  await page.locator('header .action').nth(1).click();
+  await expect(page.locator('.dialog.agents .proposals')).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await page.locator('.dialog.agents .proposals button').first().click();
+  await expect(page.locator('.agent-form')).toBeVisible();
+  expect(await bareText()).toEqual([]);
 });
 
 test('a second launch exits and leaves the first window in place', async () => {
@@ -344,4 +352,75 @@ test('a ticket across two sides proposes one instance per side', async () => {
   await expect(card.getByLabel('Project', { exact: true })).toHaveValue('WEB');
   await expect(card.getByLabel('Ticket', { exact: true })).toHaveValue('DOCS-1');
   await expect(card.locator('.plan')).toContainText('WEB');
+});
+
+test('creates a proposed agent after review, and changes its model', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.getByRole('button', { name: 'Agents', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Agents' });
+  await expect(dialog).toContainText('Your agents');
+  const proposed = dialog.locator('.proposals li', { hasText: 'documenter' });
+  await proposed.getByRole('button', { name: 'Review and create' }).click();
+  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('documenter');
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.locator('.notice')).toHaveText('Agent documenter saved.');
+  await expect(dialog.locator('.proposals')).not.toContainText('documenter');
+  const row = dialog.locator('.agent-list li', { hasText: 'documenter' });
+  await row.getByRole('button', { name: 'Change' }).click();
+  await dialog.getByLabel('Model', { exact: true }).fill('haiku');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog.locator('.agent-list li', { hasText: 'documenter' })).toContainText('haiku');
+});
+
+test("an agent's proposals wait for the user, who reviews, approves or rejects them", async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const cards = page.locator('.cards');
+  await expect(cards).toContainText('Proposed by agents');
+  const dispatch = cards.locator('li', { hasText: 'WEB-2' });
+  await expect(dispatch).toContainText('an analysis first would help');
+  // Review opens the launch card filled with the proposal, to be read and changed.
+  await dispatch.getByRole('button', { name: 'Review' }).click();
+  const launch = page.getByRole('dialog', { name: 'Start a session' });
+  await expect(launch.getByLabel('Job', { exact: true })).toHaveValue('analyse');
+  await launch.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dispatch).toBeVisible();
+  // An agent proposal opens the agent form; creating it approves the card.
+  const agent = cards.locator('li', { hasText: 'api-reviewer' });
+  await agent.getByRole('button', { name: 'Review' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Agents' });
+  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('api-reviewer');
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.locator('.notice')).toHaveText('Agent api-reviewer saved.');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(cards.locator('li', { hasText: 'api-reviewer' })).toHaveCount(0);
+  // Rejected: the card goes, and the agent reads that it was rejected.
+  await expect(cards.locator('.badge')).toHaveText('1');
+  await dispatch.getByRole('button', { name: 'Reject' }).click();
+  await expect(page.locator('.notice')).toHaveText('Proposal rejected: the agent is told.');
+  await expect(page.locator('.cards')).toHaveCount(0);
+});
+
+test("a ticket's session runs as the project manager unless the user starts without it", async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.ticket-row', { hasText: 'WEB-2' }).click();
+  await page.locator('.ticket-detail').getByRole('button', { name: 'Start a session' }).click();
+  const card = page.getByRole('dialog', { name: 'Start a session' });
+  await expect(card.locator('.preview')).toContainText('Runs as the agent project-manager.');
+  await card.getByLabel('Without the project manager').check();
+  await expect(card.locator('.preview')).not.toContainText('project-manager');
+  await card.getByLabel('Job', { exact: true }).selectOption('review');
+  await card.getByLabel('Without the project manager').waitFor({ state: 'detached' });
+});
+
+test('a free session, with no project, is listed and marked', async () => {
+  running = await launchDemo();
+  const row = running.page.locator('.instances button.row', { hasText: 'Release checklist' });
+  await expect(row.locator('.tag')).toHaveText('free');
+  await row.click();
+  await expect(running.page.locator('.detail')).toContainText(
+    'C:\\Users\\user\\.dranops\\free\\demo-000',
+  );
 });

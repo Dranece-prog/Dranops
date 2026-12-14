@@ -16,13 +16,20 @@ import {
   type AlertMemory,
   type Language,
 } from '@dranops/core';
-import { FileStore, findAgentExecutable, resolveDataDir, runningDistros } from '@dranops/node';
+import {
+  FileStore,
+  findAgentExecutable,
+  resolveDataDir,
+  runningDistros,
+  toolEndpoint,
+} from '@dranops/node';
 import { app, BrowserWindow, clipboard, Menu, Notification, utilityProcess } from 'electron';
 
 import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
 import { runCli, runCliOutput } from './cli-runner.js';
+import { cleanDraft } from './agent-drafts.js';
 import { cleanChoice } from './launch-choice.js';
 import { screenText } from './screen-text.js';
 import { DEMO_SCREENS, demoSource } from './demo-source.js';
@@ -31,6 +38,8 @@ import { handleAll, push } from './ipc.js';
 import { ptyClient, type HostPort } from './pty-client.js';
 import type { HostEvent } from './pty-host.js';
 import { realSource } from './real-source.js';
+import { answerTool, type ToolCaller } from './tool-answers.js';
+import { serveTools, type ToolServer } from './tool-server.js';
 import { passScheduler } from './scheduler.js';
 import type { Source } from './source.js';
 import { launchArgs, shellProgram } from './shells.js';
@@ -251,7 +260,19 @@ function start(): void {
   async function pass(): Promise<void> {
     try {
       const snapshot = await source.collect();
-      latest = { ...snapshot, demo, pseudo };
+      latest = {
+        ...snapshot,
+        ...(toolsProblem !== undefined
+          ? {
+              notes: [
+                ...snapshot.notes,
+                { key: 'note.tools-unavailable', params: { reason: toolsProblem } },
+              ],
+            }
+          : {}),
+        demo,
+        pseudo,
+      };
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       latest = failedOverview(latest, reason, { now: new Date().toISOString(), demo, pseudo });
@@ -286,6 +307,43 @@ function start(): void {
       await source.markSeen([seen]);
       scheduler.trigger();
     }
+  }
+
+  /** A notification an agent asked for, through its tools. */
+  function notifyFromAgent(message: string, caller: ToolCaller): void {
+    if (!Notification.isSupported()) return;
+    const instance = latest?.instances.find(
+      (i) => i.instanceId !== undefined && i.instanceId === caller.instanceId,
+    );
+    const title = [instance?.ticketId, instance?.title].filter((x) => x !== undefined).join(' · ');
+    const notification = new Notification({ title: title || 'Dranops', body: message });
+    shown.add(notification);
+    notification.on('click', () => {
+      if (instance) focusInstance(instance.key);
+      else showWindow();
+    });
+    notification.on('close', () => shown.delete(notification));
+    notification.show();
+  }
+
+  // The tools agents call through the bridge. The demo serves none: its data is fabricated.
+  let tools: ToolServer | undefined;
+  let toolsProblem: string | undefined;
+  if (!demo) {
+    void serveTools(toolEndpoint(dataDir), async (name, args, caller) => {
+      const answer = await answerTool(name, args, caller, {
+        source,
+        notify: notifyFromAgent,
+        newId: (prefix) => `${prefix}-${randomUUID().slice(0, 8)}`,
+        now: () => new Date().toISOString(),
+      });
+      // A new card shows at once.
+      if (name.startsWith('propose_') && answer.isError !== true) scheduler.trigger();
+      return answer;
+    }).then((result) => {
+      if (result.ok) tools = result.server;
+      else toolsProblem = result.reason;
+    });
   }
 
   const scheduler = passScheduler(pass, {
@@ -376,6 +434,27 @@ function start(): void {
       scheduler.trigger();
       return outcome;
     },
+    'agents:get': () => source.listAgents(),
+    'agents:create': (raw) => {
+      const draft = cleanDraft(raw);
+      return draft ? source.createAgent(draft) : unknown();
+    },
+    'agents:edit': (raw) => {
+      const draft = cleanDraft(raw);
+      return draft ? source.editAgent(draft) : unknown();
+    },
+    'card:decide': async (id, state, outcome) => {
+      // What comes over IPC is checked, whatever its type says.
+      const states: readonly unknown[] = ['approved', 'rejected'];
+      if (typeof id !== 'string' || !states.includes(state)) return unknown();
+      const result = await source.decideCard(
+        id,
+        state,
+        typeof outcome === 'string' ? outcome : undefined,
+      );
+      scheduler.trigger();
+      return result;
+    },
     'project:fetch': (projectKey) =>
       typeof projectKey === 'string' ? source.fetchOrigin(projectKey) : unknown(),
     'ticket:detail': (id) =>
@@ -465,6 +544,7 @@ function start(): void {
       .catch(() => undefined)
       .finally(() => {
         terminals.shutdown();
+        void tools?.close();
         for (const watcher of watchers) watcher.close();
         app.quit();
       });

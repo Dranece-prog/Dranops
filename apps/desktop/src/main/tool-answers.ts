@@ -1,0 +1,213 @@
+// What the app answers to an agent's tool call. Reads come from the same source
+// as the window; a proposal becomes a card and nothing else happens until the
+// user decides it. Answers are English: the agent reads them, not the user.
+
+import { checkAgentName } from '@dranops/agent-claude';
+import {
+  cardStatusText,
+  checkToolArguments,
+  findTool,
+  notesFor,
+  proposalCard,
+  type Card,
+} from '@dranops/core';
+
+import type { LaunchChoice, Message } from '../shared/contract.js';
+import { translator } from '../shared/i18n.js';
+import type { Source } from './source.js';
+
+export interface ToolCaller {
+  /** The instance whose session called, when the bridge said it. */
+  readonly instanceId?: string;
+}
+
+export interface ToolAnswer {
+  readonly text: string;
+  readonly isError?: boolean;
+}
+
+export interface ToolAnswerContext {
+  readonly source: Source;
+  readonly notify: (message: string, caller: ToolCaller) => void;
+  readonly newId: (prefix: string) => string;
+  readonly now: () => string;
+}
+
+type Args = Readonly<Record<string, string | readonly string[]>>;
+
+const english = translator('en');
+const refused = (text: string): ToolAnswer => ({ text, isError: true });
+const failed = (error: Message): ToolAnswer => refused(english(error.key, error.params));
+const data = (value: unknown): ToolAnswer => ({ text: JSON.stringify(value, null, 2) });
+const str = (args: Args, name: string): string | undefined => {
+  const value = args[name];
+  return typeof value === 'string' ? value : undefined;
+};
+const list = (args: Args, name: string): readonly string[] | undefined => {
+  const value = args[name];
+  return Array.isArray(value) ? (value as readonly string[]) : undefined;
+};
+
+/** A start's choices from a tool's arguments. */
+function launchChoice(args: Args): LaunchChoice {
+  const pick = (name: string) => str(args, name);
+  const choice: Record<string, unknown> = {};
+  for (const name of [
+    'project',
+    'ticket',
+    'scope',
+    'branch',
+    'agent',
+    'model',
+    'effort',
+    'prompt',
+  ]) {
+    const value = pick(name);
+    if (value !== undefined) choice[name] = value;
+  }
+  const more = list(args, 'add_projects');
+  if (more !== undefined) choice.addProjects = more;
+  return choice;
+}
+
+export async function answerTool(
+  name: string,
+  rawArgs: unknown,
+  caller: ToolCaller,
+  ctx: ToolAnswerContext,
+): Promise<ToolAnswer> {
+  const tool = findTool(name);
+  if (!tool) return refused(`Dranops has no tool ${name}.`);
+  const args = (rawArgs ?? {}) as Args;
+  const wrong = checkToolArguments(tool, args);
+  if (wrong !== undefined) return refused(wrong);
+  const { source } = ctx;
+
+  /** A project by key or name, any letter case. */
+  const projectOf = async (given: string | undefined) => {
+    if (given === undefined) return { ok: true as const, key: undefined };
+    const { projects } = await source.collect();
+    const wanted = given.toLowerCase();
+    const found = projects.find(
+      (p) => p.key.toLowerCase() === wanted || p.name.toLowerCase() === wanted,
+    );
+    return found ? { ok: true as const, key: found.key } : { ok: false as const };
+  };
+  const callerInstance = async () => {
+    if (caller.instanceId === undefined) return undefined;
+    const { instances } = await source.collect();
+    return instances.find((i) => i.instanceId === caller.instanceId);
+  };
+
+  switch (tool.name) {
+    case 'list_projects':
+      return data((await source.collect()).projects);
+
+    case 'list_instances': {
+      const project = await projectOf(str(args, 'project'));
+      if (!project.ok) return { text: `No project ${String(str(args, 'project'))}.` };
+      const { instances } = await source.collect();
+      return data(
+        instances.filter((i) => project.key === undefined || i.projectKey === project.key),
+      );
+    }
+
+    case 'pending_items': {
+      const [{ instances }, cards] = await Promise.all([source.collect(), source.cards()]);
+      return data({
+        instances: instances.filter((i) => i.status.startsWith('needs-you')),
+        cards: cards.filter((c) => c.state === 'waiting'),
+      });
+    }
+
+    case 'list_tickets': {
+      const project = await projectOf(str(args, 'project'));
+      if (!project.ok) return { text: `No project ${String(str(args, 'project'))}.` };
+      const result = await source.listTickets(project.key, str(args, 'filter'));
+      return result.ok ? data(result.tickets) : failed(result.error);
+    }
+
+    case 'ticket_detail': {
+      const result = await source.ticketDetail(str(args, 'ticket') ?? '');
+      return result.ok ? data(result.detail) : failed(result.error);
+    }
+
+    case 'preview_start': {
+      const result = await source.previewStart(launchChoice(args));
+      return result.ok ? data(result.preview) : failed(result.error);
+    }
+
+    case 'list_agents':
+    case 'read_agent': {
+      const result = await source.listAgents();
+      if (!result.ok) return failed(result.error);
+      const project = await projectOf(str(args, 'project'));
+      if (!project.ok) return { text: `No project ${String(str(args, 'project'))}.` };
+      const places = result.view.places.filter((p) =>
+        tool.name === 'read_agent' || project.key !== undefined ? p.project === project.key : true,
+      );
+      if (tool.name === 'list_agents') return data(places);
+      const wanted = str(args, 'name');
+      const agent = places.flatMap((p) => p.agents).find((a) => a.name === wanted);
+      return agent ? data(agent) : refused(`No agent ${String(wanted)} there.`);
+    }
+
+    case 'propose_dispatch':
+    case 'propose_agent':
+    case 'propose_ticket_sync': {
+      if (tool.name === 'propose_agent') {
+        const bad = checkAgentName(str(args, 'name') ?? '');
+        if (bad !== undefined) return refused(bad);
+      }
+      const card = proposalCard(tool.name, args, caller, ctx.newId('card'), ctx.now());
+      if (!card) return refused(`Dranops has no tool ${name}.`);
+      const saved = await source.addCard(card);
+      if (!saved.ok) return failed(saved.error);
+      return {
+        text: `Proposed as card ${card.id}. The user decides; read the decision with card_status.`,
+      };
+    }
+
+    case 'card_status': {
+      const id = str(args, 'card');
+      const card = (await source.cards()).find((c: Card) => c.id === id);
+      return card ? { text: cardStatusText(card) } : refused(`No card ${String(id)}.`);
+    }
+
+    case 'add_note': {
+      const ticket = str(args, 'ticket') ?? (await callerInstance())?.ticketId;
+      if (ticket === undefined && caller.instanceId === undefined) {
+        return refused("Give the ticket: this session is not one of Dranops' instances.");
+      }
+      const saved = await source.addNote({
+        id: ctx.newId('note'),
+        createdAt: ctx.now(),
+        text: str(args, 'text') ?? '',
+        author: 'agent',
+        ...(caller.instanceId !== undefined ? { instanceId: caller.instanceId } : {}),
+        ...(ticket !== undefined ? { ticket } : {}),
+      });
+      if (!saved.ok) return failed(saved.error);
+      return { text: ticket !== undefined ? `Noted on ${ticket}.` : 'Noted on this instance.' };
+    }
+
+    case 'list_notes': {
+      const ticket = str(args, 'ticket');
+      const about =
+        ticket !== undefined
+          ? { ticket }
+          : caller.instanceId !== undefined
+            ? { instanceId: caller.instanceId }
+            : undefined;
+      if (!about) return refused("Give the ticket: this session is not one of Dranops' instances.");
+      return data(notesFor(await source.notes(), about));
+    }
+
+    case 'notify_user':
+      ctx.notify(str(args, 'message') ?? '', caller);
+      return { text: 'Shown to the user.' };
+
+    default:
+      return refused(`Dranops has no tool ${name}.`);
+  }
+}

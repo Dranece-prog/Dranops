@@ -20,6 +20,8 @@ export interface SessionFacts {
   readonly pendingQuestion?: { readonly tool: string; readonly since: string };
   /** The oldest tool call still running (not a question), e.g. a long build. */
   readonly runningTool?: { readonly tool: string; readonly since: string };
+  /** A sub-agent works for the session: an open tool call handed work to one. */
+  readonly delegating?: boolean;
   /** The user stopped the turn and has not sent anything since. */
   readonly interruptedAt?: string;
   /** The last turn failed (API error, lost connection) and nothing happened since. */

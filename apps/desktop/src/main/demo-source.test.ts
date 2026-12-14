@@ -92,4 +92,21 @@ describe('demo tickets', () => {
     expect(detail.ok && detail.detail.pullRequests.length).toBe(1);
     expect(spawned.calls).toEqual([]);
   });
+
+  it('keeps the agents created and changed in the demo, in memory', async () => {
+    const source = demoSource(() => 0);
+    const before = await source.listAgents();
+    if (!before.ok) throw new Error('no agents');
+    expect(before.view.proposals.map((p) => p.name)).toContain('documenter');
+    expect(await source.createAgent({ name: 'documenter', proposed: true })).toEqual({ ok: true });
+    expect(await source.editAgent({ name: 'documenter', model: 'haiku' })).toEqual({ ok: true });
+    const after = await source.listAgents();
+    if (!after.ok) throw new Error('no agents');
+    expect(after.view.proposals.map((p) => p.name)).not.toContain('documenter');
+    expect(after.view.places[0]?.agents.find((a) => a.name === 'documenter')?.model).toBe('haiku');
+    expect(await source.createAgent({ name: 'documenter', proposed: true })).toEqual({
+      ok: false,
+      error: { key: 'agents.exists', params: { name: 'documenter' } },
+    });
+  });
 });

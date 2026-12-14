@@ -1,5 +1,6 @@
 import { PROJECT_NAME, formatStatus } from '@dranops/core';
 
+import { agentCommand, AGENT_USAGE } from './commands/agents.js';
 import { configCommand, CONFIG_USAGE } from './commands/config.js';
 import { doctorCommand, DOCTOR_USAGE } from './commands/doctor.js';
 import {
@@ -31,6 +32,7 @@ const HELP = [
   ...SESSIONS_USAGE.map((l) => `  ${l}`),
   ...INSTANCE_USAGE.map((l) => `  ${l}`),
   ...WORKTREE_USAGE.map((l) => `  ${l}`),
+  ...AGENT_USAGE.map((l) => `  ${l}`),
   ...CONFIG_USAGE.map((l) => `  ${l}`),
   ...DOCTOR_USAGE.map((l) => `  ${l}`),
   ...USAGE_USAGE.map((l) => `  ${l}`),
@@ -92,6 +94,9 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
         return 0;
       case 'doctor':
         await doctorCommand(rest, ctx);
+        return 0;
+      case 'agent':
+        await agentCommand(rest, ctx);
         return 0;
       case 'config':
         await configCommand(rest, ctx);

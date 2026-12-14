@@ -1,8 +1,10 @@
 // Where the overview comes from: the user's real data, or the demo's script.
 
-import type { Language } from '@dranops/core';
+import type { Card, CardState, Language, Note } from '@dranops/core';
 
 import type {
+  AgentDraft,
+  AgentsView,
   InstanceView,
   LaunchChoice,
   Message,
@@ -26,6 +28,10 @@ export interface Source {
   setTicketFilter(scope: string, text: string): Promise<Outcome>;
   /** Reads GitHub again for a project, or for all linked ones. */
   syncTickets(projectKey: string | undefined): Promise<Outcome>;
+  /** The user's and each project's agent definitions, and those worth creating. */
+  listAgents(): Promise<{ ok: true; view: AgentsView } | { ok: false; error: Message }>;
+  createAgent(draft: AgentDraft): Promise<Outcome>;
+  editAgent(draft: AgentDraft): Promise<Outcome>;
   /** Fetches origin into the project's repository, on its side. */
   fetchOrigin(projectKey: string): Promise<Outcome>;
   ticketDetail(
@@ -35,6 +41,17 @@ export interface Source {
   previewStart(
     choice: LaunchChoice,
   ): Promise<{ ok: true; preview: StartPreviewView } | { ok: false; error: Message }>;
+  /** Tickets as the command line lists them: a project's or all, with a filter. */
+  listTickets(
+    projectKey: string | undefined,
+    filter: string | undefined,
+  ): Promise<{ ok: true; tickets: unknown } | { ok: false; error: Message }>;
+  /** Proposals from agents, waiting or decided. */
+  cards(): Promise<readonly Card[]>;
+  addCard(card: Card): Promise<Outcome>;
+  decideCard(id: string, state: Exclude<CardState, 'waiting'>, outcome?: string): Promise<Outcome>;
+  notes(): Promise<readonly Note[]>;
+  addNote(note: Note): Promise<Outcome>;
   /** Folders whose changes call for a pass at once (on this machine only). */
   readonly watched: readonly string[];
 }

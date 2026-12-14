@@ -1,3 +1,6 @@
+import os from 'node:os';
+import path from 'node:path';
+
 import {
   decodeCollection,
   encodeCollection,
@@ -62,6 +65,8 @@ export interface TestContext extends Context {
   readonly ghCalls: string[];
   /** Branch changes, worktrees and fetches asked of the fake git, in order. */
   readonly gitCalls: string[];
+  /** Free sessions' folders made so far. */
+  readonly freeFolders: string[];
   /** Worktree path → its `git status --porcelain` lines; clean when absent. */
   readonly worktreeChanges: Map<string, string[]>;
   /** Folder → size in bytes, for `worktree list`. */
@@ -82,6 +87,10 @@ export interface TestContext extends Context {
   /** Number of sleeps so far (one per watch refresh). */
   readonly sleeps: () => number;
   /** Launches asked of the agent CLI, in order. */
+  /** Agent definition files, by path; changed by the commands. */
+  readonly agentFiles: Record<string, string>;
+  /** Called on each definition file read, to change the world behind the command's back. */
+  onAgentFileRead?: (file: string) => void;
   readonly launches: {
     request: LaunchRequest;
     cwd: string;
@@ -136,6 +145,8 @@ export interface TestSetup {
   readonly launchError?: string;
   /** Exit code of the launched agent CLI (0 by default). */
   readonly launchExit?: number;
+  /** Agent definition files present at the start, by path. */
+  readonly agentFiles?: Readonly<Record<string, string>>;
 }
 
 /** A context made of fakes, with a fixed clock at 2026-01-01T00:00:00Z. */
@@ -161,7 +172,9 @@ export function testContext({
   verifyEvents = ['SessionStart', 'UserPromptSubmit', 'Stop', 'SessionEnd'],
   wslAgents = {},
   onSleep,
+  agentFiles = {},
 }: TestSetup = {}): TestContext {
+  const files: Record<string, string> = { ...agentFiles };
   const lines: string[] = [];
   const errors: string[] = [];
   let ids = 0;
@@ -171,6 +184,7 @@ export function testContext({
   let runningNow = [...distros];
   // Folders that exist, as the host sees them; worktrees come and go.
   const known = new Set(folders);
+  const freeFolders: string[] = [];
   // Answers are keyed by "<environment> <path>", e.g. "host /work/api" or "wsl:Ubuntu /home/user/app".
   const git = (environment: Environment): Git => {
     const env = formatEnvironment(environment);
@@ -240,6 +254,13 @@ export function testContext({
       ),
     folderSize: (_environment, folder) => Promise.resolve(folderSizes.get(folder)),
     scratchRemoved: () => [...scratch],
+    freeFolders,
+    freeFolder: (name) => {
+      const folder = `/data/free/${name}`;
+      freeFolders.push(folder);
+      known.add(folder);
+      return Promise.resolve(folder);
+    },
     setAgentVersion: (environment, version) => {
       const found = agentsNow[environment];
       if (found) agentsNow[environment] = { ...found, version };
@@ -317,6 +338,36 @@ export function testContext({
       },
     },
     cleanups: () => cleanups,
+    agentFiles: files,
+    definitions: {
+      userFolder: (environment) =>
+        Promise.resolve(
+          environment.kind === 'host' ? path.join(os.homedir(), '.claude', 'agents') : undefined,
+        ),
+      list: (folder) => {
+        const found = Object.keys(files)
+          .filter((f) => f.startsWith(folder + path.sep))
+          .sort()
+          .map((file) => ({ file, text: files[file] ?? '' }));
+        for (const { file } of found) ctx.onAgentFileRead?.(file);
+        return Promise.resolve(found);
+      },
+      create: (file, text) => {
+        if (file in files) return Promise.resolve(fail(`${file} exists already.`));
+        files[file] = text;
+        return Promise.resolve(ok(undefined));
+      },
+      replace: (file, before, text) => {
+        if (files[file] !== before) {
+          return Promise.resolve(
+            fail(`${file} changed while it was being edited: nothing was written.`),
+          );
+        }
+        files[file] = text;
+        return Promise.resolve(ok(undefined));
+      },
+      read: (file) => Promise.resolve(files[file]),
+    },
     sleep: () => {
       sleeps++;
       onSleep?.(sleeps, ctx);

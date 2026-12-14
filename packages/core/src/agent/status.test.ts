@@ -276,3 +276,49 @@ describe('a question asked through the permission circuit', () => {
     });
   });
 });
+
+describe('a session that delegates to a sub-agent', () => {
+  const delegating = facts({
+    midTurn: true,
+    runningTool: { tool: 'Agent', since: ago(40 * 60) },
+    delegating: true,
+    // The sub-agent thinks between writes; its last one was five minutes ago.
+    lastActivityAt: ago(5 * 60),
+  });
+
+  it('is working while its sub-agent writes, however long the delegation', () => {
+    expect(sessionStatus(delegating, undefined, NOW)).toEqual({
+      status: 'working',
+      detail: 'Agent',
+    });
+  });
+
+  it('was interrupted once the sub-agent too has been silent for long', () => {
+    expect(
+      sessionStatus({ ...delegating, lastActivityAt: ago(20 * 60) }, undefined, NOW),
+    ).toMatchObject({ status: 'needs-you:interrupted' });
+  });
+
+  it('is not working on an old tool call alone', () => {
+    const plain = { ...delegating, delegating: false };
+    expect(sessionStatus(plain, undefined, NOW).status).not.toBe('working');
+  });
+
+  // The agent CLI may run the sub-agent in the background: the turn has ended.
+  const waiting = facts({
+    midTurn: false,
+    delegating: true,
+    lastAnswerAt: ago(60),
+    lastActivityAt: ago(5 * 60),
+  });
+
+  it('is working after its turn while a sub-agent it launched in the background works', () => {
+    expect(sessionStatus(waiting, undefined, NOW)).toEqual({ status: 'working' });
+  });
+
+  it('is no longer working once that sub-agent too has been silent for long', () => {
+    expect(
+      sessionStatus({ ...waiting, lastActivityAt: ago(20 * 60) }, undefined, NOW).status,
+    ).not.toBe('working');
+  });
+});

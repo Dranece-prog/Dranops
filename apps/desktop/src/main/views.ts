@@ -3,6 +3,7 @@
 import {
   formatEnvironment,
   quotaReadings,
+  type Card,
   type Environment,
   type Instance,
   type Project,
@@ -15,6 +16,7 @@ import {
 } from '@dranops/core';
 
 import type {
+  CardView,
   InstanceView,
   Message,
   Overview,
@@ -260,6 +262,7 @@ export function failedOverview(
     efforts: [],
     instances: [],
     quotas: [],
+    cards: [],
     notes: [],
     error,
   };
@@ -274,4 +277,25 @@ export function longestWait(instances: readonly InstanceView[]): InstanceView | 
     if (!best || (i.since ?? '') < (best.since ?? '')) best = i;
   }
   return best;
+}
+
+/** The waiting cards, oldest first, each with the instance that proposed it. */
+export function cardViews(cards: readonly Card[], instances: readonly InstanceView[]): CardView[] {
+  return cards
+    .filter((c) => c.state === 'waiting')
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((c) => {
+      const from = instances.find(
+        (i) => i.instanceId !== undefined && i.instanceId === c.instanceId,
+      );
+      const label = from && [from.ticketId, from.title].filter((x) => x !== undefined).join(' · ');
+      return {
+        id: c.id,
+        kind: c.kind,
+        createdAt: c.createdAt,
+        ...(label ? { from: label } : c.instanceId !== undefined ? { from: c.instanceId } : {}),
+        reason: c.reason,
+        proposal: c.proposal,
+      };
+    });
 }

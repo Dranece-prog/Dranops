@@ -29,6 +29,7 @@ export function cleanChoice(raw: unknown): LaunchChoice {
     agent: text(v.agent),
     branch: text(v.branch),
     noBranch: v.noBranch === true ? true : undefined,
+    noManager: v.noManager === true ? true : undefined,
     addProjects: texts(v.addProjects),
     withoutProjects: texts(v.withoutProjects),
   };
@@ -39,7 +40,13 @@ export function cleanChoice(raw: unknown): LaunchChoice {
 export function startArgs(choice: LaunchChoice): string[] {
   const option = (name: string, value: string | undefined) =>
     value !== undefined ? [name, value] : [];
+  // Neither a project nor a ticket: a session of its own, in a neutral folder.
+  const free =
+    choice.project === undefined &&
+    choice.ticket === undefined &&
+    (choice.addProjects ?? []).length === 0;
   return [
+    ...(free ? ['--free'] : []),
     ...option('--project', choice.project),
     ...option('--ticket', choice.ticket),
     ...option('--branch', choice.branch),
@@ -48,6 +55,7 @@ export function startArgs(choice: LaunchChoice): string[] {
     ...option('--effort', choice.effort),
     ...option('--model', choice.model),
     ...option('--agent', choice.agent),
+    ...(choice.noManager === true ? ['--no-manager'] : []),
     ...(choice.addProjects ?? []).flatMap((p) => ['--add-project', p]),
     ...(choice.withoutProjects ?? []).flatMap((p) => ['--without-project', p]),
     ...option('--prompt', choice.prompt),
@@ -104,6 +112,7 @@ export function parsePreview(out: string): StartPreviewView | undefined {
     projectsOk &&
     isTexts(v.leftOut) &&
     (v.stopped === undefined || isText(v.stopped)) &&
+    (v.agent === undefined || isText(v.agent)) &&
     isTexts(v.warnings) &&
     isTexts(v.blockers);
   return ok ? (v as unknown as StartPreviewView) : undefined;

@@ -117,6 +117,18 @@ export interface QuotaView {
 }
 
 /** Everything the window shows, pushed by the main process after each pass. */
+/** A proposal from an agent, waiting for the user. */
+export interface CardView {
+  readonly id: string;
+  readonly kind: 'dispatch' | 'agent' | 'sync';
+  readonly createdAt: string;
+  /** The instance that proposed it, as the list shows it. */
+  readonly from?: string;
+  readonly reason: string;
+  /** The tool's arguments, as the agent gave them. */
+  readonly proposal: Readonly<Record<string, string | readonly string[]>>;
+}
+
 export interface Overview {
   readonly now: string;
   readonly language: Language;
@@ -134,6 +146,8 @@ export interface Overview {
   /** Needs you first, oldest wait first. */
   readonly instances: readonly InstanceView[];
   readonly quotas: readonly QuotaView[];
+  /** Proposals from agents waiting for the user, oldest first. */
+  readonly cards: readonly CardView[];
   /** Things the user should know about the overview itself (a stopped distribution). */
   readonly notes: readonly Message[];
   /** Set when the last pass failed: the figures shown are the previous ones. */
@@ -206,6 +220,8 @@ export interface LaunchChoice {
   readonly branch?: string;
   /** Stay on the current branch. */
   readonly noBranch?: boolean;
+  /** On a ticket, start without the project manager. */
+  readonly noManager?: boolean;
   /** Projects beyond the ticket's, and projects of the ticket to leave out. */
   readonly addProjects?: readonly string[];
   readonly withoutProjects?: readonly string[];
@@ -235,8 +251,66 @@ export interface StartPreviewView {
   readonly leftOut: readonly string[];
   /** A stopped distribution, not started to look. */
   readonly stopped?: string;
+  /** The agent the session would run as. */
+  readonly agent?: string;
   readonly warnings: readonly string[];
   readonly blockers: readonly string[];
+}
+
+/** An agent definition, as the command line read it. */
+export interface AgentView {
+  readonly name: string;
+  readonly description: string;
+  readonly prompt: string;
+  readonly tools?: readonly string[];
+  readonly model?: string;
+  /** For an agent of a part of a project: the part's folder. */
+  readonly folder?: string;
+  readonly file: string;
+}
+
+/** The user's agents, or a project's. */
+export interface AgentPlaceView {
+  readonly label: string;
+  /** The project's key; absent for the user's agents. */
+  readonly project?: string;
+  /** Why its agents cannot be read now (a stopped distribution). */
+  readonly unreadable?: string;
+  readonly agents: readonly AgentView[];
+  /** Files the agent CLI skips, and why. */
+  readonly skipped: readonly { readonly file: string; readonly reason: string }[];
+}
+
+/** An agent worth creating; nothing is created until the user says so. */
+export interface AgentProposalView {
+  readonly project?: string;
+  /** `project`: a project has no agent; `skill`: a skill agent is missing. */
+  readonly reason: 'project' | 'skill';
+  readonly name: string;
+  readonly description: string;
+  readonly prompt: string;
+  readonly tools?: readonly string[];
+  readonly model?: string;
+  readonly folder?: string;
+}
+
+export interface AgentsView {
+  readonly places: readonly AgentPlaceView[];
+  readonly proposals: readonly AgentProposalView[];
+}
+
+/** A definition to create or change, as the window sends it. */
+export interface AgentDraft {
+  readonly name: string;
+  /** Absent: the user's agents. */
+  readonly project?: string;
+  readonly folder?: string;
+  readonly description?: string;
+  readonly prompt?: string;
+  readonly tools?: readonly string[];
+  readonly model?: string;
+  /** Create the proposal of that name as it was proposed. */
+  readonly proposed?: true;
 }
 
 export type LifecycleAction = 'sleep' | 'archive' | 'forget';
@@ -265,6 +339,22 @@ export interface Invokes {
   'tickets:filter': { args: [scope: string, text: string]; result: Outcome };
   /** Reads GitHub again for one project, or all linked ones: the only call that does. */
   'tickets:sync': { args: [projectKey: string | undefined]; result: Outcome };
+  /** The user's and each project's agent definitions, and those worth creating. */
+  'agents:get': {
+    args: [];
+    result:
+      | { readonly ok: true; readonly view: AgentsView }
+      | { readonly ok: false; readonly error: Message };
+  };
+  /** Creates a definition, never over an existing one. */
+  'agents:create': { args: [draft: AgentDraft]; result: Outcome };
+  /** Changes the fields given of a definition. */
+  'agents:edit': { args: [draft: AgentDraft]; result: Outcome };
+  /** The user's decision on an agent's proposal, and what was done, for the agent. */
+  'card:decide': {
+    args: [id: string, state: 'approved' | 'rejected', outcome?: string];
+    result: Outcome;
+  };
   /** Fetches origin into a project's repository: asked for, never done by a check. */
   'project:fetch': { args: [projectKey: string]; result: Outcome };
   'ticket:detail': {
@@ -339,6 +429,10 @@ export const INVOKE_CHANNELS = [
   'tickets:filter',
   'tickets:sync',
   'project:fetch',
+  'agents:get',
+  'agents:create',
+  'agents:edit',
+  'card:decide',
   'ticket:detail',
   'clipboard:read',
   'clipboard:write',

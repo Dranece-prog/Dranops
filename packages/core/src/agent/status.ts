@@ -92,7 +92,10 @@ export function sessionStatus(
     const quiet = elapsed(lastSign, now);
     const tool = hook?.runningTool ?? facts.runningTool;
     const toolRunning = tool !== undefined && elapsed(tool.since, now) <= INTERRUPTED_AFTER_MS;
-    if (quiet <= WORKING_WINDOW_MS || toolRunning) {
+    // A delegation lasts as long as its sub-agent works, and the sub-agent's
+    // writes count as the session's: it is working until they too stop.
+    const subAgentWorking = facts.delegating === true && quiet <= INTERRUPTED_AFTER_MS;
+    if (quiet <= WORKING_WINDOW_MS || toolRunning || subAgentWorking) {
       return { status: 'working', ...(tool ? { detail: tool.tool } : {}) };
     }
     if (quiet > INTERRUPTED_AFTER_MS) {
@@ -101,6 +104,12 @@ export function sessionStatus(
         ...since(hookMidTurn ? hook.lastWorkAt : lastSign),
       };
     }
+  }
+  // A sub-agent launched in the background works on after the turn ended;
+  // the session waits for its report, and its writes count as the session's.
+  if (facts.delegating === true) {
+    const quiet = elapsed(latest(facts.lastActivityAt, hook?.lastEventAt), now);
+    if (quiet <= INTERRUPTED_AFTER_MS) return { status: 'working' };
   }
   const answer = latest(facts.lastAnswerAt, hook?.lastStopAt);
   const background = hook?.background ?? 0;

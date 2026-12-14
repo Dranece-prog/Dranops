@@ -65,7 +65,7 @@ await nodeBundle(path.join(repo, 'packages', 'cli', 'src', 'bin.ts'), cli, 'bin.
   ].join('\n'),
 });
 await mkdir(path.join(cli, 'hooks'), { recursive: true });
-for (const name of ['session-event.mjs', 'status-line.mjs']) {
+for (const name of ['session-event.mjs', 'status-line.mjs', 'tool-bridge.mjs']) {
   await cp(path.join(repo, 'packages', 'hooks', name), path.join(cli, 'hooks', name));
 }
 console.log(`Built the desktop app in ${path.relative(repo, dist)}`);

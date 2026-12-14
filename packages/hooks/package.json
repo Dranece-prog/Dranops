@@ -1,7 +1,7 @@
 {
   "name": "@dranops/hooks",
   "version": "0.0.0",
-  "description": "Hook and status-line scripts run by the agent CLI (no dependency).",
+  "description": "Hook, status-line and tool-bridge scripts run by the agent CLI (no dependency).",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -9,11 +9,13 @@
   },
   "exports": {
     "./session-event.mjs": "./session-event.mjs",
-    "./status-line.mjs": "./status-line.mjs"
+    "./status-line.mjs": "./status-line.mjs",
+    "./tool-bridge.mjs": "./tool-bridge.mjs"
   },
   "files": [
     "session-event.mjs",
-    "status-line.mjs"
+    "status-line.mjs",
+    "tool-bridge.mjs"
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

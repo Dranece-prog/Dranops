@@ -7,12 +7,19 @@ import {
   branchName,
   isJobScope,
   readsOnly,
+  decideCard,
   STATUS_ORDER,
+  type Card,
   type Language,
+  type Note,
   type SessionStatus,
 } from '@dranops/core';
 
 import type {
+  AgentDraft,
+  AgentPlaceView,
+  AgentProposalView,
+  AgentView,
   BranchPlanView,
   InstanceView,
   LaunchChoice,
@@ -23,6 +30,7 @@ import type {
   TicketView,
 } from '../shared/contract.js';
 import type { Snapshot, Source } from './source.js';
+import { cardViews } from './views.js';
 
 /** Length of the script; it starts over after that. */
 export const DEMO_CYCLE_MS = 60_000;
@@ -215,6 +223,18 @@ const INSTANCES: readonly DemoInstance[] = [
   },
   {
     view: {
+      key: 'demo-0006',
+      instanceId: 'demo-0006',
+      sessionId: 'demo-session-0006',
+      title: 'Release checklist',
+      environment: 'host',
+      cwd: 'C:\\Users\\user\\.dranops\\free\\demo-000',
+      costUsd: 0.05,
+    },
+    steps: [{ at: 0, status: 'idle' }],
+  },
+  {
+    view: {
       key: 'demo-session-0005',
       sessionId: 'demo-session-0005',
       title: 'Exploring the build scripts',
@@ -246,6 +266,13 @@ export const DEMO_SCREENS: Readonly<Record<string, string>> = {
     bold('> Rate limit the login endpoint.'),
     '',
     'Should the limit apply per account or per address?',
+  ),
+  'session-demo-0006': screen(
+    dim('Demo session: no project'),
+    '',
+    bold('> Draft a checklist for the next release.'),
+    '',
+    'Here is a first checklist: freeze, test, tag, notes, announce.',
   ),
   'session-demo-0003': screen(
     dim('Demo session: docs, ticket DOCS-1'),
@@ -334,9 +361,14 @@ export function demoPreview(choice: LaunchChoice): StartPreviewView {
     .map((k) => PROJECTS.find((p) => p.key === k))
     .filter((p): p is ProjectView => p !== undefined)
     .map((p) => ({ key: p.key, path: p.path, worktree: false, plan: { mode: 'stay' } as const }));
+  // The demo's user has a project manager: a ticket's full job runs as it.
+  const agent =
+    choice.agent ??
+    (ticket && scope === 'full' && choice.noManager !== true ? 'project-manager' : undefined);
   return {
     environment: main.environment,
     scope,
+    ...(agent !== undefined ? { agent } : {}),
     projects: [
       {
         key: main.key,
@@ -354,7 +386,98 @@ export function demoPreview(choice: LaunchChoice): StartPreviewView {
   };
 }
 
+const DEMO_HOME = 'C:\\Users\\user\\.claude\\agents';
+
+/** The demo's agents at the start: two of the user's, one for WEB. */
+function demoAgents(): Map<string, AgentView & { project?: string }> {
+  return new Map([
+    [
+      'project-manager',
+      {
+        name: 'project-manager',
+        description:
+          'Manages the work on a ticket: splits it into steps and hands each to the agent that fits (project, part of a project or skill agents).',
+        prompt: 'You manage the work on a ticket.',
+        file: `${DEMO_HOME}\\project-manager.md`,
+      },
+    ],
+    [
+      'tester',
+      {
+        name: 'tester',
+        description: 'Writes and runs the tests of a change, and says what fails and why.',
+        prompt: 'You test a change.',
+        model: 'haiku',
+        file: `${DEMO_HOME}\\tester.md`,
+      },
+    ],
+    [
+      'web-developer',
+      {
+        project: 'WEB',
+        name: 'web-developer',
+        description: 'Develops in the project web-shop.',
+        prompt: 'You develop in the project web-shop.',
+        file: 'C:\\work\\web-shop\\.claude\\agents\\web-developer.md',
+      },
+    ],
+  ]);
+}
+
+/** What the demo proposes until it exists: an agent for API, and two skill agents. */
+const DEMO_PROPOSALS: readonly AgentProposalView[] = [
+  {
+    project: 'API',
+    reason: 'project',
+    name: 'api-developer',
+    description:
+      'Develops in the project api (C:\\work\\api): reads its code, changes it and runs its tests.',
+    prompt: 'You develop in the project api.',
+  },
+  {
+    reason: 'skill',
+    name: 'security-reviewer',
+    description:
+      'Reviews a change for security: secrets, injections, permissions and unsafe input.',
+    prompt: 'You review a change for security.',
+  },
+  {
+    reason: 'skill',
+    name: 'documenter',
+    description:
+      'Keeps the documentation in line with the code: user guides, comments, change notes.',
+    prompt: 'You keep the documentation in line with the code.',
+  },
+];
+
+/** What the demo's agents proposed before it started. */
+const DEMO_CARDS: readonly Omit<Card, 'createdAt'>[] = [
+  {
+    id: 'card-demo-1',
+    kind: 'dispatch',
+    state: 'waiting',
+    instanceId: 'demo-0001',
+    reason: 'The dark theme touches the styles WEB-1 changes: an analysis first would help.',
+    proposal: { ticket: 'WEB-2', scope: 'analyse' },
+  },
+  {
+    id: 'card-demo-2',
+    kind: 'agent',
+    state: 'waiting',
+    instanceId: 'demo-0002',
+    reason: 'Each review of the api asks for the same checks.',
+    proposal: {
+      name: 'api-reviewer',
+      project: 'API',
+      description: 'Reviews changes to the api: security, tests and error handling.',
+      prompt: 'You review changes to the api.',
+      tools: ['Read', 'Grep', 'Glob'],
+    },
+  },
+];
+
 export function demoSource(clock: () => number = Date.now): Source {
+  const agents = demoAgents();
   const started = clock();
   let language: Language = 'en';
   // The demo's GitHub project was read three hours before it started.
@@ -362,6 +485,11 @@ export function demoSource(clock: () => number = Date.now): Source {
   const filters: Record<string, string> = {};
   /** When each session was last seen, in ms. */
   const seen = new Map<string, number>();
+  let cards: Card[] = DEMO_CARDS.map((c) => ({
+    ...c,
+    createdAt: new Date(started - 600_000).toISOString(),
+  }));
+  const notes: Note[] = [];
 
   return {
     demo: true,
@@ -411,6 +539,7 @@ export function demoSource(clock: () => number = Date.now): Source {
         ticketFilters: { ...filters },
         efforts: [...EFFORT_LEVELS],
         instances,
+        cards: cardViews(cards, instances),
         quotas: [
           {
             window: 'five-hour',
@@ -456,6 +585,83 @@ export function demoSource(clock: () => number = Date.now): Source {
       return Promise.resolve({ ok: true });
     },
 
+    listAgents() {
+      const all = [...agents.values()];
+      const place = (label: string, project?: string): AgentPlaceView => ({
+        label,
+        ...(project !== undefined ? { project } : {}),
+        agents: all
+          .filter((a) => a.project === project)
+          .map(
+            (a) =>
+              Object.fromEntries(
+                Object.entries(a).filter(([field]) => field !== 'project'),
+              ) as unknown as AgentView,
+          ),
+        skipped: [],
+      });
+      return Promise.resolve({
+        ok: true,
+        view: {
+          places: [
+            place('user'),
+            place('WEB', 'WEB'),
+            place('API', 'API'),
+            {
+              label: 'DOCS',
+              project: 'DOCS',
+              unreadable: 'Ubuntu is stopped: its agents are read once it runs.',
+              agents: [],
+              skipped: [],
+            },
+          ],
+          proposals: DEMO_PROPOSALS.filter((p) => !agents.has(p.name)),
+        },
+      });
+    },
+
+    // In memory only: nothing is written.
+    createAgent(draft: AgentDraft) {
+      if (agents.has(draft.name)) {
+        return Promise.resolve({
+          ok: false,
+          error: { key: 'agents.exists', params: { name: draft.name } },
+        });
+      }
+      const proposal = DEMO_PROPOSALS.find((p) => p.name === draft.name);
+      const base = draft.proposed === true && proposal ? proposal : draft;
+      const project = draft.project ?? (draft.proposed === true ? proposal?.project : undefined);
+      agents.set(draft.name, {
+        name: draft.name,
+        description: base.description ?? '',
+        prompt: base.prompt ?? '',
+        ...(base.tools !== undefined ? { tools: base.tools } : {}),
+        ...(base.model !== undefined ? { model: base.model } : {}),
+        ...(draft.folder !== undefined ? { folder: draft.folder } : {}),
+        ...(project !== undefined ? { project } : {}),
+        file: `${project === undefined ? DEMO_HOME : `C:\\work\\${project.toLowerCase()}\\.claude\\agents`}\\${draft.name}.md`,
+      });
+      return Promise.resolve({ ok: true });
+    },
+
+    editAgent(draft: AgentDraft) {
+      const agent = agents.get(draft.name);
+      if (!agent) {
+        return Promise.resolve({
+          ok: false,
+          error: { key: 'agents.missing', params: { name: draft.name } },
+        });
+      }
+      agents.set(draft.name, {
+        ...agent,
+        ...(draft.description !== undefined ? { description: draft.description } : {}),
+        ...(draft.prompt !== undefined ? { prompt: draft.prompt } : {}),
+        ...(draft.tools !== undefined ? { tools: draft.tools } : {}),
+        ...(draft.model !== undefined ? { model: draft.model } : {}),
+      });
+      return Promise.resolve({ ok: true });
+    },
+
     // Nothing is fetched: the demo has no repository.
     fetchOrigin() {
       return Promise.resolve({ ok: true });
@@ -465,7 +671,55 @@ export function demoSource(clock: () => number = Date.now): Source {
       return Promise.resolve({ ok: true, preview: demoPreview(choice) });
     },
 
+    listTickets(projectKey, filter) {
+      const open = filter === undefined;
+      return Promise.resolve({
+        ok: true,
+        tickets: TICKETS.filter(
+          (tk) =>
+            (projectKey === undefined || tk.projectKeys.includes(projectKey)) &&
+            (!open || tk.state === 'open'),
+        ),
+      });
+    },
+
+    cards() {
+      return Promise.resolve([...cards]);
+    },
+
+    addCard(card) {
+      cards.push(card);
+      return Promise.resolve({ ok: true });
+    },
+
+    decideCard(id, state, outcome) {
+      try {
+        cards = decideCard(cards, id, state, outcome, new Date(clock()).toISOString());
+        return Promise.resolve({ ok: true });
+      } catch (e) {
+        return Promise.resolve({
+          ok: false,
+          error: { key: 'error.command', params: { reason: (e as Error).message } },
+        });
+      }
+    },
+
+    notes() {
+      return Promise.resolve([...notes]);
+    },
+
+    addNote(note) {
+      notes.push(note);
+      return Promise.resolve({ ok: true });
+    },
+
     ticketDetail(id) {
+      if (!TICKETS.some((tk) => tk.id === id)) {
+        return Promise.resolve({
+          ok: false,
+          error: { key: 'error.command', params: { reason: `no ticket ${id}` } },
+        });
+      }
       const detail = DETAILS[id] ?? {
         branches: [],
         pullRequests: [],

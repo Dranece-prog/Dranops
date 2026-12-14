@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LANGUAGES, type Language } from '@dranops/core';
 
 import type {
+  AgentDraft,
   DesktopApi,
   LaunchChoice,
   Message,
@@ -18,6 +19,8 @@ import { translator } from '../shared/i18n.js';
 import { TerminalViews } from './terminal-views.js';
 import { TicketDetailView, TicketPanel } from './tickets.js';
 import { Data, InstanceDetail, InstanceList, MessageText, Quotas } from './views.js';
+import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
+import { cardChoice, cardDraft, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
 import {
   ForceConfirm,
@@ -45,6 +48,46 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [showSleeping, setShowSleeping] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceView>({ instances: {}, launches: [] });
   const [launching, setLaunching] = useState<LaunchChoice | undefined>();
+  /** The agents window: closed, reading, or showing what was read. */
+  const [agents, setAgents] = useState<AgentsWindow | undefined>();
+  /** The agent's proposal being reviewed: approved once its form succeeds. */
+  const [reviewing, setReviewing] = useState<string | undefined>();
+  const decide = useCallback(
+    (id: string, state: 'approved' | 'rejected', outcome?: string) => {
+      void api.invoke('card:decide', id, state, outcome).then((result) => {
+        if (!result.ok) setNotice(result.error);
+        // Approving through a form says what the form did; a rejection says itself.
+        else if (state === 'rejected') setNotice({ key: 'cards.rejected' });
+      });
+    },
+    [api],
+  );
+  const readAgents = useCallback(() => {
+    void api.invoke('agents:get').then((result) => {
+      if (result.ok) setAgents((before) => withAgentsView(before, result.view));
+      else {
+        setAgents(undefined);
+        setNotice(result.error);
+      }
+    });
+  }, [api]);
+  const saveAgent = useCallback(
+    async (mode: 'create' | 'edit', draft: AgentDraft) => {
+      const outcome = await api.invoke(mode === 'create' ? 'agents:create' : 'agents:edit', draft);
+      if (!outcome.ok) {
+        setNotice(outcome.error);
+        return false;
+      }
+      setNotice({ key: 'agents.saved', params: { name: draft.name } });
+      if (reviewing !== undefined && mode === 'create') {
+        decide(reviewing, 'approved', `Created the agent ${draft.name}.`);
+        setReviewing(undefined);
+      }
+      readAgents();
+      return true;
+    },
+    [api, readAgents, reviewing, decide],
+  );
   /** The ticket shown in the detail pane, in place of an instance. */
   const [ticketId, setTicketId] = useState<string | undefined>();
   const [ticketDetail, setTicketDetail] = useState<
@@ -171,6 +214,10 @@ export function App({ api }: { readonly api: DesktopApi }) {
     setLaunching(undefined);
     void api.invoke('instance:launch', choice).then((outcome) => {
       if (outcome.ok) {
+        if (reviewing !== undefined) {
+          decide(reviewing, 'approved', `Started the instance ${outcome.key}.`);
+          setReviewing(undefined);
+        }
         setNotice(undefined);
         setTicketId(undefined);
         setSelected(outcome.key);
@@ -225,6 +272,16 @@ export function App({ api }: { readonly api: DesktopApi }) {
             type="button"
             className="action"
             onClick={() => {
+              setAgents({});
+              readAgents();
+            }}
+          >
+            {t('agents.open')}
+          </button>
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
               void api.invoke('instance:longest-wait').then((key) => {
                 if (key === undefined) setNotice({ key: 'shortcut.nothing' });
                 else setNotice(undefined);
@@ -255,6 +312,31 @@ export function App({ api }: { readonly api: DesktopApi }) {
           </label>
         </div>
       </header>
+      <CardsStrip
+        cards={overview.cards}
+        t={t}
+        onReview={(card) => {
+          if (card.kind === 'dispatch') {
+            setReviewing(card.id);
+            setLaunching(cardChoice(card));
+          } else if (card.kind === 'agent') {
+            setReviewing(card.id);
+            setAgents({ opening: { mode: 'create', draft: cardDraft(card) } });
+            readAgents();
+          } else {
+            const project = cardChoice(card).project;
+            void api.invoke('tickets:sync', project).then((outcome) => {
+              if (outcome.ok) {
+                decide(card.id, 'approved', `Synced ${project ?? 'every linked project'}.`);
+                setNotice({ key: 'cards.approved' });
+              } else setNotice(outcome.error);
+            });
+          }
+        }}
+        onReject={(card) => {
+          decide(card.id, 'rejected');
+        }}
+      />
       {(overview.error ?? notice ?? overview.notes[0]) !== undefined && (
         <div className="messages" role="status">
           {overview.error && (
@@ -426,6 +508,19 @@ export function App({ api }: { readonly api: DesktopApi }) {
           )}
         </section>
       </main>
+      {agents && (
+        <AgentsDialog
+          view={agents.view}
+          projects={overview.projects.map((p) => p.key)}
+          t={t}
+          {...(agents.opening ? { opening: agents.opening } : {})}
+          onSave={saveAgent}
+          onClose={() => {
+            setAgents(undefined);
+            setReviewing(undefined);
+          }}
+        />
+      )}
       {launching && (
         <DispatchCard
           // A new card for each choice it opens with: its fields start from it.
@@ -439,6 +534,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
           onStart={startLaunch}
           onCancel={() => {
             setLaunching(undefined);
+            setReviewing(undefined);
           }}
           onAnother={setLaunching}
           onFetch={(key) => api.invoke('project:fetch', key)}

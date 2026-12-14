@@ -5,8 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { agentHomes, ClaudeAdapter } from '@dranops/agent-claude';
-import { HOST } from '@dranops/core';
+import { HOST, toWslUnc } from '@dranops/core';
 import {
+  createTextFile,
+  listMarkdownFiles,
+  replaceTextFile,
   FileStore,
   hostGit,
   findWslAgent,
@@ -68,6 +71,11 @@ process.exitCode = await run(process.argv.slice(2), {
     const home = await wslHome(environment.distro);
     return home === undefined ? undefined : `${home}/.dranops/worktrees`;
   },
+  freeFolder: async (name) => {
+    const folder = path.join(dataDir, 'free', name);
+    await fsp.mkdir(folder, { recursive: true });
+    return folder;
+  },
   folderSize: (environment, folder) =>
     environment.kind === 'wsl' ? wslFolderSize(environment.distro, folder) : folderSize(folder),
   existingFolder: async (p) => {
@@ -108,6 +116,20 @@ process.exitCode = await run(process.argv.slice(2), {
     status: (id) => readSessionStatus(dataDir, id),
     allStatus: () => readAllStatus(dataDir),
     cleanup: () => removeOldSessionFiles(dataDir, Date.now(), 24 * 3600 * 1000),
+  },
+  definitions: {
+    userFolder: async (environment) => {
+      if (environment.kind === 'host') return path.join(os.homedir(), '.claude', 'agents');
+      if (!(await distros()).includes(environment.distro)) return undefined;
+      const home = await wslHome(environment.distro);
+      return home === undefined
+        ? undefined
+        : toWslUnc({ distro: environment.distro, linuxPath: `${home}/.claude/agents` });
+    },
+    list: listMarkdownFiles,
+    create: createTextFile,
+    replace: replaceTextFile,
+    read: (file) => fsp.readFile(path.resolve(cwd, file), 'utf8').catch(() => undefined),
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   stopRequested: () => stop,
