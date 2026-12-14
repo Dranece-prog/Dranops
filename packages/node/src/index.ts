@@ -12,3 +12,4 @@ export * from './folder-size.js';
 export * from './tools.js';
 export * from './github.js';
 export * from './agent-files.js';
+export * from './tool-endpoint.js';

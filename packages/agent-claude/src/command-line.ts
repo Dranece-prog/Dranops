@@ -12,8 +12,9 @@ const CHEAPEST_MODEL = 'haiku';
 
 /**
  * Arguments for the agent CLI, passed to it as a list (no shell, so no quoting).
- * `--add-dir` takes several values, so it comes after every other option, and
- * `--` ends the options before the prompt.
+ * `--mcp-config` and `--add-dir` take several values, so they come after every
+ * other option, and `--` ends the options before the prompt. The user's own
+ * tool servers stay: Dranops' is added, never the only one.
  */
 export function agentArguments(request: LaunchRequest): string[] {
   const args: string[] = [
@@ -26,6 +27,7 @@ export function agentArguments(request: LaunchRequest): string[] {
   if (model !== undefined) args.push('--model', model);
   if (request.agent !== undefined) args.push('--agent', request.agent);
   if (request.effort !== undefined) args.push('--effort', request.effort);
+  if (request.mcpConfig !== undefined) args.push('--mcp-config', request.mcpConfig);
   if (request.extraDirs !== undefined && request.extraDirs.length > 0) {
     args.push('--add-dir', ...request.extraDirs);
   }

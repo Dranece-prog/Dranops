@@ -3,7 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { agentArguments, sessionSettings, userStatusLine } from '@dranops/agent-claude';
+import {
+  agentArguments,
+  sessionSettings,
+  toolServerConfig,
+  userStatusLine,
+} from '@dranops/agent-claude';
 import {
   AGENT_MARK,
   AGENT_MARK_ENV,
@@ -12,10 +17,12 @@ import {
   toMntPath,
   toWslUnc,
   type LaunchRequest,
+  TOOLS,
 } from '@dranops/core';
 import {
   hostAgentProgram,
   runInTerminal,
+  toolEndpoint,
   wslAgentCommand,
   wslEnvironment,
   wslHome,
@@ -105,6 +112,39 @@ async function writeSessionSettings(
   return file;
 }
 
+/** How the agent CLI's side reaches Dranops' tool bridge. */
+interface ToolPlace {
+  readonly node: string;
+  readonly bridge: string;
+  readonly endpoint: string;
+  /** A file of the data folder, as that side's Node.js reads it. */
+  readonly toolsFile: (file: string) => string;
+}
+
+/**
+ * The tool list, regenerated at every launch so it matches this installation,
+ * and the instance's tool-server configuration; returns the configuration file.
+ */
+export async function writeToolFiles(
+  dataFolder: string,
+  instanceId: string,
+  place: ToolPlace,
+): Promise<string> {
+  const toolsFile = path.join(dataFolder, 'tools.json');
+  await fsp.mkdir(path.join(dataFolder, 'tools'), { recursive: true });
+  await writeFileAtomic(toolsFile, `${JSON.stringify(TOOLS, null, 2)}\n`);
+  const file = path.join(dataFolder, 'tools', `${instanceId}.json`);
+  const config = toolServerConfig({
+    node: place.node,
+    bridge: place.bridge,
+    endpoint: place.endpoint,
+    toolsFile: place.toolsFile(toolsFile),
+    instanceId,
+  });
+  await writeFileAtomic(file, `${JSON.stringify(config, null, 2)}\n`);
+  return file;
+}
+
 const projectSettings = (cwd: string): string[] => [
   path.join(cwd, '.claude', 'settings.json'),
   path.join(cwd, '.claude', 'settings.local.json'),
@@ -142,7 +182,19 @@ async function launchInWsl(
       ],
     },
   );
-  const args = agentArguments({ ...request, settingsFile: fromWsl(settingsFile) });
+  // The bridge opens a Windows named pipe: it runs with Windows' Node.js, which
+  // WSL starts from its /mnt path, and reads Windows paths itself.
+  const mcpConfig = await writeToolFiles(dataFolder, where.instanceId, {
+    node: fromWsl(process.execPath),
+    bridge: hookScript('tool-bridge.mjs'),
+    endpoint: toolEndpoint(dataFolder),
+    toolsFile: (file) => file,
+  });
+  const args = agentArguments({
+    ...request,
+    settingsFile: fromWsl(settingsFile),
+    mcpConfig: fromWsl(mcpConfig),
+  });
   const command = wslAgentCommand({ distro, cwd: where.cwd, agent: tools.agent, args });
   const env = wslEnvironment(agentEnvironment(process.env), where.instanceId);
   if (request.nonInteractive !== true) await markAgentStart(process.env, writeOut);
@@ -178,7 +230,13 @@ export function hostLaunch(dataFolder: string): Context['launch'] {
         ...(bash !== undefined ? { bash } : {}),
       });
       const env = { ...agentEnvironment(process.env), DRANOPS_INSTANCE: where.instanceId };
-      const args = agentArguments({ ...request, settingsFile });
+      const mcpConfig = await writeToolFiles(dataFolder, where.instanceId, {
+        node: process.execPath,
+        bridge: hookScript('tool-bridge.mjs'),
+        endpoint: toolEndpoint(dataFolder),
+        toolsFile: (file) => file,
+      });
+      const args = agentArguments({ ...request, settingsFile, mcpConfig });
       if (request.nonInteractive !== true) await markAgentStart(process.env, writeOut);
       return ok(
         await runInTerminal(program, args, {

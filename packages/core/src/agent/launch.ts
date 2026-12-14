@@ -11,6 +11,8 @@ export interface LaunchRequest {
   readonly agent?: string;
   /** How hard the agent works on each answer, in the agent CLI's own levels. */
   readonly effort?: string;
+  /** A tool-server configuration file to load, as the agent CLI sees its path. */
+  readonly mcpConfig?: string;
   /** Extra folders the session may work in (the other projects of a ticket). */
   readonly extraDirs?: readonly string[];
   readonly prompt?: string;
