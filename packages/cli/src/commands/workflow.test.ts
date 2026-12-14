@@ -1,5 +1,7 @@
 import { MODELS } from '@dranops/agent-claude';
 import {
+  GH_ISSUE_FIELDS,
+  GH_PULL_FIELDS,
   instancesSpec,
   reportStep,
   workflowsSpec,
@@ -277,5 +279,132 @@ describe('dranops workflow', () => {
     expect(await refused(ctx, 'step', id)).toBe(
       `Instance ${id.slice(0, 8)} (API-1) follows no workflow.`,
     );
+  });
+});
+
+describe('the delivery', () => {
+  const REPO = 'example-owner/web-shop';
+  const BRANCH = 'feat/GH-12_fix';
+  const PULL = `https://github.com/${REPO}/pull/41`;
+  const listArgs = `pr list --repo ${REPO} --head ${BRANCH} --state open --json url`;
+  const createArgs = `pr create --repo ${REPO} --head ${BRANCH} --title GH-12: Issue 12 --body Pushed the branch.\n\nCloses #12`;
+  const commentArgs = `issue comment 12 --repo ${REPO} --body Delivered: Pushed the branch.\n\nPull request: ${PULL}`;
+
+  async function github(pulls: unknown[], more: Record<string, string | { error: string }> = {}) {
+    const issue = {
+      number: 12,
+      title: 'Issue 12',
+      body: '',
+      state: 'OPEN',
+      labels: [],
+      assignees: [],
+      milestone: null,
+      url: `https://github.com/${REPO}/issues/12`,
+      createdAt: '2025-12-01T00:00:00Z',
+      updatedAt: '2025-12-02T00:00:00Z',
+    };
+    const ctx = testContext({
+      folders: ['/work/web-shop'],
+      repos: { 'host /work/web-shop': '/work/web-shop' },
+      branches: { 'host /work/web-shop': 'main' },
+      remotes: { 'host /work/web-shop': `git@github.com:${REPO}.git` },
+      gitStates: {
+        'host /work/web-shop': {
+          current: 'main',
+          tracked: 0,
+          untracked: 0,
+          baseBranch: 'main',
+          hasRemote: true,
+          branches: [{ name: 'main', local: true, remote: true }],
+          fetchedAt: '2025-12-31T00:00:00Z',
+        },
+      },
+      wslAgents: {},
+      gh: {
+        [`issue list --repo ${REPO} --state open --limit 1000 --json ${GH_ISSUE_FIELDS}`]:
+          JSON.stringify([issue]),
+        [`issue list --repo ${REPO} --state closed --limit 100 --json ${GH_ISSUE_FIELDS}`]: '[]',
+        [`pr list --repo ${REPO} --state all --limit 300 --json ${GH_PULL_FIELDS}`]: '[]',
+        'api user --jq .login': 'user-a\n',
+        [listArgs]: JSON.stringify(pulls),
+        [createArgs]: `${PULL}\n`,
+        [commentArgs]: '',
+        ...more,
+      },
+    });
+    await ok(ctx, 'project', 'add', '/work/web-shop', '--key', 'WEB');
+    await ok(ctx, 'project', 'set', 'web', '--github', REPO, '--ticket-key', 'GH');
+    await ok(ctx, 'ticket', 'sync');
+    agentReports(ctx, (step) =>
+      step === 'delivery' ? { outcome: 'done', summary: 'Pushed the branch.' } : done,
+    );
+    await ok(
+      ctx,
+      'start',
+      '--ticket',
+      'GH-12',
+      '--branch',
+      BRANCH,
+      '--workflow',
+      'shipped-trivial',
+      '--mode',
+      'delivery=auto',
+    );
+    return ctx;
+  }
+
+  it('opens the pull request that closes the issue, and comments on the issue', async () => {
+    const ctx = await github([]);
+    expect(ctx.ghCalls.slice(-3)).toEqual([
+      `host: ${listArgs}`,
+      `host: ${createArgs}`,
+      `host: ${commentArgs}`,
+    ]);
+    expect(ctx.lines.slice(-3)).toEqual([
+      `Opened the pull request ${PULL}.`,
+      'Commented on GH-12.',
+      'The workflow is done.',
+    ]);
+  });
+
+  it('keeps a pull request already open for the branch', async () => {
+    const ctx = await github([{ url: PULL }]);
+    expect(ctx.ghCalls.some((c) => c.includes('pr create'))).toBe(false);
+    expect(ctx.lines.slice(-3)).toEqual([
+      `The pull request ${PULL} is open already.`,
+      'Commented on GH-12.',
+      'The workflow is done.',
+    ]);
+  });
+
+  it('says what could not be done, the work being delivered anyway', async () => {
+    const ctx = await github([], {
+      [createArgs]: { error: 'no commits between main and the branch' },
+    });
+    expect(ctx.lines.slice(-2)).toEqual([
+      'Could not open the pull request: no commits between main and the branch. Open it by hand.',
+      'The workflow is done.',
+    ]);
+    expect(ctx.ghCalls.some((c) => c.includes('issue comment'))).toBe(false);
+  });
+
+  it('notes the delivery on a local ticket', async () => {
+    const ctx = await setup();
+    agentReports(ctx, (step) =>
+      step === 'delivery' ? { outcome: 'done', summary: 'Pushed the branch.' } : done,
+    );
+    const lines = await ok(
+      ctx,
+      'start',
+      '--ticket',
+      'API-1',
+      '--workflow',
+      'shipped-trivial',
+      '--mode',
+      'delivery=auto',
+    );
+    expect(lines.slice(-2)).toEqual(['Noted the delivery on API-1.', 'The workflow is done.']);
+    expect(ctx.ghCalls).toEqual([]);
+    expect(await ok(ctx, 'ticket', 'show', 'API-1')).toContain('    Delivered: Pushed the branch.');
   });
 });
