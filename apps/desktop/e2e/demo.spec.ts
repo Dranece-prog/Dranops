@@ -345,3 +345,22 @@ test('a ticket across two sides proposes one instance per side', async () => {
   await expect(card.getByLabel('Ticket', { exact: true })).toHaveValue('DOCS-1');
   await expect(card.locator('.plan')).toContainText('WEB');
 });
+
+test('creates a proposed agent after review, and changes its model', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.getByRole('button', { name: 'Agents', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Agents' });
+  await expect(dialog).toContainText('Your agents');
+  const proposed = dialog.locator('.proposals li', { hasText: 'documenter' });
+  await proposed.getByRole('button', { name: 'Review and create' }).click();
+  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('documenter');
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.locator('.notice')).toHaveText('Agent documenter saved.');
+  await expect(dialog.locator('.proposals')).not.toContainText('documenter');
+  const row = dialog.locator('.agent-list li', { hasText: 'documenter' });
+  await row.getByRole('button', { name: 'Change' }).click();
+  await dialog.getByLabel('Model', { exact: true }).fill('haiku');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog.locator('.agent-list li', { hasText: 'documenter' })).toContainText('haiku');
+});
