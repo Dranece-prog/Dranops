@@ -20,6 +20,7 @@ import {
   findTicket,
   notesSpec,
   projectsSpec,
+  ticketPrompt,
   ticketsSpec,
   applyTemplate,
   changeMode,
@@ -518,11 +519,42 @@ async function runStep(
 export async function stepCommand(args: readonly string[], ctx: Context): Promise<void> {
   const { instance } = await chosen(args, ctx, 'step');
   await loadWorkflow(ctx, instance);
-  await runWorkflow(ctx, instance.id, {
-    ...(instance.folders !== undefined && instance.folders.length > 1
-      ? { extraDirs: instance.folders.slice(1).map((f) => f.path) }
-      : {}),
-  });
+  const extraDirs = (instance.folders ?? []).slice(1).map((f) => f.path);
+  await runWorkflow(
+    ctx,
+    instance.id,
+    extraDirs.length > 0 ? { extraDirs } : {},
+    await firstLaunchAgain(ctx, instance, extraDirs),
+  );
+}
+
+/**
+ * The first launch again, when the session never started: the agent CLI left
+ * before it (the folder was not trusted, say), so there is nothing to resume
+ * and the ticket was never read. Undefined when the session started.
+ */
+async function firstLaunchAgain(
+  ctx: Context,
+  instance: Instance,
+  otherFolders: readonly string[],
+): Promise<FirstLaunch | undefined> {
+  const sessionId = currentSessionId(instance);
+  if (sessionId === undefined) return undefined;
+  const events = await ctx.hooks.events(sessionId);
+  if (events.some((e) => e.event === 'SessionStart')) return undefined;
+  const ticket =
+    instance.ticket !== undefined
+      ? findTicket(await loadOrFail(ctx.store, ticketsSpec), instance.ticket.id)
+      : undefined;
+  if (ticket === undefined) return {};
+  const { language } = await loadSettings(ctx);
+  return {
+    ticketPrompt: ticketPrompt(ticket, {
+      language,
+      otherFolders,
+      ask: false,
+    }),
+  };
 }
 
 /** `dranops gate`: the user decides a step that waits. */
