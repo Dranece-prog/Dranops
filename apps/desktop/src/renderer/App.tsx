@@ -7,7 +7,6 @@ import { LANGUAGES, type Language } from '@dranops/core';
 
 import type {
   AgentDraft,
-  AgentsView,
   DesktopApi,
   LaunchChoice,
   Message,
@@ -20,7 +19,7 @@ import { translator } from '../shared/i18n.js';
 import { TerminalViews } from './terminal-views.js';
 import { TicketDetailView, TicketPanel } from './tickets.js';
 import { Data, InstanceDetail, InstanceList, MessageText, Quotas } from './views.js';
-import { AgentsDialog } from './agents.js';
+import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
 import { cardChoice, cardDraft, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
 import {
@@ -50,9 +49,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [workspace, setWorkspace] = useState<WorkspaceView>({ instances: {}, launches: [] });
   const [launching, setLaunching] = useState<LaunchChoice | undefined>();
   /** The agents window: closed, reading, or showing what was read. */
-  const [agents, setAgents] = useState<
-    { view?: AgentsView; opening?: { mode: 'create'; draft: AgentDraft } } | undefined
-  >();
+  const [agents, setAgents] = useState<AgentsWindow | undefined>();
   /** The agent's proposal being reviewed: approved once its form succeeds. */
   const [reviewing, setReviewing] = useState<string | undefined>();
   const decide = useCallback(
@@ -67,7 +64,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
   );
   const readAgents = useCallback(() => {
     void api.invoke('agents:get').then((result) => {
-      if (result.ok) setAgents((before) => ({ ...before, view: result.view }));
+      if (result.ok) setAgents((before) => withAgentsView(before, result.view));
       else {
         setAgents(undefined);
         setNotice(result.error);

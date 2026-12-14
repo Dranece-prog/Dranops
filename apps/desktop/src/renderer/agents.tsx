@@ -8,6 +8,23 @@ import type { AgentDraft, AgentProposalView, AgentsView, AgentView } from '../sh
 import type { Translate } from '../shared/i18n.js';
 import { Data } from './views.js';
 
+/** The agents window's state: what it shows, and the form it opened with. */
+export interface AgentsWindow {
+  readonly view?: AgentsView;
+  readonly opening?: { mode: 'create'; draft: AgentDraft };
+}
+
+/**
+ * The window once a read of the agents ends: filled when still open. A read
+ * that ends after the user closed it (one follows each save) leaves it closed.
+ */
+export function withAgentsView(
+  before: AgentsWindow | undefined,
+  view: AgentsView,
+): AgentsWindow | undefined {
+  return before ? { ...before, view } : undefined;
+}
+
 /** The form's fields for a definition, a proposal, or nothing yet. */
 export function draftOf(
   agent: AgentView | AgentProposalView,
