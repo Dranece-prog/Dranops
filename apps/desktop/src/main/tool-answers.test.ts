@@ -125,3 +125,75 @@ describe('answerTool', () => {
     expect(notify).toHaveBeenCalledWith('Tests pass.', { instanceId: 'demo-0001' });
   });
 });
+
+describe('the workflow tools', () => {
+  const step = async (source: ReturnType<typeof setup>['source'], id: string) =>
+    (await source.workflows())
+      .find((w) => w.instanceId === 'demo-0002')
+      ?.steps.find((s) => s.id === id);
+
+  it('records the end of the running step, and tells the agent to stop', async () => {
+    const { ask, source } = setup();
+    expect(
+      await ask('step_report', { outcome: 'done', summary: 'Limit added.' }, 'demo-0002'),
+    ).toEqual({
+      text: 'Recorded: step implementation is done. Stop here: Dranops runs the next step.',
+    });
+    expect(await step(source, 'implementation')).toMatchObject({
+      state: 'done',
+      summary: 'Limit added.',
+    });
+  });
+
+  it('says when a failed step runs again one model up', async () => {
+    const { ask, source } = setup();
+    expect(
+      await ask('step_report', { outcome: 'failed', summary: 'Tests fail.' }, 'demo-0002'),
+    ).toEqual({
+      text: 'Recorded: step implementation failed; Dranops runs it again on opus. Stop here.',
+    });
+    expect(await step(source, 'implementation')).toMatchObject({ state: 'pending', model: 'opus' });
+  });
+
+  it('refuses a report from a session that runs no step', async () => {
+    const { ask } = setup();
+    expect(await ask('step_report', { outcome: 'done', summary: 'x' })).toEqual({
+      text: "This session is not one of Dranops' instances: it runs no workflow step.",
+      isError: true,
+    });
+    expect(await ask('step_report', { outcome: 'done', summary: 'x' }, 'demo-0001')).toEqual({
+      text: 'This instance follows no workflow.',
+      isError: true,
+    });
+    expect(
+      await ask('step_report', { outcome: 'finished', summary: 'x' }, 'demo-0002'),
+    ).toMatchObject({
+      isError: true,
+    });
+  });
+
+  it('makes a later step wait for the user, telling the user why', async () => {
+    const { ask, source, notify } = setup();
+    expect(
+      await ask(
+        'step_require_human',
+        { step: 'review', reason: 'It changes the login.' },
+        'demo-0002',
+      ),
+    ).toEqual({ text: 'Step review now waits for the user at its gate.' });
+    expect(await step(source, 'review')).toMatchObject({ mode: 'human', modeBy: 'agent' });
+    expect(notify).toHaveBeenCalledWith('Step review will wait for you: It changes the login.', {
+      instanceId: 'demo-0002',
+    });
+  });
+
+  it('changes nothing on a step already human', async () => {
+    const { ask, notify } = setup();
+    expect(await ask('step_require_human', { step: 'delivery', reason: 'x' }, 'demo-0002')).toEqual(
+      {
+        text: 'Step delivery already waits for the user, or the user chose its mode: nothing changes.',
+      },
+    );
+    expect(notify).not.toHaveBeenCalled();
+  });
+});
