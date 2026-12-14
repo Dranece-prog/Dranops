@@ -1,7 +1,13 @@
 import os from 'node:os';
 import path from 'node:path';
 
-import { instancesSpec, type GitState, type Instance } from '@dranops/core';
+import {
+  instancesSpec,
+  reportStep,
+  workflowsSpec,
+  type GitState,
+  type Instance,
+} from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
 import { run } from '../index.js';
@@ -22,6 +28,7 @@ async function instances(ctx: TestContext): Promise<Instance[]> {
 }
 
 const BRANCH = 'feat/API-1_rate-limit';
+const NOW = '2026-01-01T00:00:00.000Z';
 const file = (name: string, description: string, extra = '') =>
   `---\nname: ${name}\ndescription: ${description}\n${extra}---\n\nYou are ${name}.\n`;
 const USER_AGENTS = path.join(os.homedir(), '.claude', 'agents');
@@ -132,6 +139,38 @@ describe("start: the projects' agents a session would not see", () => {
     const [instance] = await instances(ctx);
     await ok(ctx, 'resume', instance?.id ?? '');
     expect(ctx.launches[1]?.request.agents).toEqual({
+      'doc-writer': { description: 'Writes docs.', prompt: 'You are doc-writer.' },
+    });
+  });
+
+  it('gives them again to the steps a workflow runs after a gate', async () => {
+    const ctx = await setup({ ...MANAGER, ...PROJECT_AGENTS });
+    ctx.duringLaunch = async (_request, instanceId) => {
+      await ctx.store.update(workflowsSpec, (items) =>
+        items.map((wf) => {
+          const step = wf.steps.find((s) => s.state === 'running');
+          if (wf.instanceId !== instanceId || step === undefined) return wf;
+          const next = reportStep(wf, step.id, { outcome: 'done', summary: 'Done.' }, [], NOW);
+          if (!next.ok) throw new Error(next.error);
+          return next.value;
+        }),
+      );
+    };
+    await ok(
+      ctx,
+      'start',
+      '--ticket',
+      'API-1',
+      '--add-project',
+      'DOC',
+      '--workflow',
+      'shipped-trivial',
+    );
+    const [instance] = await instances(ctx);
+    await ok(ctx, 'gate', instance?.id ?? '', 'delivery', 'approve');
+    await ok(ctx, 'step', instance?.id ?? '');
+    expect(ctx.launches).toHaveLength(5);
+    expect(ctx.launches.at(-1)?.request.agents).toEqual({
       'doc-writer': { description: 'Writes docs.', prompt: 'You are doc-writer.' },
     });
   });

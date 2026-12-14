@@ -1,6 +1,6 @@
 // Prompts Dranops writes on its own, in each supported language. This file is the
 // one place of the repository holding text that is not English.
-import type { JobScope } from '../domain/scope.js';
+import { readsOnly, type JobScope } from '../domain/scope.js';
 import type { Language } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
 import type { StepKind, SuggestedReview, TemplateStep } from '../domain/workflow.js';
@@ -116,9 +116,13 @@ export function ticketPrompt(
 interface StepTexts {
   readonly step: (id: string, instruction: string) => string;
   readonly kinds: Readonly<Record<Exclude<StepKind, 'custom'>, string>>;
+  /** The tests step of a job that only tests: it changes nothing. */
+  readonly runTests: string;
   readonly again: string;
   readonly report: string;
   readonly rework: string;
+  /** How a step makes itself, or a later one, wait for the user. */
+  readonly risk: string;
   /** The analysis recommends the rest of the workflow, given its steps and the models. */
   readonly recommend: (steps: string, models: string) => string;
 }
@@ -141,10 +145,13 @@ const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
       'manual-test': 'the user tests the change by hand.',
       delivery: 'deliver the work: push the branch to its remote. Do nothing else.',
     },
+    runTests:
+      'run the tests that cover what was done for the ticket, and report "done" with what passes and what fails. Do not change any file.',
     again: 'This step runs again. Work from this:',
     report:
       'When the step is done, call the tool mcp__dranops__step_report with outcome "done" and a short summary; if you cannot do it, outcome "failed" with the reason; if something outside the work stops you (a missing remote, access or tool), outcome "blocked" with what the user must do. Do not go on to the next step: Dranops starts it.',
     rework: 'If the work must change, report outcome "rework" and say what to change.',
+    risk: 'If you meet a risk the user should judge before the work goes on (data that could be lost, a doubt about security, a change wider than the ticket), call the tool mcp__dranops__step_require_human with the name of this step, or of a later one, and the risk: that step then waits for the user. Only for a real risk, not by habit.',
     recommend: (steps, models) =>
       `Then recommend the rest of the workflow with the tool mcp__dranops__workflow_recommend: the complexity, a reason, and only the changes worth making (modes, models, steps to skip, checks to add). The steps: ${steps}. The models, cheapest first: ${models}.`,
   },
@@ -165,10 +172,13 @@ const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
       'manual-test': 'l’utilisateur teste le changement à la main.',
       delivery: 'livre le travail : pousse la branche sur son dépôt distant. Ne fais rien d’autre.',
     },
+    runTests:
+      'lance les tests qui couvrent ce qui a été fait pour le ticket, et rapporte "done" avec ce qui passe et ce qui échoue. Ne modifie aucun fichier.',
     again: 'Cette étape tourne à nouveau. Pars de ceci :',
     report:
       'Quand l’étape est faite, appelle l’outil mcp__dranops__step_report avec outcome "done" et un court résumé ; si tu ne peux pas la faire, outcome "failed" avec la raison ; si un obstacle extérieur au travail t’arrête (un remote, un accès ou un outil qui manque), outcome "blocked" avec ce que l’utilisateur doit faire. Ne passe pas à l’étape suivante : Dranops la lance.',
     rework: 'Si le travail doit changer, rapporte outcome "rework" et dis quoi changer.',
+    risk: 'Si tu rencontres un risque que l’utilisateur devrait juger avant que le travail continue (des données qui pourraient être perdues, un doute de sécurité, un changement plus large que le ticket), appelle l’outil mcp__dranops__step_require_human avec le nom de cette étape, ou d’une étape suivante, et le risque : cette étape attendra alors l’utilisateur. Seulement pour un vrai risque, pas par habitude.',
     recommend: (steps, models) =>
       `Puis recommande la suite du workflow avec l’outil mcp__dranops__workflow_recommend : la complexité, une raison, et seulement les changements utiles (modes, modèles, étapes à sauter, vérifications à ajouter). Les étapes : ${steps}. Les modèles, du moins cher au plus capable : ${models}.`,
   },
@@ -230,6 +240,8 @@ export function stepPrompt(
     readonly ticket?: string;
     /** A rework's comment or the failure, when the step runs again. */
     readonly feedback?: string;
+    /** The part of the work the job does: a job that only reads has no work to send back. */
+    readonly scope?: JobScope;
     /** The workflow's steps and the models, for the analysis to recommend on. */
     readonly workflow?: {
       readonly steps: readonly {
@@ -242,8 +254,15 @@ export function stepPrompt(
   } = {},
 ): string {
   const texts = STEP_TEXTS[options.language ?? 'en'];
-  const instruction = step.kind === 'custom' ? (step.prompt ?? '') : texts.kinds[step.kind];
-  const report = REWORKING.includes(step.kind) ? `${texts.report} ${texts.rework}` : texts.report;
+  const instruction =
+    step.kind === 'custom'
+      ? (step.prompt ?? '')
+      : step.kind === 'unit-tests' && options.scope === 'test'
+        ? texts.runTests
+        : texts.kinds[step.kind];
+  const changes = options.scope === undefined || !readsOnly(options.scope);
+  const report =
+    REWORKING.includes(step.kind) && changes ? `${texts.report} ${texts.rework}` : texts.report;
   return [
     ...(options.ticket !== undefined ? [options.ticket] : []),
     texts.step(step.id, instruction),
@@ -261,6 +280,7 @@ export function stepPrompt(
           ),
         ]
       : []),
+    texts.risk,
     report,
   ].join('\n\n');
 }

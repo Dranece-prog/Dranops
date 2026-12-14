@@ -21,6 +21,7 @@ import type { TerminalLayout } from '../app/layouts.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
 import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
+import { JOB_SCOPES } from '../domain/scope.js';
 import {
   ACCESS_LEVELS,
   CHANGE_AUTHORS,
@@ -394,8 +395,11 @@ export const workflowsSpec: CollectionSpec<Workflow> = {
             followed: isBoolean,
           }),
         ),
+        scope: isOneOf(JOB_SCOPES.filter((scope) => scope !== 'full')),
+        effort: isNonEmptyString,
+        loggedAt: isNonEmptyString,
       },
-      ['template', 'suggestions'],
+      ['template', 'suggestions', 'scope', 'effort', 'loggedAt'],
     ),
   ),
 };

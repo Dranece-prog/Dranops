@@ -139,6 +139,42 @@ describe('start with a workflow', () => {
     });
   });
 
+  it('writes the line once, however often the finished job is run again', async () => {
+    const ctx = await setup();
+    agentReports(ctx, () => done);
+    await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial');
+    const id = (await instance(ctx)).id;
+    await ok(ctx, 'gate', id, 'delivery', 'approve');
+    await ok(ctx, 'step', id);
+    expect(await ok(ctx, 'step', id)).toEqual(['The workflow is done.']);
+    expect(ctx.runs).toHaveLength(1);
+  });
+
+  it('gives every step the effort chosen for the job, also after a gate', async () => {
+    const ctx = await setup();
+    agentReports(ctx, () => done);
+    await ok(
+      ctx,
+      'start',
+      '--ticket',
+      'API-1',
+      '--workflow',
+      'shipped-trivial',
+      '--effort',
+      'high',
+    );
+    const id = (await instance(ctx)).id;
+    await ok(ctx, 'gate', id, 'delivery', 'approve');
+    await ok(ctx, 'step', id);
+    expect(ctx.launches.map((l) => l.request.effort)).toEqual([
+      'high',
+      'high',
+      'high',
+      'high',
+      'high',
+    ]);
+  });
+
   it('sends a step back with a comment', async () => {
     const ctx = await setup();
     agentReports(ctx, () => done);
@@ -269,6 +305,46 @@ describe('start with a workflow', () => {
       ctx.launches.map((l) => l.request.prompt?.split('\n\n').find((p) => p.startsWith('Step '))),
     ).toEqual([expect.stringMatching(/^Step review: /)]);
     expect(await states(ctx)).toContain('review:waiting');
+  });
+
+  it('only runs the tests in a job that tests: nothing is written or committed', async () => {
+    const ctx = await setup();
+    agentReports(ctx, () => done);
+    await ok(
+      ctx,
+      'start',
+      '--ticket',
+      'API-1',
+      '--workflow',
+      'shipped-standard',
+      '--scope',
+      'test',
+    );
+    expect(ctx.launches).toHaveLength(1);
+    const request = ctx.launches[0]?.request;
+    expect(request?.prompt).toContain('Step unit-tests: run the tests');
+    expect(request?.prompt).not.toContain('commit');
+    expect(request?.permissions?.access).toBe('read');
+    expect(request?.permissions?.allow).toContain('Bash(npm test)');
+    expect(request?.permissions?.allow).not.toContain('Bash(git commit)');
+    expect(await states(ctx)).toContain('unit-tests:done');
+  });
+
+  it('asks a job that only reviews for its findings, not to send the work back', async () => {
+    const ctx = await setup();
+    agentReports(ctx, () => done);
+    await ok(
+      ctx,
+      'start',
+      '--ticket',
+      'API-1',
+      '--workflow',
+      'shipped-trivial',
+      '--scope',
+      'review',
+    );
+    expect(ctx.launches[0]?.request.prompt).toContain('Step review: ');
+    expect(ctx.launches[0]?.request.prompt).not.toContain('"rework"');
   });
 
   it('refuses what cannot run, before making anything', async () => {
@@ -664,6 +740,26 @@ describe('the trace of each step', () => {
     );
     expect(seen.every((aborted) => !aborted)).toBe(true);
     expect(await states(ctx)).toContain('review:done');
+  });
+
+  it('says on the ticket that a review sent the work back, and on which model it runs again', async () => {
+    const ctx = await setup();
+    agentReports(ctx, (step, runs) =>
+      step === 'review' && runs === 1 ? { outcome: 'rework', summary: 'A case is missing.' } : done,
+    );
+    const lines = await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial');
+    const said =
+      'review (auto, opus) sent the work back to implementation: A case is missing. It runs again on opus.';
+    expect(lines).toContain(said);
+    expect((await load<Note>(ctx, notesSpec)).map((n) => n.text)).toContain(said);
+    expect(ctx.launches.map((l) => l.request.model)).toEqual([
+      'opus',
+      'opus',
+      'sonnet',
+      'opus',
+      'opus',
+      'opus',
+    ]);
   });
 
   it('says on the ticket that a failed step runs again on a more capable model', async () => {

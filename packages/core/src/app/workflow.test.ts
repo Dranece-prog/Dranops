@@ -130,6 +130,13 @@ describe('applying a template', () => {
   });
 });
 
+describe('the scope of a job', () => {
+  it('stays with the workflow when it is a part of it', () => {
+    expect(applied(TEMPLATE, 'review').scope).toBe('review');
+    expect(applied(TEMPLATE, 'full').scope).toBeUndefined();
+  });
+});
+
 describe('the engine', () => {
   it('runs automatic steps without a click and stops at a human gate', () => {
     const wf = runAuto(applied());
@@ -353,6 +360,62 @@ describe('the engine', () => {
     wf = unwrap(openGate(wf, 'try', NOW));
     wf = unwrap(decideGate(wf, 'try', { decision: 'approve' }, NOW));
     expect(nextAction(wf)).toEqual({ kind: 'finished' });
+  });
+});
+
+describe('a rework', () => {
+  const REVIEWED: WorkflowTemplate = {
+    ...TEMPLATE,
+    steps: [
+      step('implementation', 'implementation', 'auto'),
+      step('performance-review', 'custom', 'auto', { prompt: 'Review the performance.' }),
+      step('security-review', 'security-review', 'auto'),
+      step('delivery', 'delivery', 'human'),
+    ],
+  };
+
+  it('at the delivery gate sends the work back with the comment, and the gate opens again after it', () => {
+    let wf = runAuto(applied({ ...TEMPLATE, steps: TEMPLATE.steps.slice(2) }));
+    expect(state(wf, 'delivery')?.state).toBe('waiting');
+    wf = unwrap(
+      decideGate(wf, 'delivery', { decision: 'rework', comment: 'Rename it.' }, NOW, MODELS),
+    );
+    expect(state(wf, 'implementation')).toMatchObject({
+      state: 'pending',
+      feedback: 'Rename it.',
+      model: 'medium',
+    });
+    expect(state(wf, 'review')?.state).toBe('pending');
+    expect(state(wf, 'delivery')).toMatchObject({ state: 'pending', runs: 0 });
+    expect(state(wf, 'delivery')?.approved).toBeUndefined();
+    expect(nextAction(wf)).toMatchObject({ kind: 'run', step: { id: 'implementation' } });
+    wf = runAuto(wf);
+    expect(state(wf, 'delivery')).toMatchObject({ state: 'waiting', runs: 0 });
+  });
+
+  it('goes to the latest step that can change the code, not to a step that only reads', () => {
+    let wf = applied(REVIEWED);
+    for (const id of ['implementation', 'performance-review']) {
+      wf = unwrap(startStep(wf, id, NOW));
+      wf = unwrap(reportStep(wf, id, { outcome: 'done', summary: 'Done.' }, MODELS, NOW));
+    }
+    wf = unwrap(startStep(wf, 'security-review', NOW));
+    wf = unwrap(
+      reportStep(
+        wf,
+        'security-review',
+        { outcome: 'rework', summary: 'A secret is logged.' },
+        MODELS,
+        NOW,
+      ),
+    );
+    expect(state(wf, 'implementation')).toMatchObject({
+      state: 'pending',
+      feedback: 'A secret is logged.',
+    });
+    expect(state(wf, 'performance-review')).toMatchObject({ state: 'pending' });
+    expect(state(wf, 'performance-review')?.feedback).toBeUndefined();
+    expect(nextAction(wf)).toMatchObject({ kind: 'run', step: { id: 'implementation' } });
   });
 });
 

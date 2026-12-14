@@ -693,6 +693,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       agents: await definedAgentNames(ctx, place.environment, inPlan),
       modes: values.mode,
       models: values['step-model'],
+      effort: values.effort,
       now: ctx.now(),
     });
     if (plan.environment.kind === 'wsl' && side === 'windows') {
@@ -716,7 +717,6 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
         {
           ...(prompt !== undefined ? { ticketPrompt: prompt } : {}),
           ...(agent !== undefined ? { agent } : {}),
-          ...(values.effort !== undefined ? { effort: values.effort } : {}),
           ...(found !== undefined ? { found } : {}),
         },
       );

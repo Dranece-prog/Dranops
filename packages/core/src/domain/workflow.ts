@@ -1,4 +1,5 @@
 import { fail, ok, type Result } from '../result.js';
+import type { JobScope } from './scope.js';
 
 /** What a step does; `custom` carries its own prompt. */
 export const STEP_KINDS = [
@@ -114,6 +115,12 @@ export interface Workflow {
   readonly events: readonly WorkflowEvent[];
   /** Reviews suggested for the change so far. */
   readonly suggestions?: readonly WorkflowSuggestion[];
+  /** The part of the work the job does, when not all of it: it shapes what its steps are asked. */
+  readonly scope?: Exclude<JobScope, 'full'>;
+  /** The effort chosen for the job: each step is a process of its own, which gets it again. */
+  readonly effort?: string;
+  /** When the finished job was written to the run log: once. */
+  readonly loggedAt?: string;
 }
 
 /** A named, saved workflow, global or for one project. */

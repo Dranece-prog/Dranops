@@ -55,6 +55,7 @@ import {
   type Context,
   type WslAgentFound,
 } from '../context.js';
+import { unseenAgents } from './agents.js';
 import { loadSettings } from './config.js';
 import { chosen, label, launchAgent, short } from './instances.js';
 
@@ -132,13 +133,25 @@ export function workflowFor(
     readonly agents?: readonly string[];
     readonly modes?: readonly string[] | undefined;
     readonly models?: readonly string[] | undefined;
+    /** The effort chosen for the job. */
+    readonly effort?: string | undefined;
     readonly now: string;
   },
 ): Workflow {
   const agents = input.agents ?? template.steps.flatMap((s) => (s.agent ? [s.agent] : []));
-  let workflow = unwrap(
+  const applied = unwrap(
     applyTemplate(template, { instanceId: input.instanceId, scope: input.scope, agents }),
   );
+  let workflow: Workflow = {
+    ...applied,
+    // A job that only tests runs the tests: its tests step changes nothing.
+    steps: applied.steps.map((s) =>
+      input.scope === 'test' && s.kind === 'unit-tests'
+        ? { ...s, permissions: stepPermissions(s.kind, input.scope) }
+        : s,
+    ),
+    ...(input.effort !== undefined ? { effort: input.effort } : {}),
+  };
   for (const [step, mode] of pairs(input.modes, 'mode')) {
     if (!isStepMode(mode)) continue;
     workflow = unwrap(changeMode(workflow, step, mode, { by: 'user' }, input.now)).workflow;
@@ -181,7 +194,6 @@ async function changeWorkflow(
 export interface FirstLaunch {
   readonly ticketPrompt?: string;
   readonly agent?: string;
-  readonly effort?: string;
   readonly found?: WslAgentFound;
 }
 
@@ -216,7 +228,9 @@ export async function runWorkflow(
     switch (action.kind) {
       case 'finished':
         ctx.io.out('The workflow is done.');
-        await logRun(ctx, instance, workflow);
+        if (workflow.loggedAt === undefined && (await logRun(ctx, instance, workflow))) {
+          await changeWorkflow(ctx, instance, (w) => ({ ...w, loggedAt: ctx.now() }));
+        }
         return;
       case 'stopped':
         ctx.io.out(
@@ -256,7 +270,7 @@ export async function runWorkflow(
       permissions: step.permissions,
       ...(agent !== undefined ? { agent } : {}),
       ...(setup.agents !== undefined ? { agents: setup.agents } : {}),
-      ...(firstLaunch?.effort !== undefined ? { effort: firstLaunch.effort } : {}),
+      ...(workflow.effort !== undefined ? { effort: workflow.effort } : {}),
       ...(setup.extraDirs !== undefined && setup.extraDirs.length > 0
         ? { extraDirs: setup.extraDirs }
         : {}),
@@ -264,6 +278,7 @@ export async function runWorkflow(
         language: language,
         ...(firstLaunch?.ticketPrompt !== undefined ? { ticket: firstLaunch.ticketPrompt } : {}),
         ...(step.feedback !== undefined ? { feedback: step.feedback } : {}),
+        ...(workflow.scope !== undefined ? { scope: workflow.scope } : {}),
         workflow: {
           steps: workflow.steps.map((s) => ({
             id: s.id,
@@ -297,9 +312,16 @@ export async function runWorkflow(
       );
       return;
     }
+    const how = step.model !== undefined ? `${step.mode}, ${step.model}` : step.mode;
     if (after?.state === 'done' && after.kind !== 'delivery') {
-      const how = step.model !== undefined ? `${step.mode}, ${step.model}` : step.mode;
       await noteOnTicket(ctx, instance, `${step.id} (${how}): ${after.summary ?? ''}`.trimEnd());
+    }
+    if (after?.state === 'pending') {
+      const said = sentBack(workflow, await loadWorkflow(ctx, instance), step, how);
+      if (said !== undefined) {
+        ctx.io.out(said);
+        await noteOnTicket(ctx, instance, said);
+      }
     }
     if (after?.state === 'done' && WORK_KINDS.includes(after.kind)) {
       await suggest(ctx, instance);
@@ -319,6 +341,28 @@ export async function runWorkflow(
     }
     firstLaunch = undefined;
   }
+}
+
+/**
+ * What to say when a review sent the work back: to which step, why, and the
+ * model that step runs again on when it was raised. Undefined otherwise.
+ */
+function sentBack(
+  before: Workflow,
+  after: Workflow,
+  review: WorkflowStep,
+  how: string,
+): string | undefined {
+  const report = after.events.filter((e) => e.stepId === review.id && e.kind === 'report').at(-1);
+  if (report?.value !== 'rework') return undefined;
+  const target = after.steps.find(
+    (s) => s.id !== review.id && s.state === 'pending' && s.feedback !== undefined,
+  );
+  if (target === undefined) return undefined;
+  const was = before.steps.find((s) => s.id === target.id)?.model;
+  const raised =
+    target.model !== undefined && target.model !== was ? ` It runs again on ${target.model}.` : '';
+  return `${review.id} (${how}) sent the work back to ${target.id}: ${report.reason ?? ''}${raised}`;
 }
 
 /**
@@ -453,8 +497,11 @@ async function suggest(ctx: Context, instance: Instance): Promise<void> {
   }
 }
 
-/** The run log's line of a finished job; a log that cannot be written is said, not fatal. */
-async function logRun(ctx: Context, instance: Instance, workflow: Workflow): Promise<void> {
+/**
+ * The run log's line of a finished job; a log that cannot be written is said,
+ * not fatal. Whether it was written.
+ */
+async function logRun(ctx: Context, instance: Instance, workflow: Workflow): Promise<boolean> {
   const costUsd = workflowCost(workflow);
   const entry = runLogEntry(workflow, {
     ...(instance.ticket !== undefined ? { ticket: instance.ticket.id } : {}),
@@ -472,8 +519,10 @@ async function logRun(ctx: Context, instance: Instance, workflow: Workflow): Pro
   });
   try {
     await ctx.runLog(entry);
+    return true;
   } catch (error) {
     ctx.io.err(`The run log could not be written: ${(error as Error).message}`);
+    return false;
   }
 }
 
@@ -553,10 +602,21 @@ export async function stepCommand(args: readonly string[], ctx: Context): Promis
   const { instance } = await chosen(args, ctx, 'step');
   await loadWorkflow(ctx, instance);
   const extraDirs = (instance.folders ?? []).slice(1).map((f) => f.path);
+  // The agent CLI restores the agent a session ran as, not the definitions it
+  // was given at launch: the steps run from here get them again.
+  const projects = await loadOrFail(ctx.store, projectsSpec);
+  const folders = (instance.folders ?? []).flatMap((folder) => {
+    const project = projects.find((p) => p.id === folder.projectId);
+    return project ? [{ project, path: folder.path }] : [];
+  });
+  const agents = await unseenAgents(ctx, folders);
   await runWorkflow(
     ctx,
     instance.id,
-    extraDirs.length > 0 ? { extraDirs } : {},
+    {
+      ...(extraDirs.length > 0 ? { extraDirs } : {}),
+      ...(agents !== undefined ? { agents } : {}),
+    },
     await firstLaunchAgain(ctx, instance, extraDirs),
   );
 }
