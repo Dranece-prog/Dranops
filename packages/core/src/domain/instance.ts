@@ -39,6 +39,16 @@ export interface Instance {
   readonly lastSeenAt: string;
   /** For the orchestrator or a master: its session only reads and proposes. */
   readonly role?: CoordinatorRole;
+  /** A master's feature. */
+  readonly feature?: Feature;
+}
+
+/** What a master groups: a feature's tickets, and the instances working on them. */
+export interface Feature {
+  readonly name: string;
+  readonly tickets: readonly TicketRef[];
+  /** Its child instances, by id, in the order they joined. */
+  readonly children: readonly string[];
 }
 
 export type InstanceAction = 'resume' | 'sleep' | 'archive';

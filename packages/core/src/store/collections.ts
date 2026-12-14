@@ -163,7 +163,7 @@ export const seenSpec: CollectionSpec<SeenMark> = {
 
 export const instancesSpec: CollectionSpec<Instance> = {
   name: 'instances',
-  // 2: instances on GitHub tickets. 3: the roles that coordinate.
+  // 2: instances on GitHub tickets. 3: the roles that coordinate, a master's feature.
   version: 3,
   migrations: { 1: unchanged, 2: unchanged },
   validate: validator<Instance>(
@@ -190,8 +190,13 @@ export const instancesSpec: CollectionSpec<Instance> = {
           ),
         ),
         role: isOneOf([...COORDINATOR_ROLES]),
+        feature: object({
+          name: isNonEmptyString,
+          tickets: arrayOf(isTicketRef),
+          children: arrayOf(isNonEmptyString),
+        }),
       },
-      ['ticket', 'folders', 'role'],
+      ['ticket', 'folders', 'role', 'feature'],
     ),
   ),
 };
