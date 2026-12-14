@@ -152,6 +152,24 @@ describe('stepPrompt', () => {
     }
   });
 
+  it('has a job that tests run the tests only, and a job that reads report what it finds', () => {
+    const tests = { id: 'unit-tests', kind: 'unit-tests' as const };
+    expect(stepPrompt(tests).split('\n\n')[0]).toContain('write or complete the unit tests');
+    const run = stepPrompt(tests, { scope: 'test' }).split('\n\n')[0];
+    expect(run).toBe(
+      'Step unit-tests: run the tests that cover what was done for the ticket, and report "done" with what passes and what fails. Do not change any file.',
+    );
+    expect(stepPrompt(tests, { scope: 'test', language: 'fr' })).toContain(
+      'lance les tests qui couvrent ce qui a été fait pour le ticket',
+    );
+    const review = { id: 'review', kind: 'review' as const };
+    expect(stepPrompt(review)).toContain('outcome "rework"');
+    expect(stepPrompt(review, { scope: 'implement' })).toContain('outcome "rework"');
+    for (const scope of ['review', 'test', 'analyse'] as const) {
+      expect(stepPrompt(review, { scope })).not.toContain('outcome "rework"');
+    }
+  });
+
   it('names the step, and says not to go on to the next one', () => {
     expect(stepPrompt(plan).split('\n\n')[0]).toBe(
       "Step plan: write the plan of the change, in the order you would make it, with the files it touches and how it will be checked by the project's tests (the tests to add or change, not commands to try by hand). Do not change any file yet.",

@@ -130,6 +130,13 @@ describe('applying a template', () => {
   });
 });
 
+describe('the scope of a job', () => {
+  it('stays with the workflow when it is a part of it', () => {
+    expect(applied(TEMPLATE, 'review').scope).toBe('review');
+    expect(applied(TEMPLATE, 'full').scope).toBeUndefined();
+  });
+});
+
 describe('the engine', () => {
   it('runs automatic steps without a click and stops at a human gate', () => {
     const wf = runAuto(applied());
