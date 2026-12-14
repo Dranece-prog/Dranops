@@ -17,6 +17,7 @@ import {
   isJobScope,
   isRunning,
   JOB_SCOPES,
+  joinFeature,
   mainFolderHolder,
   onAgentSide,
   planStart,
@@ -65,7 +66,7 @@ import { loadSettings } from './config.js';
 export const INSTANCE_USAGE = [
   'dranops start [--workflow <template> [--mode <step>=auto|human]... [--step-model <step>=<model>]...] [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
   '              [--branch <name> | --no-branch] [--id <uuid>] [--scope <scope>] [--effort <level>]',
-  '              [--no-manager] [--free]',
+  '              [--no-manager] [--free] [--master <master>]',
   '              [--add-project <p>]... [--without-project <p>]... [--dry-run [--json]]',
   'dranops resume <instance|ticket>',
   'dranops sleep <instance|ticket>',
@@ -461,6 +462,15 @@ async function updateNote(
   if (note !== undefined) ctx.io.out(note);
 }
 
+/** An instance by its reference, which must be a master. */
+export async function findMaster(ctx: Context, ref: string): Promise<Instance> {
+  const instance = unwrap(findInstance(await loadOrFail(ctx.store, instancesSpec), ref));
+  if (instance.role !== 'master') {
+    throw new CommandError(`Instance ${label(instance)} is not a master.`);
+  }
+  return instance;
+}
+
 /** The desktop app names the instance it starts, to find it again in its terminal. */
 export async function checkGivenId(ctx: Context, id: string): Promise<void> {
   if (!UUID.test(id)) throw new CommandError(`"${id}" is not an instance id (a UUID).`);
@@ -506,6 +516,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       workflow: { type: 'string' },
       mode: { type: 'string', multiple: true },
       'step-model': { type: 'string', multiple: true },
+      master: { type: 'string' },
     },
   });
   const scope = values.scope;
@@ -538,6 +549,8 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   }
   if (values.json && !values['dry-run']) throw new UsageError('--json goes with --dry-run');
   if (values.id !== undefined) await checkGivenId(ctx, values.id);
+  // The master the new instance works for, as its child.
+  const master = values.master !== undefined ? await findMaster(ctx, values.master) : undefined;
   const free = values.free;
   if (
     free &&
@@ -672,7 +685,10 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
           );
         }
       }
-      return [...all, instance];
+      const joined = all.map((i) =>
+        i.id === master?.id ? joinFeature(i, { children: [instance] }) : i,
+      );
+      return [...joined, instance];
     });
   } catch (error) {
     await dropWorktrees(ctx, made);

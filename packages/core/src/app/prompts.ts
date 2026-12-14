@@ -295,6 +295,18 @@ export function stepPrompt(
   ].join('\n\n');
 }
 
+/** The first message of a master: its feature, and where to start. */
+export function masterPrompt(
+  name: string,
+  tickets: readonly { readonly id: string; readonly title: string }[],
+  language: Language = 'en',
+): string {
+  const list = tickets.map((t) => `${t.id} (${t.title})`).join(', ');
+  return language === 'fr'
+    ? `Tu es le master de la fonctionnalité « ${name} ». Ses tickets : ${list}. Commence par list_children : dis à l’utilisateur où en est la fonctionnalité et ce qui l’attend, puis propose ce qu’il faut lancer pour les tickets qui n’ont pas d’enfant.`
+    : `You are the master of the feature "${name}". Its tickets: ${list}. Start with list_children: tell the user where the feature stands and what needs them, then propose what to start for the tickets that have no child.`;
+}
+
 /** Notes from the master, typed on one line at the prompt of a session that waits. */
 export function masterNoteLine(notes: readonly string[], language: Language = 'en'): string {
   const line = notes.map((n) => n.replace(/\s*\n\s*/g, ' ').trim()).join(' | ');

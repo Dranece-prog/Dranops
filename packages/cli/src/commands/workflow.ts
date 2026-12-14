@@ -13,6 +13,8 @@ import {
   workflowCost,
   isSuggestedReview,
   noteSuggestions,
+  notesToDeliver,
+  markDelivered,
   reviewStep,
   suggestReviews,
   type SuggestedReview,
@@ -262,6 +264,12 @@ export async function runWorkflow(
     }
     const step = action.step;
     await changeWorkflow(ctx, instance, (w) => unwrap(startStep(w, step.id, ctx.now(), ctx.pid)));
+    // A master's notes reach the child at its next step, once.
+    const notes = notesToDeliver(await loadOrFail(ctx.store, notesSpec), instance.id);
+    if (notes.length > 0) {
+      const ids = notes.map((n) => n.id);
+      await updateOrFail(ctx.store, notesSpec, (all) => markDelivered(all, ids, ctx.now()));
+    }
     const agent = step.agent ?? firstLaunch?.agent;
     const request: LaunchRequest = {
       mode: firstLaunch !== undefined ? 'start' : 'resume',
@@ -278,6 +286,7 @@ export async function runWorkflow(
         language: language,
         ...(firstLaunch?.ticketPrompt !== undefined ? { ticket: firstLaunch.ticketPrompt } : {}),
         ...(step.feedback !== undefined ? { feedback: step.feedback } : {}),
+        ...(notes.length > 0 ? { notes: notes.map((n) => n.text) } : {}),
         ...(workflow.scope !== undefined ? { scope: workflow.scope } : {}),
         workflow: {
           steps: workflow.steps.map((s) => ({
