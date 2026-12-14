@@ -157,4 +157,49 @@ describe('agentArguments, agents given at launch', () => {
       'm.json',
     ]);
   });
+
+  it("gives a step's permissions: read-only refuses what is not listed, without asking", () => {
+    const args = agentArguments({
+      mode: 'resume',
+      sessionId: 'abc',
+      model: 'opus',
+      permissions: { access: 'read', allow: ['Bash(git log *)'] },
+      extraDirs: ['/work/doc'],
+      prompt: 'Review.',
+    });
+    expect(args).toEqual([
+      '--resume',
+      'abc',
+      '--model',
+      'opus',
+      '--permission-mode',
+      'dontAsk',
+      '--allowedTools',
+      'Read',
+      'Glob',
+      'Grep',
+      'Bash(git log *)',
+      'mcp__dranops',
+      '--add-dir',
+      '/work/doc',
+      '--',
+      'Review.',
+    ]);
+  });
+
+  it("gives a step's permissions: an editing step edits without asking", () => {
+    const args = agentArguments({
+      mode: 'resume',
+      sessionId: 'abc',
+      permissions: { access: 'edit' },
+    });
+    expect(args).toEqual([
+      '--resume',
+      'abc',
+      '--permission-mode',
+      'acceptEdits',
+      '--allowedTools',
+      'mcp__dranops',
+    ]);
+  });
 });
