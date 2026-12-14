@@ -195,6 +195,19 @@ describe('the tool catalog', () => {
   });
 });
 
+describe('the workflow tools', () => {
+  it('let a step report its end, and an agent make a step human, never automatic', () => {
+    expect(findTool('step_report')?.inputSchema).toMatchObject({
+      properties: { outcome: { enum: ['done', 'failed', 'rework', 'needs-input'] } },
+      required: ['outcome', 'summary'],
+    });
+    expect(findTool('step_require_human')?.inputSchema).toMatchObject({
+      required: ['step', 'reason'],
+    });
+    expect(TOOLS.some((t) => /automatic/.test(t.name))).toBe(false);
+  });
+});
+
 describe('checkToolArguments', () => {
   const dispatch = findTool('propose_dispatch');
   if (!dispatch) throw new Error('no propose_dispatch');

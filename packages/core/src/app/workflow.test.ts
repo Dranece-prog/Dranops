@@ -6,6 +6,7 @@ import {
   changeMode,
   changeModel,
   decideGate,
+  interruptStep,
   nextAction,
   openGate,
   reportStep,
@@ -302,6 +303,20 @@ describe('the engine', () => {
     wf = unwrap(openGate(wf, 'try', NOW));
     wf = unwrap(decideGate(wf, 'try', { decision: 'approve' }, NOW));
     expect(nextAction(wf)).toEqual({ kind: 'finished' });
+  });
+});
+
+describe('a step that ends without a report', () => {
+  it('waits to run again, its run counted', () => {
+    let wf = applied(TEMPLATE, 'review');
+    wf = unwrap(startStep(wf, 'review', NOW));
+    wf = unwrap(interruptStep(wf, 'review', NOW));
+    expect(state(wf, 'review')).toMatchObject({ state: 'pending', runs: 1 });
+    expect(wf.events.at(-1)).toMatchObject({ kind: 'report', value: 'interrupted', by: 'engine' });
+    expect(interruptStep(wf, 'review', NOW)).toEqual({
+      ok: false,
+      error: 'The step review is not running.',
+    });
   });
 });
 

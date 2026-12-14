@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { isJobScope, JOB_SCOPES, readsOnly, type JobScope } from '../domain/scope.js';
 import { LANGUAGES, parseLanguage } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
-import { MAX_TICKET_BODY, ticketPrompt } from './prompts.js';
+import { STEP_KINDS } from '../domain/workflow.js';
+import { MAX_TICKET_BODY, stepPrompt, ticketPrompt } from './prompts.js';
 
 const rate: Ticket = {
   ref: { source: 'local', id: 'APP-1' },
@@ -119,5 +120,47 @@ describe('parseLanguage', () => {
   it('reads the supported languages whatever the case', () => {
     expect(parseLanguage('FR')).toBe('fr');
     expect(parseLanguage('de')).toBeUndefined();
+  });
+});
+
+describe('stepPrompt', () => {
+  const plan = { id: 'plan', kind: 'plan' as const };
+
+  it('has every step kind in each language, each ending on how to report', () => {
+    for (const language of LANGUAGES) {
+      for (const kind of STEP_KINDS) {
+        if (kind === 'custom' || kind === 'manual-test') continue;
+        const prompt = stepPrompt({ id: kind, kind }, { language });
+        expect(prompt.length).toBeGreaterThan(40);
+        expect(prompt).toContain('mcp__dranops__step_report');
+      }
+    }
+    expect(stepPrompt(plan, { language: 'fr' })).not.toBe(stepPrompt(plan, { language: 'en' }));
+  });
+
+  it('names the step, and says not to go on to the next one', () => {
+    expect(stepPrompt(plan).split('\n\n')[0]).toBe(
+      'Step plan: write the plan of the change, in the order you would make it, with the files it touches and how it will be tested. Do not change any file yet.',
+    );
+    expect(stepPrompt(plan)).toContain('Do not go on to the next step: Dranops starts it.');
+  });
+
+  it('lets a review send the work back', () => {
+    expect(stepPrompt({ id: 'review', kind: 'review' })).toContain('outcome "rework"');
+    expect(stepPrompt(plan)).not.toContain('outcome "rework"');
+  });
+
+  it('gives a custom step its own prompt, and a step run again what to work from', () => {
+    const custom = { id: 'docs', kind: 'custom' as const, prompt: 'Update the user guide.' };
+    expect(stepPrompt(custom).split('\n\n')[0]).toBe('Step docs: Update the user guide.');
+    expect(stepPrompt(plan, { feedback: 'Split the migration.' })).toContain(
+      'This step runs again. Work from this:\nSplit the migration.',
+    );
+  });
+
+  it("puts the ticket first on the job's first step", () => {
+    expect(stepPrompt(plan, { ticket: 'Work on ticket APP-1' }).split('\n\n')[0]).toBe(
+      'Work on ticket APP-1',
+    );
   });
 });
