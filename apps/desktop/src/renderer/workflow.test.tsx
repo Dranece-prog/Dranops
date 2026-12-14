@@ -186,6 +186,14 @@ describe('WorkflowPanel', () => {
     expect(panel(toRun, true)).not.toContain('Run the next step');
   });
 
+  it('shows what each step cost', () => {
+    const html = panel({
+      ...WORKFLOW,
+      steps: WORKFLOW.steps.map((s, i) => (i === 0 ? { ...s, costUsd: 0.5 } : s)),
+    });
+    expect(html).toContain('$0.50');
+  });
+
   it('offers the suggested reviews not followed yet', () => {
     const html = panel({
       ...WORKFLOW,

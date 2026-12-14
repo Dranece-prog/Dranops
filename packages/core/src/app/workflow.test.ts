@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import type { TemplateStep, Workflow, WorkflowTemplate } from '../domain/workflow.js';
 import {
+  addStepCost,
+  stepCost,
+  workflowCost,
   applyTemplate,
   changeMode,
   changeModel,
@@ -481,5 +484,37 @@ describe('humanEditing', () => {
     });
     // Steps that only read stay as they were.
     expect(workflow.steps.find((s) => s.id === 'analysis')?.mode).toBe('auto');
+  });
+});
+
+describe('stepCost', () => {
+  it('is what the session figure rose by during the step', () => {
+    expect(stepCost(0.5, 0.8)).toBe(0.3);
+  });
+
+  it('is the whole figure when there was none before, or it started again from zero', () => {
+    expect(stepCost(undefined, 0.5)).toBe(0.5);
+    expect(stepCost(0.8, 0.2)).toBe(0.2);
+  });
+
+  it('is unknown without a figure after the step', () => {
+    expect(stepCost(0.5, undefined)).toBeUndefined();
+  });
+});
+
+describe('addStepCost', () => {
+  it('adds to what the step cost in its earlier runs', () => {
+    const once = addStepCost(applied(), 'analysis', 0.25);
+    const twice = addStepCost(once, 'analysis', 0.5);
+    expect(twice.steps.find((s) => s.id === 'analysis')?.costUsd).toBe(0.75);
+    expect(addStepCost(applied(), 'nope', 1)).toEqual(applied());
+  });
+});
+
+describe('workflowCost', () => {
+  it('sums the steps that have a cost, and is unknown when none has', () => {
+    expect(workflowCost(applied())).toBeUndefined();
+    const w = addStepCost(addStepCost(applied(), 'analysis', 0.1), 'plan', 0.2);
+    expect(workflowCost(w)).toBe(0.3);
   });
 });

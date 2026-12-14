@@ -3,9 +3,12 @@ import {
   GH_ISSUE_FIELDS,
   GH_PULL_FIELDS,
   instancesSpec,
+  notesSpec,
   reportStep,
   workflowsSpec,
   type Instance,
+  type Note,
+  type StatusFile,
   type StepReport,
   type Workflow,
 } from '@dranops/core';
@@ -544,5 +547,65 @@ describe('a WSL project run by the Windows agent CLI', () => {
       mode: 'human',
       modeBy: 'engine',
     });
+  });
+});
+
+describe('the trace of each step', () => {
+  it('gives each step its cost, and leaves its summary on the ticket', async () => {
+    const statusFiles: Record<string, StatusFile> = {};
+    const ctx = testContext({ folders: ['/work', '/work/api'], statusFiles });
+    await ok(ctx, 'project', 'add', '/work/api');
+    await ok(ctx, 'ticket', 'add', '--project', 'API', '--title', 'Rate limit');
+    agentReports(ctx, () => done);
+    const reported = ctx.duringLaunch;
+    // The session's figure as the status line gives it after each step; the
+    // third process starts again from zero.
+    const figures = [0.5, 0.8, 0.2, 0.6];
+    let launch = 0;
+    ctx.duringLaunch = async (request, instanceId) => {
+      await reported?.(request, instanceId);
+      statusFiles[request.sessionId] = {
+        session: request.sessionId,
+        ts: '2026-01-01T00:00:00.000Z',
+        costUsd: figures[launch++] ?? 0,
+      };
+    };
+    await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial');
+    const id = (await instance(ctx)).id;
+    expect((await workflow(ctx)).steps.map((s) => s.costUsd)).toEqual([
+      0.5,
+      0.3,
+      0.2,
+      0.4,
+      undefined,
+    ]);
+    expect(await ok(ctx, 'workflow', id)).toContain(
+      '  analysis         auto   done     opus    $0.50',
+    );
+    const notes = await load<Note>(ctx, notesSpec);
+    expect(notes.map((n) => [n.ticket, n.author, n.text])).toEqual([
+      ['API-1', 'agent', 'analysis (auto, opus): Done.'],
+      ['API-1', 'agent', 'plan (auto, opus): Done.'],
+      ['API-1', 'agent', 'implementation (auto, sonnet): Done.'],
+      ['API-1', 'agent', 'review (auto, opus): Done.'],
+    ]);
+    // The job's cost in the run log is the sum of its steps.
+    await ok(ctx, 'gate', id, 'delivery', 'approve');
+    await ok(ctx, 'step', id);
+    expect(ctx.runs[0]?.costUsd).toBe(1.4);
+  });
+
+  it('says on the ticket that a failed step runs again on a more capable model', async () => {
+    const ctx = await setup();
+    agentReports(ctx, (step, runs) =>
+      step === 'implementation' && runs === 1
+        ? { outcome: 'failed', summary: 'The tests do not pass.' }
+        : done,
+    );
+    await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial');
+    const notes = await load<Note>(ctx, notesSpec);
+    expect(notes.map((n) => n.text)).toContain(
+      'implementation failed on sonnet: The tests do not pass. It runs again on opus.',
+    );
   });
 });

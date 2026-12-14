@@ -15,6 +15,7 @@ import {
   templateViews,
   withWorkflows,
   workflowView,
+  withTicketStages,
   type WorkflowActionContext,
 } from './workflow-actions.js';
 
@@ -41,7 +42,14 @@ describe('workflowView', () => {
       stage: 'execution',
       next: 'wait',
       steps: [
-        { id: 'analysis', kind: 'analysis', mode: 'auto', state: 'done', model: 'opus' },
+        {
+          id: 'analysis',
+          kind: 'analysis',
+          mode: 'auto',
+          state: 'done',
+          model: 'opus',
+          costUsd: 0.42,
+        },
         { id: 'plan', kind: 'plan', mode: 'human', state: 'done', model: 'opus' },
         { id: 'implementation', mode: 'auto', state: 'running', model: 'sonnet', runs: 1 },
         { id: 'unit-tests', state: 'pending', runs: 0 },
@@ -49,6 +57,43 @@ describe('workflowView', () => {
         { id: 'delivery', mode: 'human', state: 'pending' },
       ],
     });
+  });
+});
+
+describe('withTicketStages', () => {
+  it("gives a ticket the stage of its latest instance's workflow", () => {
+    const view = (key: string, stage: string): InstanceView =>
+      ({
+        key,
+        sessionId: key,
+        ticketId: 'API-1',
+        environment: 'host',
+        status: { kind: 'idle' },
+        workflow: { stage, next: 'run', steps: [] },
+      }) as unknown as InstanceView;
+    const tickets = [
+      {
+        id: 'API-1',
+        title: 'x',
+        state: 'open',
+        projectKeys: [],
+        source: 'local',
+        labels: [],
+        assignees: [],
+      },
+      {
+        id: 'API-2',
+        title: 'y',
+        state: 'open',
+        projectKeys: [],
+        source: 'local',
+        labels: [],
+        assignees: [],
+      },
+    ] as const;
+    expect(
+      withTicketStages(tickets, [view('a', 'done'), view('b', 'review')]).map((t) => t.stage),
+    ).toEqual(['review', undefined]);
   });
 });
 

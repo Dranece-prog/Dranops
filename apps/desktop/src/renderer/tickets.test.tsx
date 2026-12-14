@@ -104,6 +104,11 @@ describe('TicketPanel', () => {
     expect(shown).toContain('WEB ( example-owner/web ) synced 1d ago');
   });
 
+  it("shows a ticket's stage", () => {
+    const shown = panel(overview({ tickets: [ticket('GH-1', { stage: 'review' })] }), 'WEB');
+    expect(shown).toContain('GH-1 Title GH-1 Review');
+  });
+
   it('marks a list older than a day, or never synced, and says why the last sync failed', () => {
     const stale = renderToStaticMarkup(
       <TicketPanel
