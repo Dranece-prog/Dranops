@@ -428,7 +428,7 @@ export function changeMode(
     ? gateBefore(step)
       ? { state: 'pending' as const, approved: true }
       : { state: 'done' as const }
-    : {};
+    : retried(step, request);
   return ok({
     workflow: changed(workflow, step, { mode, modeBy: request.by, ...state }, [event], now),
     outcome: 'applied',
@@ -467,9 +467,25 @@ export function changeModel(
     ...(request.reason !== undefined ? { reason: request.reason } : {}),
   };
   return ok({
-    workflow: changed(workflow, step, { model, modelBy: request.by }, [event], now),
+    workflow: changed(
+      workflow,
+      step,
+      { model, modelBy: request.by, ...retried(step, request) },
+      [event],
+      now,
+    ),
     outcome: 'applied',
   });
+}
+
+/**
+ * A failed step the user changes runs again, working from its last report:
+ * the user changed what made it fail, or what it runs with.
+ */
+function retried(step: WorkflowStep, request: ChangeRequest): StepUpdate {
+  return step.state === 'failed' && request.by === 'user'
+    ? { state: 'pending', feedback: step.summary }
+    : {};
 }
 
 /**
