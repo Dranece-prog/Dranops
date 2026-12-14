@@ -7,8 +7,11 @@ import {
   branchName,
   isJobScope,
   readsOnly,
+  decideCard,
   STATUS_ORDER,
+  type Card,
   type Language,
+  type Note,
   type SessionStatus,
 } from '@dranops/core';
 
@@ -421,6 +424,8 @@ export function demoSource(clock: () => number = Date.now): Source {
   const filters: Record<string, string> = {};
   /** When each session was last seen, in ms. */
   const seen = new Map<string, number>();
+  let cards: Card[] = [];
+  const notes: Note[] = [];
 
   return {
     demo: true,
@@ -601,7 +606,55 @@ export function demoSource(clock: () => number = Date.now): Source {
       return Promise.resolve({ ok: true, preview: demoPreview(choice) });
     },
 
+    listTickets(projectKey, filter) {
+      const open = filter === undefined;
+      return Promise.resolve({
+        ok: true,
+        tickets: TICKETS.filter(
+          (tk) =>
+            (projectKey === undefined || tk.projectKeys.includes(projectKey)) &&
+            (!open || tk.state === 'open'),
+        ),
+      });
+    },
+
+    cards() {
+      return Promise.resolve([...cards]);
+    },
+
+    addCard(card) {
+      cards.push(card);
+      return Promise.resolve({ ok: true });
+    },
+
+    decideCard(id, state, outcome) {
+      try {
+        cards = decideCard(cards, id, state, outcome, new Date(clock()).toISOString());
+        return Promise.resolve({ ok: true });
+      } catch (e) {
+        return Promise.resolve({
+          ok: false,
+          error: { key: 'error.command', params: { reason: (e as Error).message } },
+        });
+      }
+    },
+
+    notes() {
+      return Promise.resolve([...notes]);
+    },
+
+    addNote(note) {
+      notes.push(note);
+      return Promise.resolve({ ok: true });
+    },
+
     ticketDetail(id) {
+      if (!TICKETS.some((tk) => tk.id === id)) {
+        return Promise.resolve({
+          ok: false,
+          error: { key: 'error.command', params: { reason: `no ticket ${id}` } },
+        });
+      }
       const detail = DETAILS[id] ?? {
         branches: [],
         pullRequests: [],

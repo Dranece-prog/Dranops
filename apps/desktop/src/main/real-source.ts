@@ -20,6 +20,9 @@ import {
   ticketsSpec,
   ticketSyncsSpec,
   ALL_PROJECTS_SCOPE,
+  cardsSpec,
+  decideCard,
+  notesSpec,
   parseTicketFilter,
   rememberFilter,
   type CollectionSpec,
@@ -88,6 +91,11 @@ export function realSource(options: {
     if (!result.ok) throw new Error(result.error);
     return result.value;
   }
+
+  const stored = (result: { ok: true } | { ok: false; error: string }): Outcome =>
+    result.ok
+      ? { ok: true }
+      : { ok: false, error: { key: 'error.store', params: { reason: result.error } } };
 
   return {
     demo: false,
@@ -193,6 +201,51 @@ export function realSource(options: {
     async editAgent(draft) {
       const result = await options.cli(editArgs(draft));
       return result.ok ? { ok: true } : result;
+    },
+
+    async listTickets(projectKey, filter) {
+      const result = await options.cli([
+        'ticket',
+        'list',
+        ...(projectKey !== undefined ? ['--project', projectKey] : ['--all']),
+        ...(filter !== undefined ? ['--filter', filter] : []),
+        '--json',
+      ]);
+      if (!result.ok) return result;
+      try {
+        return { ok: true, tickets: JSON.parse(result.out) as unknown };
+      } catch {
+        return {
+          ok: false,
+          error: { key: 'error.command', params: { reason: 'unexpected output' } },
+        };
+      }
+    },
+
+    cards: () => load(cardsSpec),
+
+    async addCard(card) {
+      return stored(await store.update(cardsSpec, (items) => [...items, card]));
+    },
+
+    async decideCard(id, state, outcome) {
+      const now = new Date().toISOString();
+      try {
+        return stored(
+          await store.update(cardsSpec, (items) => decideCard(items, id, state, outcome, now)),
+        );
+      } catch (e) {
+        return {
+          ok: false,
+          error: { key: 'error.command', params: { reason: (e as Error).message } },
+        };
+      }
+    },
+
+    notes: () => load(notesSpec),
+
+    async addNote(note) {
+      return stored(await store.update(notesSpec, (items) => [...items, note]));
     },
 
     async fetchOrigin(projectKey) {

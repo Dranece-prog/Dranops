@@ -1,6 +1,6 @@
 // Where the overview comes from: the user's real data, or the demo's script.
 
-import type { Language } from '@dranops/core';
+import type { Card, CardState, Language, Note } from '@dranops/core';
 
 import type {
   AgentDraft,
@@ -41,6 +41,17 @@ export interface Source {
   previewStart(
     choice: LaunchChoice,
   ): Promise<{ ok: true; preview: StartPreviewView } | { ok: false; error: Message }>;
+  /** Tickets as the command line lists them: a project's or all, with a filter. */
+  listTickets(
+    projectKey: string | undefined,
+    filter: string | undefined,
+  ): Promise<{ ok: true; tickets: unknown } | { ok: false; error: Message }>;
+  /** Proposals from agents, waiting or decided. */
+  cards(): Promise<readonly Card[]>;
+  addCard(card: Card): Promise<Outcome>;
+  decideCard(id: string, state: Exclude<CardState, 'waiting'>, outcome?: string): Promise<Outcome>;
+  notes(): Promise<readonly Note[]>;
+  addNote(note: Note): Promise<Outcome>;
   /** Folders whose changes call for a pass at once (on this machine only). */
   readonly watched: readonly string[];
 }
