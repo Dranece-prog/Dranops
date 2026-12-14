@@ -828,8 +828,16 @@ export async function resumeCommand(args: readonly string[], ctx: Context): Prom
   const sessionId = currentSessionId(resumed) ?? '';
   // A session closed before its first message left nothing to resume.
   const mode = facts.some((f) => f.sessionId === sessionId) ? 'resume' : 'start';
+  // The agent CLI restores the agent a session ran as, not the definitions
+  // it was given at launch: those are passed again.
+  const projects = await loadOrFail(ctx.store, projectsSpec);
+  const folders = (resumed.folders ?? []).flatMap((folder) => {
+    const project = projects.find((p) => p.id === folder.projectId);
+    return project ? [{ project, path: folder.path }] : [];
+  });
+  const agents = await unseenAgents(ctx, folders);
   ctx.io.out(`Instance ${label(resumed)} resuming in ${resumed.cwd}`);
-  await launch(ctx, resumed, { mode, sessionId });
+  await launch(ctx, resumed, { mode, sessionId, ...(agents !== undefined ? { agents } : {}) });
 }
 
 export async function putAsideCommand(
