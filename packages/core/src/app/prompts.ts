@@ -82,9 +82,11 @@ export function ticketPrompt(
     readonly request?: string;
     readonly otherFolders?: readonly string[];
     readonly scope?: JobScope;
+    /** False: the ticket alone, a workflow step saying what to do. */
+    readonly ask?: boolean;
   } = {},
 ): string {
-  const { language = 'en', request, otherFolders = [], scope = 'full' } = options;
+  const { language = 'en', request, otherFolders = [], scope = 'full', ask = true } = options;
   const texts = TICKET_TEXTS[language];
   const body = ticket.body.trim();
   const description =
@@ -107,7 +109,7 @@ export function ticketPrompt(
     request === undefined || scope !== 'full' ? texts.handle(heading) : texts.about(heading),
     `${description}\n${source}`,
     ...(otherFolders.length > 0 ? [`${texts.otherFolders}\n${folders}`] : []),
-    ...asked,
+    ...(ask ? asked : []),
   ].join('\n\n');
 }
 

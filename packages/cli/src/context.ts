@@ -60,6 +60,8 @@ export interface LaunchPlace {
   readonly instanceId: string;
   /** Inside a distribution: its agent CLI and the Node.js running Dranops' hooks. */
   readonly wsl?: { readonly agent: string; readonly node: string };
+  /** Ends the agent CLI when aborted: the workflow step it ran has reported. */
+  readonly stop?: AbortSignal;
 }
 
 /** Everything a command touches outside pure logic; replaced by fakes in tests. */

@@ -202,6 +202,7 @@ async function launchInWsl(
     cwd: os.homedir(),
     env,
     detached: request.nonInteractive === true,
+    ...(where.stop !== undefined ? { signal: where.stop } : {}),
   });
 }
 
@@ -243,6 +244,7 @@ export function hostLaunch(dataFolder: string): Context['launch'] {
           cwd: where.cwd,
           env,
           detached: request.nonInteractive === true,
+          ...(where.stop !== undefined ? { signal: where.stop } : {}),
         }),
       );
     } catch (error) {

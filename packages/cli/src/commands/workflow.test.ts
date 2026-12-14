@@ -275,7 +275,7 @@ describe('dranops workflow', () => {
     await ok(ctx, 'start', '--ticket', 'API-1');
     const id = (await instance(ctx)).id;
     expect(await refused(ctx, 'step', id)).toBe(
-      `Instance ${id.slice(0, 8)} API-1 follows no workflow.`,
+      `Instance ${id.slice(0, 8)} (API-1) follows no workflow.`,
     );
   });
 });

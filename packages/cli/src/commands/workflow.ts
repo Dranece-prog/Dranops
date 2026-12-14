@@ -1,0 +1,396 @@
+// Workflows from the command line: the runner that starts each step as the
+// session resumed with the step's model, permissions and prompt, the gates the
+// user decides, and the changes the user makes to an instance's workflow.
+
+import { parseArgs } from 'node:util';
+
+import { MODELS, SHIPPED_TEMPLATES } from '@dranops/agent-claude';
+import {
+  applyTemplate,
+  changeMode,
+  changeModel,
+  currentSessionId,
+  decideGate,
+  instancesSpec,
+  interruptStep,
+  isStepMode,
+  nextAction,
+  openGate,
+  skipStep,
+  startStep,
+  stepPrompt,
+  templatesSpec,
+  workflowsSpec,
+  type Instance,
+  type JobScope,
+  type LaunchAgent,
+  type LaunchRequest,
+  type Result,
+  type Workflow,
+  type WorkflowStep,
+  type WorkflowTemplate,
+} from '@dranops/core';
+
+import {
+  CommandError,
+  loadOrFail,
+  UsageError,
+  updateOrFail,
+  type Context,
+  type WslAgentFound,
+} from '../context.js';
+import { loadSettings } from './config.js';
+import { chosen, label, launchAgent, short } from './instances.js';
+
+export const WORKFLOW_USAGE = [
+  'dranops step <instance|ticket>',
+  'dranops gate <instance|ticket> <step> approve|rework [--comment <text>]',
+  'dranops workflow <instance|ticket>',
+  'dranops workflow mode <instance|ticket> <step> auto|human',
+  'dranops workflow model <instance|ticket> <step> <model>',
+  'dranops workflow skip <instance|ticket> <step>',
+];
+
+/** How often the runner looks whether the running step reported. */
+const REPORT_POLL_MS = 1000;
+
+function unwrap<T>(result: Result<T>): T {
+  if (!result.ok) throw new CommandError(result.error);
+  return result.value;
+}
+
+/** The shipped templates, then the user's. */
+export async function allTemplates(ctx: Context): Promise<WorkflowTemplate[]> {
+  return [...SHIPPED_TEMPLATES, ...(await loadOrFail(ctx.store, templatesSpec))];
+}
+
+/** A template by its id or its name. */
+export function findTemplate(
+  templates: readonly WorkflowTemplate[],
+  wanted: string,
+): Result<WorkflowTemplate> {
+  const found =
+    templates.find((t) => t.id === wanted) ??
+    templates.find((t) => t.name.toLowerCase() === wanted.toLowerCase());
+  if (found) return { ok: true, value: found };
+  const known = templates.map((t) => `${t.id} (${t.name})`).join(', ');
+  return { ok: false, error: `No workflow template "${wanted}": ${known}.` };
+}
+
+/** `step=value` pairs from repeated options. */
+function pairs(values: readonly string[] | undefined, what: 'mode' | 'model'): [string, string][] {
+  return (values ?? []).map((value) => {
+    const at = value.indexOf('=');
+    const step = value.slice(0, at);
+    const choice = value.slice(at + 1);
+    const valid = at > 0 && choice !== '' && (what === 'model' || isStepMode(choice));
+    if (!valid) {
+      throw new CommandError(
+        what === 'mode'
+          ? `"${value}" is not a step and a mode, such as review=human.`
+          : `"${value}" is not a step and a model, such as implementation=opus.`,
+      );
+    }
+    return [step, choice];
+  });
+}
+
+/**
+ * The workflow of a new instance: the template applied to its scope, with the
+ * modes and models the user chose on the card, recorded as the user's.
+ */
+export function workflowFor(
+  template: WorkflowTemplate,
+  input: {
+    readonly instanceId: string;
+    readonly scope: JobScope;
+    /** Agents defined where the instance runs; absent, not checked yet. */
+    readonly agents?: readonly string[];
+    readonly modes?: readonly string[] | undefined;
+    readonly models?: readonly string[] | undefined;
+    readonly now: string;
+  },
+): Workflow {
+  const agents = input.agents ?? template.steps.flatMap((s) => (s.agent ? [s.agent] : []));
+  let workflow = unwrap(
+    applyTemplate(template, { instanceId: input.instanceId, scope: input.scope, agents }),
+  );
+  for (const [step, mode] of pairs(input.modes, 'mode')) {
+    if (!isStepMode(mode)) continue;
+    workflow = unwrap(changeMode(workflow, step, mode, { by: 'user' }, input.now)).workflow;
+  }
+  for (const [step, model] of pairs(input.models, 'model')) {
+    workflow = unwrap(
+      changeModel(workflow, step, model, { by: 'user' }, MODELS, input.now),
+    ).workflow;
+  }
+  return workflow;
+}
+
+async function loadWorkflow(ctx: Context, instance: Instance): Promise<Workflow> {
+  const found = (await loadOrFail(ctx.store, workflowsSpec)).find(
+    (w) => w.instanceId === instance.id,
+  );
+  if (!found) throw new CommandError(`Instance ${label(instance)} follows no workflow.`);
+  return found;
+}
+
+/** Changes an instance's workflow as it is stored now; the changed one. */
+async function changeWorkflow(
+  ctx: Context,
+  instance: Instance,
+  apply: (workflow: Workflow) => Workflow,
+): Promise<Workflow> {
+  let changed: Workflow | undefined;
+  await updateOrFail(ctx.store, workflowsSpec, (items) =>
+    items.map((w) => {
+      if (w.instanceId !== instance.id) return w;
+      changed = apply(w);
+      return changed;
+    }),
+  );
+  if (!changed) throw new CommandError(`Instance ${label(instance)} follows no workflow.`);
+  return changed;
+}
+
+/** What the first launch of a workflow carries beyond the step: the ticket and the session's setup. */
+export interface FirstLaunch {
+  readonly ticketPrompt?: string;
+  readonly agent?: string;
+  readonly effort?: string;
+  readonly found?: WslAgentFound;
+}
+
+/** Folders and agents every launch of the instance gets again. */
+interface Setup {
+  readonly extraDirs?: readonly string[];
+  readonly agents?: Readonly<Record<string, LaunchAgent>>;
+}
+
+const waits = (instance: Instance, step: WorkflowStep) =>
+  `Step ${step.id} waits for you: approve or rework it in Dranops, or run dranops gate ${short(instance.id)} ${step.id} approve.`;
+
+/**
+ * Runs the workflow from where it is: each step to run is the session resumed
+ * with the step's model, permissions and prompt, ended once the step reported;
+ * a gate opens and the runner stops, as at the end, a failure, or a step that
+ * ended without a report.
+ */
+export async function runWorkflow(
+  ctx: Context,
+  instanceId: string,
+  setup: Setup,
+  first?: FirstLaunch,
+): Promise<void> {
+  const { language } = await loadSettings(ctx);
+  let firstLaunch = first;
+  for (;;) {
+    const instance = (await loadOrFail(ctx.store, instancesSpec)).find((i) => i.id === instanceId);
+    if (!instance) throw new CommandError(`Instance ${short(instanceId)} is gone.`);
+    const workflow = await loadWorkflow(ctx, instance);
+    const action = nextAction(workflow);
+    switch (action.kind) {
+      case 'finished':
+        ctx.io.out('The workflow is done.');
+        return;
+      case 'stopped':
+        ctx.io.out(
+          `Step ${action.step.id} failed: ${action.reason} Skip it or change it, then run dranops step ${short(instance.id)}.`,
+        );
+        return;
+      case 'gate':
+        await changeWorkflow(ctx, instance, (w) => unwrap(openGate(w, action.step.id, ctx.now())));
+        ctx.io.out(waits(instance, action.step));
+        return;
+      case 'wait':
+        if (action.step.state === 'waiting') {
+          ctx.io.out(waits(instance, action.step));
+          return;
+        }
+        throw new CommandError(`Step ${action.step.id} is running already.`);
+      case 'run':
+        break;
+    }
+    const step = action.step;
+    await changeWorkflow(ctx, instance, (w) => unwrap(startStep(w, step.id, ctx.now())));
+    const agent = step.agent ?? firstLaunch?.agent;
+    const request: LaunchRequest = {
+      mode: firstLaunch !== undefined ? 'start' : 'resume',
+      sessionId: currentSessionId(instance) ?? '',
+      ...(step.model !== undefined ? { model: step.model } : {}),
+      permissions: step.permissions,
+      ...(agent !== undefined ? { agent } : {}),
+      ...(setup.agents !== undefined ? { agents: setup.agents } : {}),
+      ...(firstLaunch?.effort !== undefined ? { effort: firstLaunch.effort } : {}),
+      ...(setup.extraDirs !== undefined && setup.extraDirs.length > 0
+        ? { extraDirs: setup.extraDirs }
+        : {}),
+      prompt: stepPrompt(step, {
+        language: language,
+        ...(firstLaunch?.ticketPrompt !== undefined ? { ticket: firstLaunch.ticketPrompt } : {}),
+        ...(step.feedback !== undefined ? { feedback: step.feedback } : {}),
+      }),
+    };
+    const ended = await runStep(ctx, instance, step, request, firstLaunch);
+    const after = (await loadWorkflow(ctx, instance)).steps.find((s) => s.id === step.id);
+    if (!ended || after?.state === 'running') {
+      await changeWorkflow(ctx, instance, (w) => unwrap(interruptStep(w, step.id, ctx.now())));
+      ctx.io.out(
+        `The step ${step.id} ended without a report. Run it again with: dranops step ${short(instance.id)}`,
+      );
+      return;
+    }
+    if (after?.state === 'pending' && after.model !== step.model && after.model !== undefined) {
+      ctx.io.out(
+        `Step ${step.id} failed: ${after.feedback ?? ''} It runs again on ${after.model}.`,
+      );
+    }
+    firstLaunch = undefined;
+  }
+}
+
+/**
+ * Runs one step's session until the step reports, then ends it. False when the
+ * launch failed after the first one: the runner stops, the step to run again.
+ */
+async function runStep(
+  ctx: Context,
+  instance: Instance,
+  step: WorkflowStep,
+  request: LaunchRequest,
+  first: FirstLaunch | undefined,
+): Promise<boolean> {
+  const stop = new AbortController();
+  // Read by the watcher while the launch runs, set when it ends.
+  const launch = { open: true };
+  const watch = (async () => {
+    while (launch.open) {
+      await ctx.sleep(REPORT_POLL_MS);
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- set by the launch meanwhile
+      if (!launch.open) return;
+      const now = (await loadWorkflow(ctx, instance)).steps.find((s) => s.id === step.id);
+      if (now?.state !== 'running') {
+        stop.abort();
+        return;
+      }
+    }
+  })();
+  try {
+    await launchAgent(ctx, instance, request, {
+      found: first?.found,
+      stop: stop.signal,
+    });
+    return true;
+  } catch (error) {
+    // Nothing started on the first launch: the start removes what it made.
+    if (first !== undefined) throw error;
+    ctx.io.err((error as Error).message);
+    return false;
+  } finally {
+    launch.open = false;
+    await watch;
+  }
+}
+
+/** `dranops step`: runs the workflow from where it is. */
+export async function stepCommand(args: readonly string[], ctx: Context): Promise<void> {
+  const { instance } = await chosen(args, ctx, 'step');
+  await loadWorkflow(ctx, instance);
+  await runWorkflow(ctx, instance.id, {
+    ...(instance.folders !== undefined && instance.folders.length > 1
+      ? { extraDirs: instance.folders.slice(1).map((f) => f.path) }
+      : {}),
+  });
+}
+
+/** `dranops gate`: the user decides a step that waits. */
+export async function gateCommand(args: readonly string[], ctx: Context): Promise<void> {
+  const { values, positionals } = parseArgs({
+    args: [...args],
+    allowPositionals: true,
+    options: { comment: { type: 'string' } },
+  });
+  const [ref, stepId, decision] = positionals;
+  if (
+    ref === undefined ||
+    stepId === undefined ||
+    (decision !== 'approve' && decision !== 'rework')
+  ) {
+    throw new UsageError('gate needs an instance, a step, and approve or rework');
+  }
+  const { instance } = await chosen([ref], ctx, 'gate');
+  await changeWorkflow(ctx, instance, (w) =>
+    unwrap(
+      decideGate(
+        w,
+        stepId,
+        { decision, ...(values.comment !== undefined ? { comment: values.comment } : {}) },
+        ctx.now(),
+        MODELS,
+      ),
+    ),
+  );
+  ctx.io.out(
+    decision === 'approve'
+      ? `Step ${stepId} approved.`
+      : `Step ${stepId} goes back with your comment.`,
+  );
+}
+
+/** `dranops workflow`: shows an instance's workflow, or changes a step. */
+export async function workflowCommand(args: readonly string[], ctx: Context): Promise<void> {
+  const [first, ...rest] = args;
+  switch (first) {
+    case 'mode': {
+      const [ref, stepId, mode] = rest;
+      if (ref === undefined || stepId === undefined || mode === undefined || !isStepMode(mode)) {
+        throw new UsageError('workflow mode needs an instance, a step, and auto or human');
+      }
+      const { instance } = await chosen([ref], ctx, 'workflow');
+      await changeWorkflow(
+        ctx,
+        instance,
+        (w) => unwrap(changeMode(w, stepId, mode, { by: 'user' }, ctx.now())).workflow,
+      );
+      ctx.io.out(`Step ${stepId} is now ${mode}.`);
+      return;
+    }
+    case 'model': {
+      const [ref, stepId, model] = rest;
+      if (ref === undefined || stepId === undefined || model === undefined) {
+        throw new UsageError('workflow model needs an instance, a step and a model');
+      }
+      const { instance } = await chosen([ref], ctx, 'workflow');
+      await changeWorkflow(
+        ctx,
+        instance,
+        (w) => unwrap(changeModel(w, stepId, model, { by: 'user' }, MODELS, ctx.now())).workflow,
+      );
+      ctx.io.out(`Step ${stepId} now runs on ${model}.`);
+      return;
+    }
+    case 'skip': {
+      const [ref, stepId] = rest;
+      if (ref === undefined || stepId === undefined) {
+        throw new UsageError('workflow skip needs an instance and a step');
+      }
+      const { instance } = await chosen([ref], ctx, 'workflow');
+      await changeWorkflow(ctx, instance, (w) => unwrap(skipStep(w, stepId, ctx.now())));
+      ctx.io.out(`Step ${stepId} skipped.`);
+      return;
+    }
+    default: {
+      const { instance } = await chosen(args, ctx, 'workflow');
+      const workflow = await loadWorkflow(ctx, instance);
+      const { template } = workflow;
+      if (template) {
+        ctx.io.out(`${template.name} (${template.id}, version ${String(template.version)})`);
+      }
+      for (const step of workflow.steps) {
+        ctx.io.out(
+          `  ${step.id.padEnd(16)} ${step.mode.padEnd(6)} ${step.state.padEnd(8)} ${step.model ?? ''}`.trimEnd(),
+        );
+      }
+    }
+  }
+}

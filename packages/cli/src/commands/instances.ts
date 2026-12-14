@@ -12,6 +12,7 @@ import {
   hookVerification,
   HOST,
   instancesSpec,
+  workflowsSpec,
   isJobScope,
   isRunning,
   JOB_SCOPES,
@@ -55,11 +56,12 @@ import {
   type LaunchPlace,
   type WslAgentFound,
 } from '../context.js';
-import { sessionAgent, unseenAgents } from './agents.js';
+import { definedAgentNames, sessionAgent, unseenAgents } from './agents.js';
+import { allTemplates, findTemplate, runWorkflow, workflowFor } from './workflow.js';
 import { loadSettings } from './config.js';
 
 export const INSTANCE_USAGE = [
-  'dranops start [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
+  'dranops start [--workflow <template> [--mode <step>=auto|human]... [--step-model <step>=<model>]...] [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
   '              [--branch <name> | --no-branch] [--id <uuid>] [--scope <scope>] [--effort <level>]',
   '              [--no-manager] [--free]',
   '              [--add-project <p>]... [--without-project <p>]... [--dry-run [--json]]',
@@ -73,7 +75,7 @@ export const short = (id: string): string => id.slice(0, 8);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function label(instance: Instance): string {
+export function label(instance: Instance): string {
   const ticket = instance.ticket ? ` (${instance.ticket.id})` : '';
   return `${short(instance.id)}${ticket}`;
 }
@@ -179,24 +181,37 @@ export async function folderExists(
   return (await ctx.existingFolder(seen)) !== undefined;
 }
 
-async function launch(
+/** Runs the agent CLI for an instance until it ends; its exit code. */
+export async function launchAgent(
   ctx: Context,
   instance: Instance,
   request: LaunchRequest,
-  found?: WslAgentFound,
-): Promise<void> {
+  options: { readonly found?: WslAgentFound | undefined; readonly stop?: AbortSignal } = {},
+): Promise<number> {
   const { environment } = instance;
   const wsl =
     environment.kind === 'wsl'
-      ? wslTools(environment.distro, found ?? (await ctx.wslAgent(environment.distro)))
+      ? wslTools(environment.distro, options.found ?? (await ctx.wslAgent(environment.distro)))
       : undefined;
   const result = await ctx.launch(request, {
     cwd: instance.cwd,
     environment,
     instanceId: instance.id,
     ...(wsl ? { wsl } : {}),
+    ...(options.stop !== undefined ? { stop: options.stop } : {}),
   });
   if (!result.ok) throw new CommandError(result.error);
+  return result.value;
+}
+
+async function launch(
+  ctx: Context,
+  instance: Instance,
+  request: LaunchRequest,
+  found?: WslAgentFound,
+): Promise<void> {
+  const code = await launchAgent(ctx, instance, request, { found });
+  const result = { value: code };
   const resume = `dranops resume ${short(instance.id)}`;
   ctx.io.out(
     result.value === 0
@@ -464,11 +479,33 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       'without-project': { type: 'string', multiple: true },
       'dry-run': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
+      workflow: { type: 'string' },
+      mode: { type: 'string', multiple: true },
+      'step-model': { type: 'string', multiple: true },
     },
   });
   const scope = values.scope;
   if (!isJobScope(scope)) {
     throw new CommandError(`"${scope}" is not a job scope: ${JOB_SCOPES.join(', ')}.`);
+  }
+  // A workflow is checked before anything is made: its template, modes and models.
+  const template =
+    values.workflow === undefined
+      ? undefined
+      : unwrap(findTemplate(await allTemplates(ctx), values.workflow));
+  if (template !== undefined) {
+    if (values.ticket === undefined) {
+      throw new CommandError('A workflow runs on a ticket: give --ticket.');
+    }
+    workflowFor(template, {
+      instanceId: 'check',
+      scope,
+      modes: values.mode,
+      models: values['step-model'],
+      now: ctx.now(),
+    });
+  } else if (values.mode !== undefined || values['step-model'] !== undefined) {
+    throw new UsageError('--mode and --step-model go with --workflow');
   }
   if (values.effort !== undefined && !isEffortLevel(values.effort)) {
     throw new CommandError(
@@ -512,6 +549,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     ),
   );
   const ticket = tickets.find((t) => t.ref.id === plan.ticket?.id);
+  const asksWorkflow = template !== undefined;
   const options = {
     branch: values.branch,
     noBranch: values['no-branch'],
@@ -617,6 +655,8 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
         scope,
         otherFolders: place.extraDirs,
         ...(values.prompt !== undefined ? { request: values.prompt } : {}),
+        // Each step of a workflow says what to do.
+        ask: !asksWorkflow,
       })
     : values.prompt;
   ctx.io.out(`Instance ${label(instance)} starting in ${instance.cwd}`);
@@ -631,6 +671,47 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   if (plan.environment.kind === 'wsl' && place.environment.kind === 'host') {
     ctx.io.out(UNC_GIT_NOTE);
     ctx.io.out(UNC_WRITE_NOTE);
+  }
+  if (template !== undefined) {
+    const workflow = workflowFor(template, {
+      instanceId: instance.id,
+      scope,
+      agents: await definedAgentNames(ctx, place.environment, inPlan),
+      modes: values.mode,
+      models: values['step-model'],
+      now: ctx.now(),
+    });
+    try {
+      await updateOrFail(ctx.store, workflowsSpec, (all) => [...all, workflow]);
+      await runWorkflow(
+        ctx,
+        instance.id,
+        {
+          ...(place.extraDirs.length > 0 ? { extraDirs: place.extraDirs } : {}),
+          ...(agents !== undefined ? { agents } : {}),
+        },
+        {
+          ...(prompt !== undefined ? { ticketPrompt: prompt } : {}),
+          ...(agent !== undefined ? { agent } : {}),
+          ...(values.effort !== undefined ? { effort: values.effort } : {}),
+          ...(found !== undefined ? { found } : {}),
+        },
+      );
+    } catch (error) {
+      // The first step never started: leave nothing behind.
+      const started = (await loadOrFail(ctx.store, workflowsSpec)).some(
+        (w) =>
+          w.instanceId === instance.id && w.steps.some((s) => s.runs > 0 && s.state !== 'running'),
+      );
+      if (started) throw error;
+      await updateOrFail(ctx.store, workflowsSpec, (all) =>
+        all.filter((w) => w.instanceId !== instance.id),
+      );
+      await remove(ctx, instance.id);
+      await dropWorktrees(ctx, made);
+      throw error;
+    }
+    return;
   }
   try {
     const request: LaunchRequest = {
@@ -722,7 +803,7 @@ async function previewStart(
   if (blockers.length > 0) throw new CommandError(blockers.join('\n'));
 }
 
-async function chosen(
+export async function chosen(
   args: readonly string[],
   ctx: Context,
   name: string,

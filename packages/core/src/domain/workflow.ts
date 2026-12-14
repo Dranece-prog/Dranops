@@ -18,6 +18,10 @@ export type StepKind = (typeof STEP_KINDS)[number];
 export const STEP_MODES = ['auto', 'human'] as const;
 export type StepMode = (typeof STEP_MODES)[number];
 
+export function isStepMode(value: string): value is StepMode {
+  return (STEP_MODES as readonly string[]).includes(value);
+}
+
 export const STEP_STATES = ['pending', 'running', 'waiting', 'done', 'skipped', 'failed'] as const;
 export type StepState = (typeof STEP_STATES)[number];
 
