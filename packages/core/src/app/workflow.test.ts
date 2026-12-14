@@ -258,6 +258,28 @@ describe('the engine', () => {
     });
   });
 
+  it('runs a failed step again once the user changes its model or its mode', () => {
+    const failed = () => {
+      let wf = applied(TEMPLATE, 'review');
+      wf = unwrap(startStep(wf, 'review', NOW));
+      return unwrap(
+        reportStep(wf, 'review', { outcome: 'blocked', summary: 'No remote.' }, MODELS, NOW),
+      );
+    };
+    const byModel = unwrap(
+      changeModel(failed(), 'review', 'large', { by: 'user' }, MODELS, NOW),
+    ).workflow;
+    expect(state(byModel, 'review')).toMatchObject({ state: 'pending', feedback: 'No remote.' });
+    expect(nextAction(byModel)).toMatchObject({ kind: 'run', step: { id: 'review' } });
+    const byMode = unwrap(changeMode(failed(), 'review', 'human', { by: 'user' }, NOW)).workflow;
+    expect(state(byMode, 'review')?.state).toBe('pending');
+    // The analysis does not bring a failed step back.
+    const byAnalysis = unwrap(
+      changeModel(failed(), 'review', 'medium', { by: 'analysis' }, MODELS, NOW),
+    ).workflow;
+    expect(state(byAnalysis, 'review')?.state).toBe('failed');
+  });
+
   it('fails the step once it ran as many times as the cap allows', () => {
     let wf = applied(TEMPLATE, 'implement');
     const models = ['small', 'medium', 'large', 'larger', 'largest'];
