@@ -138,6 +138,20 @@ describe('stepPrompt', () => {
     expect(stepPrompt(plan, { language: 'fr' })).not.toBe(stepPrompt(plan, { language: 'en' }));
   });
 
+  it('tells every step an agent runs how to make a step wait for the user, for a real risk', () => {
+    for (const kind of STEP_KINDS) {
+      if (kind === 'manual-test') continue;
+      const en = stepPrompt({ id: 'a-step', kind, prompt: 'Do it.' });
+      expect(en).toContain('mcp__dranops__step_require_human');
+      expect(en).toContain('not by habit');
+      // The report stays the last word.
+      expect(en.split('\n\n').at(-1)).toContain('mcp__dranops__step_report');
+      const fr = stepPrompt({ id: 'a-step', kind, prompt: 'Fais-le.' }, { language: 'fr' });
+      expect(fr).toContain('mcp__dranops__step_require_human');
+      expect(fr).toContain('pas par habitude');
+    }
+  });
+
   it('names the step, and says not to go on to the next one', () => {
     expect(stepPrompt(plan).split('\n\n')[0]).toBe(
       "Step plan: write the plan of the change, in the order you would make it, with the files it touches and how it will be checked by the project's tests (the tests to add or change, not commands to try by hand). Do not change any file yet.",
