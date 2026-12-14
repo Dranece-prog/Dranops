@@ -78,7 +78,7 @@ describe('agentArguments, roles', () => {
   const WRITING = ['Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'acceptEdits'];
 
   it.each(['orchestrator', 'master'] as const)(
-    'gives the %s the reading tools only, refused without a question beyond them',
+    "gives the %s the reading tools only, refused without a question beyond them, and Dranops' tools alone",
     (role) => {
       const args = agentArguments({
         mode: 'start',
@@ -97,6 +97,7 @@ describe('agentArguments, roles', () => {
         'dontAsk',
         '--mcp-config',
         'm.json',
+        '--strict-mcp-config',
         '--tools',
         'Read,Glob,Grep,Agent',
         '--allowedTools',
