@@ -71,6 +71,13 @@ export const WORKFLOW_USAGE = [
 /** How often the runner looks whether the running step reported. */
 const REPORT_POLL_MS = 1000;
 
+/**
+ * Looks, after a step reported, for the end of its turn: the agent writes its
+ * last message and the status line its figure. The process ends then, or
+ * after this many looks.
+ */
+const TURN_END_POLLS = 30;
+
 function unwrap<T>(result: Result<T>): T {
   if (!result.ok) throw new CommandError(result.error);
   return result.value;
@@ -268,10 +275,10 @@ export async function runWorkflow(
       }),
     };
     const sessionId = currentSessionId(instance) ?? '';
-    const before = (await ctx.hooks.status(sessionId))?.costUsd;
+    const startedAt = ctx.now();
     const askedBefore = await permissionRequests(ctx, sessionId);
-    const ended = await runStep(ctx, instance, step, request, firstLaunch);
-    const spent = stepCost(before, (await ctx.hooks.status(sessionId))?.costUsd);
+    const ended = await runStep(ctx, instance, step, request, firstLaunch, startedAt);
+    const spent = stepCost(await ctx.hooks.status(sessionId), startedAt);
     const asked = (await permissionRequests(ctx, sessionId)) - askedBefore;
     if ((spent !== undefined && spent > 0) || asked > 0) {
       await changeWorkflow(ctx, instance, (w) =>
@@ -492,6 +499,7 @@ async function runStep(
   step: WorkflowStep,
   request: LaunchRequest,
   first: FirstLaunch | undefined,
+  startedAt: string,
 ): Promise<boolean> {
   const stop = new AbortController();
   // Read by the watcher while the launch runs, set when it ends.
@@ -503,6 +511,7 @@ async function runStep(
       if (!launch.open) return;
       const now = (await loadWorkflow(ctx, instance)).steps.find((s) => s.id === step.id);
       if (now?.state !== 'running') {
+        await turnEnd(ctx, request.sessionId, startedAt, () => launch.open);
         stop.abort();
         return;
       }
@@ -522,6 +531,20 @@ async function runStep(
   } finally {
     launch.open = false;
     await watch;
+  }
+}
+
+/** Waits for the session's turn to end (its Stop event), while the launch is open, for a while at most. */
+async function turnEnd(
+  ctx: Context,
+  sessionId: string,
+  since: string,
+  open: () => boolean,
+): Promise<void> {
+  for (let look = 0; look < TURN_END_POLLS && open(); look++) {
+    const events = await ctx.hooks.events(sessionId);
+    if (events.some((e) => e.event === 'Stop' && Date.parse(e.ts) >= Date.parse(since))) return;
+    await ctx.sleep(REPORT_POLL_MS);
   }
 }
 

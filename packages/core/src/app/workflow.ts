@@ -2,6 +2,7 @@
 // app runs the steps and opens the gates it asks for, and reports back.
 
 import { fail, ok, type Result } from '../result.js';
+import type { StatusFile } from '../agent/status-file.js';
 import type { JobScope } from '../domain/scope.js';
 import {
   checkTemplate,
@@ -494,16 +495,18 @@ export function humanEditing(
 const amount = (usd: number): number => Math.round(usd * 10_000) / 10_000;
 
 /**
- * What a step cost, from the session's figure before and after it. The figure
- * may start again from zero in a new process: a figure lower than before is
- * then the step's whole cost.
+ * What a step cost: the figure its own process left. Each step is a process of
+ * its own, whose figure counts from zero; a figure written before the step
+ * started is another process's, and the step's cost is then unknown.
  */
 export function stepCost(
-  before: number | undefined,
-  after: number | undefined,
+  status: Pick<StatusFile, 'ts' | 'costUsd'> | undefined,
+  startedAt: string,
 ): number | undefined {
-  if (after === undefined) return undefined;
-  return amount(before === undefined || after < before ? after : after - before);
+  if (status?.costUsd === undefined || Date.parse(status.ts) < Date.parse(startedAt)) {
+    return undefined;
+  }
+  return amount(status.costUsd);
 }
 
 /** The workflow with a run's cost added to its step. */
