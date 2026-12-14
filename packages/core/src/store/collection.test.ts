@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { HOST, wsl } from '../domain/environment.js';
+import type { Instance } from '../domain/instance.js';
 import type { Project } from '../domain/project.js';
 import type { Ticket } from '../domain/ticket.js';
 import { decodeCollection, encodeCollection, type CollectionSpec } from './collection.js';
@@ -190,7 +191,10 @@ describe('instances collection', () => {
   it('is refused by a build that reads instances without roles', () => {
     const older = { ...instancesSpec, version: 2 };
     expect(
-      decodeCollection(older, encodeCollection(instancesSpec, [{ ...stored, role: 'master' }])),
+      decodeCollection(
+        older,
+        encodeCollection(instancesSpec, [{ ...stored, role: 'master' } as unknown as Instance]),
+      ),
     ).toMatchObject({ ok: false });
   });
 

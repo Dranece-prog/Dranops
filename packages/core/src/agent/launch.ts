@@ -1,3 +1,4 @@
+import type { Role } from '../domain/role.js';
 import type { StepPermissions } from '../domain/workflow.js';
 
 /** An agent definition handed to the session at launch, by its name. */
@@ -27,6 +28,11 @@ export interface LaunchRequest {
   readonly mcpConfig?: string;
   /** A workflow step's permissions; absent, the user's own settings apply. */
   readonly permissions?: StepPermissions;
+  /**
+   * The session's role. One that only reads gets no tool that changes a file
+   * or runs a command, whatever its definition or `permissions` say.
+   */
+  readonly role?: Role;
   /** Extra folders the session may work in (the other projects of a ticket). */
   readonly extraDirs?: readonly string[];
   readonly prompt?: string;

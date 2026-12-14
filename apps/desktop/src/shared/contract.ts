@@ -364,8 +364,8 @@ export interface AgentPlaceView {
 /** An agent worth creating; nothing is created until the user says so. */
 export interface AgentProposalView {
   readonly project?: string;
-  /** `project`: a project has no agent; `skill`: a skill agent is missing. */
-  readonly reason: 'project' | 'skill';
+  /** `project`: a project has no agent; `skill`: a skill agent is missing; `role`: a role's. */
+  readonly reason: 'project' | 'skill' | 'role';
   readonly name: string;
   readonly description: string;
   readonly prompt: string;

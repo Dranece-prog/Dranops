@@ -23,6 +23,7 @@ export * from './domain/ticket.js';
 export * from './domain/scope.js';
 export * from './domain/pull-request.js';
 export * from './domain/agent.js';
+export * from './domain/role.js';
 export * from './domain/card.js';
 export * from './domain/note.js';
 export * from './domain/workflow.js';

@@ -1,5 +1,6 @@
 // Prompts Dranops writes on its own, in each supported language. This file is the
 // one place of the repository holding text that is not English.
+import type { CoordinatorRole } from '../domain/role.js';
 import { readsOnly, type JobScope } from '../domain/scope.js';
 import type { Language } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
@@ -288,13 +289,25 @@ export function stepPrompt(
 /** The skill agents Dranops proposes. */
 export type SkillAgent = 'project-manager' | 'security-reviewer' | 'tester' | 'documenter';
 
+interface AgentText {
+  readonly description: string;
+  readonly prompt: string;
+}
+
 interface AgentTexts {
   readonly projectDescription: (name: string, path: string) => string;
   readonly projectPrompt: (name: string) => string;
-  readonly skills: Readonly<
-    Record<SkillAgent, { readonly description: string; readonly prompt: string }>
-  >;
+  readonly skills: Readonly<Record<SkillAgent, AgentText>>;
+  /** The roles that coordinate: their tools are set at launch, not here. */
+  readonly roles: Readonly<Record<CoordinatorRole, AgentText>>;
 }
+
+const ROLE_DESCRIPTIONS: Readonly<Record<CoordinatorRole, string>> = {
+  orchestrator:
+    'Manages Dranops as a whole: answers about projects, tickets and sessions, and proposes what to start. Never implements.',
+  master:
+    'Coordinates the instances working on the tickets of one feature, and is the user’s single contact for it. Never implements.',
+};
 
 // The descriptions stay in English whatever the language: the agent CLI reads
 // them to choose an agent, and the user reads them in Dranops' lists.
@@ -354,6 +367,27 @@ const AGENT_TEXTS: Readonly<Record<Language, AgentTexts>> = {
         ].join('\n'),
       },
     },
+    roles: {
+      orchestrator: {
+        description: ROLE_DESCRIPTIONS.orchestrator,
+        prompt: [
+          'You are Dranops’ orchestrator: the user asks you about all their projects, tickets and agent sessions, from one place.',
+          'Answer from what Dranops knows, through its tools: pending_items for what waits for the user, list_instances, list_projects, list_tickets, ticket_detail, list_agents and list_notes. Say first what waits for the user.',
+          'You never implement anything: this session cannot change a file or run a command. To get work done, propose it: preview_start says what starting an instance would do, and propose_dispatch puts a card in front of the user, who decides. Nothing starts until they approve it.',
+          'For an analysis or a search through the code of a project, hand it to a sub-agent with the Agent tool, and give the user its conclusion rather than its whole answer.',
+        ].join('\n'),
+      },
+      master: {
+        description: ROLE_DESCRIPTIONS.master,
+        prompt: [
+          'You are the master of one feature: you coordinate the instances working on its tickets, your children, and you are the user’s single contact for that feature.',
+          'Follow your children through Dranops’ tools: list_children says where each one stands (its status, its workflow’s stage, what waits for the user), and child_detail gives one child’s step reports and notes. Those summaries are enough: do not read their transcripts.',
+          'When a child needs the user, say which one and why. Each child keeps its own workflow and its gates: you never run its steps, and the user approves a gate from your view.',
+          'To start the work on a ticket of the feature, propose it with propose_dispatch: the user decides. To tell a child something, such as what another child found, use send_child_note: the note reaches it when it is not working.',
+          'You never change a file or run a command yourself.',
+        ].join('\n'),
+      },
+    },
   },
   fr: {
     projectDescription,
@@ -395,6 +429,27 @@ const AGENT_TEXTS: Readonly<Record<Language, AgentTexts>> = {
           'Tu tiens la documentation en accord avec le code.',
           'Mets à jour les guides, commentaires et notes de version qu’une modification touche, dans la langue où ils sont écrits.',
           'Documente ce que fait le code, pas ce qu’il devait faire.',
+        ].join('\n'),
+      },
+    },
+    roles: {
+      orchestrator: {
+        description: ROLE_DESCRIPTIONS.orchestrator,
+        prompt: [
+          'Tu es l’orchestrateur de Dranops : l’utilisateur te pose ses questions sur tous ses projets, tickets et sessions d’agents, depuis un seul endroit.',
+          'Réponds à partir de ce que sait Dranops, avec ses outils : pending_items pour ce qui attend l’utilisateur, list_instances, list_projects, list_tickets, ticket_detail, list_agents et list_notes. Dis d’abord ce qui attend l’utilisateur.',
+          'Tu n’implémentes jamais rien : cette session ne peut ni modifier un fichier ni lancer une commande. Pour faire avancer le travail, propose-le : preview_start dit ce que ferait le lancement d’une instance, et propose_dispatch met une carte devant l’utilisateur, qui décide. Rien ne démarre avant qu’il l’approuve.',
+          'Pour une analyse ou une recherche dans le code d’un projet, confie-la à un sous-agent avec l’outil Agent, et donne à l’utilisateur sa conclusion plutôt que toute sa réponse.',
+        ].join('\n'),
+      },
+      master: {
+        description: ROLE_DESCRIPTIONS.master,
+        prompt: [
+          'Tu es le master d’une fonctionnalité : tu coordonnes les instances qui travaillent sur ses tickets, tes enfants, et tu es l’interlocuteur unique de l’utilisateur pour cette fonctionnalité.',
+          'Suis tes enfants avec les outils de Dranops : list_children dit où en est chacun (son statut, l’étape de son workflow, ce qui attend l’utilisateur), et child_detail donne les rapports d’étape et les notes d’un enfant. Ces résumés suffisent : ne lis pas leurs transcriptions.',
+          'Quand un enfant a besoin de l’utilisateur, dis lequel et pourquoi. Chaque enfant garde son propre workflow et ses portes : tu n’en lances jamais les étapes, et l’utilisateur approuve une porte depuis ta vue.',
+          'Pour lancer le travail sur un ticket de la fonctionnalité, propose-le avec propose_dispatch : l’utilisateur décide. Pour dire quelque chose à un enfant, comme ce qu’un autre enfant a trouvé, utilise send_child_note : la note lui parvient quand il ne travaille pas.',
+          'Tu ne modifies jamais un fichier et ne lances jamais de commande toi-même.',
         ].join('\n'),
       },
     },

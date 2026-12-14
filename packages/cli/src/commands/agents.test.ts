@@ -201,6 +201,8 @@ describe('agent proposals', () => {
       'user  security-reviewer  Reviews a change for security: secrets, injections, permissions and unsafe input.',
       'user  tester  Writes and runs the tests of a change, and says what fails and why.',
       'user  documenter  Keeps the documentation in line with the code: user guides, comments, change notes.',
+      'user  orchestrator  Manages Dranops as a whole: answers about projects, tickets and sessions, and proposes what to start. Never implements.',
+      'user  master  Coordinates the instances working on the tickets of one feature, and is the user’s single contact for it. Never implements.',
       'Create one with: dranops agent create <name> --proposed [--project <key>]',
     ]);
     await ok(ctx, 'agent', 'create', 'api-developer', '--project', 'API', '--proposed');
@@ -210,6 +212,15 @@ describe('agent proposals', () => {
     expect(await ok(ctx, 'agent', 'proposals', '--project', 'API')).toEqual([
       'Nothing to propose for API.',
     ]);
+  });
+
+  it('creates a role’s definition as proposed, on the model of the role, with no tools listed', async () => {
+    const ctx = await withApi();
+    await ok(ctx, 'agent', 'create', 'master', '--proposed');
+    const text = ctx.agentFiles[path.join(USER, 'master.md')] ?? '';
+    expect(text).toContain('model: sonnet');
+    expect(text).not.toMatch(/^tools:/m);
+    expect(text).toContain('list_children');
   });
 });
 
@@ -276,6 +287,8 @@ describe('agent list and proposals for the desktop app', () => {
       ['user', 'project-manager'],
       ['user', 'security-reviewer'],
       ['user', 'documenter'],
+      ['user', 'orchestrator'],
+      ['user', 'master'],
     ]);
     expect(proposals[0]).toMatchObject({
       reason: 'project',

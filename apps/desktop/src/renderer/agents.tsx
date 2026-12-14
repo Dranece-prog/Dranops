@@ -312,6 +312,8 @@ export function AgentsDialog({
                       <span className="tag">
                         {p.project !== undefined ? (
                           <Data>{p.project}</Data>
+                        ) : p.reason === 'role' ? (
+                          t('agents.reason-role')
                         ) : (
                           t('agents.reason-skill')
                         )}
