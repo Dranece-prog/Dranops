@@ -197,6 +197,20 @@ describe('stepPrompt', () => {
     expect(stepPrompt(plan, { language: 'fr' })).toContain('outcome "blocked"');
   });
 
+  it("has the work checked through the project's tests, not with commands tried by hand", () => {
+    const plan = stepPrompt({ id: 'plan', kind: 'plan' });
+    expect(plan).toContain("checked by the project's tests");
+    const implementation = stepPrompt({ id: 'implementation', kind: 'implementation' });
+    expect(implementation).toContain("Check it by running the project's tests");
+    expect(implementation).toContain('add one rather than trying the code by hand');
+    const fr = stepPrompt({ id: 'implementation', kind: 'implementation' }, { language: 'fr' });
+    expect(fr).toContain('en lançant les tests du projet');
+    expect(fr).toContain('plutôt que d’essayer le code à la main');
+    expect(stepPrompt({ id: 'plan', kind: 'plan' }, { language: 'fr' })).toContain(
+      'vérifié par les tests du projet',
+    );
+  });
+
   it('lets a review send the work back', () => {
     expect(stepPrompt({ id: 'review', kind: 'review' })).toContain('outcome "rework"');
     expect(stepPrompt(plan)).not.toContain('outcome "rework"');
