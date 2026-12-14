@@ -88,6 +88,18 @@ describe('shipped templates', () => {
     }
   });
 
+  it("give the agent CLI's PowerShell tool the same commands as its Bash tool", () => {
+    for (const kind of ['analysis', 'implementation', 'review', 'delivery'] as const) {
+      const allow = stepPermissions(kind).allow ?? [];
+      for (const rule of allow.filter((r) => r.startsWith('Bash('))) {
+        expect(allow).toContain(rule.replace(/^Bash\(/, 'PowerShell('));
+      }
+      expect(allow).toContain('PowerShell(Select-Object *)');
+      expect(allow).toContain('PowerShell(Select-String *)');
+    }
+    expect(stepPermissions('implementation').allow).toContain('PowerShell(npm test *)');
+  });
+
   it('order the models from the cheapest to the most capable', () => {
     expect(MODELS).toEqual(['haiku', 'sonnet', 'opus', 'fable']);
   });
