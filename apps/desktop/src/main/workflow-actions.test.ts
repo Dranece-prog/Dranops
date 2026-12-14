@@ -51,7 +51,9 @@ describe('workflowView', () => {
 
 describe('templateViews', () => {
   it('lists the shipped templates first, marked, then the user’s', () => {
-    const own = { ...SHIPPED_TEMPLATES[0]!, id: 'tpl-1', name: 'Mine', version: 2 };
+    const [trivial] = SHIPPED_TEMPLATES;
+    if (!trivial) throw new Error('no shipped template');
+    const own = { ...trivial, id: 'tpl-1', name: 'Mine', version: 2 };
     const views = templateViews([own]);
     expect(views.map((v) => [v.id, v.shipped])).toEqual([
       ['shipped-trivial', true],

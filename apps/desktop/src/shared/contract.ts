@@ -104,6 +104,66 @@ export interface InstanceView {
   readonly environment: string;
   /** Where its shells open: its main folder, on its project's side. */
   readonly place?: { readonly environment: string; readonly path: string };
+  /** The workflow it follows, if any. */
+  readonly workflow?: WorkflowView;
+}
+
+export interface WorkflowStepView {
+  readonly id: string;
+  readonly kind: string;
+  readonly mode: 'auto' | 'human';
+  /** pending, running, waiting, done, skipped or failed. */
+  readonly state: string;
+  readonly model?: string;
+  /** Who chose its mode: template, user, analysis, agent or engine. */
+  readonly modeBy: string;
+  readonly runs: number;
+  readonly title?: string;
+  /** Its last report. */
+  readonly summary?: string;
+  /** What its next run works from. */
+  readonly feedback?: string;
+}
+
+export interface WorkflowView {
+  readonly template?: { readonly id: string; readonly name: string; readonly version: number };
+  /** triage, analysis, plan, execution, review or done. */
+  readonly stage: string;
+  /** What the engine does next: run, gate, wait, stopped or finished. */
+  readonly next: string;
+  readonly steps: readonly WorkflowStepView[];
+}
+
+/** A step of a template, as the editor and the dispatch card show it. */
+export interface TemplateStepView {
+  readonly id: string;
+  readonly kind: string;
+  readonly mode: 'auto' | 'human';
+  readonly model?: string;
+  readonly agent?: string;
+  readonly title?: string;
+  readonly prompt?: string;
+}
+
+export interface TemplateView {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly projectId?: string;
+  readonly version: number;
+  /** Shipped with Dranops: an edit saves a new template. */
+  readonly shipped: boolean;
+  readonly steps: readonly TemplateStepView[];
+}
+
+/** A template as the editor sends it; the main process adds each step's permissions. */
+export interface TemplateDraft {
+  /** Absent: a new template. */
+  readonly id?: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly projectId?: string;
+  readonly steps: readonly TemplateStepView[];
 }
 
 export interface QuotaView {
@@ -148,6 +208,10 @@ export interface Overview {
   readonly quotas: readonly QuotaView[];
   /** Proposals from agents waiting for the user, oldest first. */
   readonly cards: readonly CardView[];
+  /** Workflow templates: the shipped ones, then the user's. */
+  readonly templates: readonly TemplateView[];
+  /** The models a step can run on, cheapest first. */
+  readonly models: readonly string[];
   /** Things the user should know about the overview itself (a stopped distribution). */
   readonly notes: readonly Message[];
   /** Set when the last pass failed: the figures shown are the previous ones. */
@@ -225,6 +289,12 @@ export interface LaunchChoice {
   /** Projects beyond the ticket's, and projects of the ticket to leave out. */
   readonly addProjects?: readonly string[];
   readonly withoutProjects?: readonly string[];
+  /** The workflow template to follow, by id; with a ticket only. */
+  readonly workflow?: string;
+  /** Steps whose mode the user changed on the card: `step=auto|human`. */
+  readonly modes?: readonly string[];
+  /** Steps whose model the user changed on the card: `step=model`. */
+  readonly stepModels?: readonly string[];
 }
 
 /** Where a start would put each project, and on which branch. */
@@ -380,6 +450,24 @@ export interface Invokes {
       | { readonly ok: false; readonly error: Message };
   };
   'instance:resume': { args: [key: string]; result: Outcome };
+  /** Runs an instance's workflow from where it is, in its session terminal. */
+  'workflow:run': { args: [key: string]; result: Outcome };
+  /** The user's decision at a step's gate; the next step starts when one is to run. */
+  'workflow:gate': {
+    args: [key: string, stepId: string, decision: 'approve' | 'rework', comment?: string];
+    result: Outcome;
+  };
+  'workflow:mode': { args: [key: string, stepId: string, mode: 'auto' | 'human']; result: Outcome };
+  'workflow:model': { args: [key: string, stepId: string, model: string]; result: Outcome };
+  'workflow:skip': { args: [key: string, stepId: string]; result: Outcome };
+  /** Saves an instance's workflow, as it is now, as a new template. */
+  'workflow:save-template': { args: [key: string, name: string]; result: Outcome };
+  /** Saves a template from the editor: a new one, or a new version of the user's. */
+  'templates:save': {
+    args: [draft: TemplateDraft];
+    result:
+      { readonly ok: true; readonly id: string } | { readonly ok: false; readonly error: Message };
+  };
   /** Stops the session the window runs for this instance. */
   'instance:stop-session': { args: [key: string]; result: undefined };
   'instance:lifecycle': {
@@ -438,6 +526,13 @@ export const INVOKE_CHANNELS = [
   'clipboard:write',
   'instance:launch',
   'instance:resume',
+  'workflow:run',
+  'workflow:gate',
+  'workflow:mode',
+  'workflow:model',
+  'workflow:skip',
+  'workflow:save-template',
+  'templates:save',
   'instance:stop-session',
   'instance:lifecycle',
   'shell:open',

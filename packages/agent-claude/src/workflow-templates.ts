@@ -47,6 +47,16 @@ const MODEL: Record<StepKind, (typeof MODELS)[number]> = {
   custom: 'sonnet',
 };
 
+/** The permissions a step of this kind runs with: a template's editor does not choose them. */
+export function stepPermissions(kind: StepKind): StepPermissions {
+  return PERMISSIONS[kind];
+}
+
+/** The model a new step of this kind starts on. */
+export function defaultModel(kind: StepKind): string {
+  return MODEL[kind];
+}
+
 const step = (kind: StepKind, mode: StepMode): TemplateStep => ({
   id: kind,
   kind,

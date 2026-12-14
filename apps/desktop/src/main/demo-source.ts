@@ -2,7 +2,7 @@
 // one-minute script. It never starts a process of any kind: nothing here
 // imports a module that could.
 
-import { EFFORT_LEVELS, SHIPPED_TEMPLATES } from '@dranops/agent-claude';
+import { EFFORT_LEVELS, MODELS, SHIPPED_TEMPLATES } from '@dranops/agent-claude';
 import {
   branchName,
   isJobScope,
@@ -15,6 +15,7 @@ import {
   type SessionStatus,
   type Workflow,
   type WorkflowStep,
+  type WorkflowTemplate,
 } from '@dranops/core';
 
 import type {
@@ -33,6 +34,7 @@ import type {
 } from '../shared/contract.js';
 import type { Snapshot, Source } from './source.js';
 import { cardViews } from './views.js';
+import { templateViews, withWorkflows } from './workflow-actions.js';
 
 /** Length of the script; it starts over after that. */
 export const DEMO_CYCLE_MS = 60_000;
@@ -512,6 +514,7 @@ export function demoSource(clock: () => number = Date.now): Source {
   }));
   const notes: Note[] = [];
   let workflows: Workflow[] = [demoWorkflow(new Date(started - 900_000).toISOString())];
+  let templates: WorkflowTemplate[] = [];
 
   return {
     demo: true,
@@ -523,7 +526,7 @@ export function demoSource(clock: () => number = Date.now): Source {
       const cycleStart = nowMs - (elapsed % DEMO_CYCLE_MS);
       const seconds = (elapsed % DEMO_CYCLE_MS) / 1000;
       const iso = (ms: number) => new Date(ms).toISOString();
-      const instances: InstanceView[] = INSTANCES.map(({ view, steps }) => {
+      const listed: InstanceView[] = INSTANCES.map(({ view, steps }) => {
         const step = stepAt(steps, seconds);
         const since = cycleStart + step.at * 1000;
         // A displayed answer is read: unread becomes idle, as in the real app.
@@ -540,6 +543,7 @@ export function demoSource(clock: () => number = Date.now): Source {
           ...(view.lastAnswer !== undefined ? { lastAnswerAt: iso(since) } : {}),
         };
       });
+      const instances = withWorkflows(listed, workflows);
       instances.sort(
         (a, b) =>
           STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) ||
@@ -562,6 +566,8 @@ export function demoSource(clock: () => number = Date.now): Source {
         efforts: [...EFFORT_LEVELS],
         instances,
         cards: cardViews(cards, instances),
+        templates: templateViews(templates),
+        models: [...MODELS],
         quotas: [
           {
             window: 'five-hour',
@@ -737,6 +743,17 @@ export function demoSource(clock: () => number = Date.now): Source {
 
     workflows() {
       return Promise.resolve([...workflows]);
+    },
+
+    templates() {
+      return Promise.resolve([...templates]);
+    },
+
+    saveTemplate(template) {
+      templates = templates.some((t) => t.id === template.id)
+        ? templates.map((t) => (t.id === template.id ? template : t))
+        : [...templates, template];
+      return Promise.resolve({ ok: true });
     },
 
     updateWorkflow(instanceId, apply) {

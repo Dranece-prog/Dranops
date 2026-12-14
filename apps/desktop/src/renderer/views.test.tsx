@@ -35,6 +35,8 @@ function overview(instances: InstanceView[]): Overview {
     ticketSyncs: [],
     ticketFilters: {},
     efforts: [],
+    templates: [],
+    models: [],
     instances,
     quotas: [],
     cards: [],

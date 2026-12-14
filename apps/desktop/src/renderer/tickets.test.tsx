@@ -46,6 +46,8 @@ function overview(extra: Partial<Overview> = {}): Overview {
     ticketSyncs: [{ projectKey: 'WEB', repo: 'example-owner/web', login: 'user-a' }],
     ticketFilters: {},
     efforts: [],
+    templates: [],
+    models: [],
     instances: [],
     quotas: [],
     notes: [],

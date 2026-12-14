@@ -123,6 +123,7 @@ export const en = {
     'WSL distribution {distro} is stopped: sessions running inside it are not shown.',
   'error.pass': 'Could not read the sessions: {reason}. The figures shown are older.',
   'error.gone': 'This instance is no longer known.',
+  'error.workflow': 'The workflow refused: {reason}',
   'error.terminal': 'Could not open a terminal: {reason}',
   'error.windows-only': 'Opening a terminal works on Windows only in this version.',
   'error.no-instance': 'Only instances started with Dranops can be opened in a terminal.',
@@ -382,6 +383,7 @@ export const fr: Record<MessageKey, string> = {
     'La distribution WSL {distro} est arrêtée : les sessions qui y tournent ne sont pas affichées.',
   'error.pass': 'Lecture des sessions impossible : {reason}. Les chiffres affichés sont anciens.',
   'error.gone': 'Cette instance n’est plus connue.',
+  'error.workflow': 'Le workflow a refusé : {reason}',
   'error.terminal': 'Impossible d’ouvrir un terminal : {reason}',
   'error.windows-only':
     'L’ouverture d’un terminal ne fonctionne que sous Windows dans cette version.',

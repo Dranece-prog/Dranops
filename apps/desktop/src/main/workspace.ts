@@ -255,6 +255,17 @@ export class Workspace {
     return outcome;
   }
 
+  /** Runs an instance's workflow from where it is, in its session terminal. */
+  async runStep(key: string): Promise<Outcome> {
+    await this.announceStart(this.views.get(key)?.environment);
+    const outcome = await this.openSession(key, { kind: 'step', id: key });
+    if (outcome.ok) {
+      this.change(key, sessionOpened);
+      this.publish();
+    }
+    return outcome;
+  }
+
   stopSession(key: string): void {
     const session = this.sessions.get(key);
     if (!session) return;

@@ -2,7 +2,7 @@
 // line takes them. The window is not trusted: anything else is dropped.
 
 import { isEffortLevel } from '@dranops/agent-claude';
-import { isJobScope } from '@dranops/core';
+import { isJobScope, isStepMode } from '@dranops/core';
 
 import type { LaunchChoice, StartPreviewView } from '../shared/contract.js';
 
@@ -14,6 +14,17 @@ const texts = (v: unknown): string[] | undefined => {
   const kept = v.map(text).filter((s): s is string => s !== undefined);
   return kept.length > 0 ? kept : undefined;
 };
+
+/** `step=value` pairs: a step's name, and a mode (or any model name). */
+const stepPairs = (v: unknown, mode: boolean): string[] | undefined =>
+  texts(v)?.filter((pair) => {
+    const at = pair.indexOf('=');
+    const value = pair.slice(at + 1);
+    return at > 0 && value !== '' && (!mode || isStepMode(value));
+  });
+
+const nonEmpty = (list: string[] | undefined) =>
+  list !== undefined && list.length > 0 ? list : undefined;
 
 export function cleanChoice(raw: unknown): LaunchChoice {
   const v = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
@@ -32,6 +43,9 @@ export function cleanChoice(raw: unknown): LaunchChoice {
     noManager: v.noManager === true ? true : undefined,
     addProjects: texts(v.addProjects),
     withoutProjects: texts(v.withoutProjects),
+    workflow: text(v.workflow),
+    modes: nonEmpty(stepPairs(v.modes, true)),
+    stepModels: nonEmpty(stepPairs(v.stepModels, false)),
   };
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }
@@ -58,6 +72,9 @@ export function startArgs(choice: LaunchChoice): string[] {
     ...(choice.noManager === true ? ['--no-manager'] : []),
     ...(choice.addProjects ?? []).flatMap((p) => ['--add-project', p]),
     ...(choice.withoutProjects ?? []).flatMap((p) => ['--without-project', p]),
+    ...option('--workflow', choice.workflow),
+    ...(choice.modes ?? []).flatMap((m) => ['--mode', m]),
+    ...(choice.stepModels ?? []).flatMap((m) => ['--step-model', m]),
     ...option('--prompt', choice.prompt),
   ];
 }

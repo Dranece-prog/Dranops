@@ -88,10 +88,13 @@ export function cwdFromOutput(output: string): string | undefined {
 
 export type Launch =
   | ({ readonly kind: 'start'; readonly id: string } & LaunchChoice)
-  | { readonly kind: 'resume'; readonly id: string };
+  | { readonly kind: 'resume'; readonly id: string }
+  /** The workflow from where it is: the next step, as the session resumed. */
+  | { readonly kind: 'step'; readonly id: string };
 
 /** The command line's arguments for a session terminal. */
 export function launchArgs(cli: string, launch: Launch): string[] {
   if (launch.kind === 'resume') return [cli, 'resume', launch.id];
+  if (launch.kind === 'step') return [cli, 'step', launch.id];
   return [cli, 'start', '--id', launch.id, ...startArgs(launch)];
 }

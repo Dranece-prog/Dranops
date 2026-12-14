@@ -4,7 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 
-import { agentHomes, ClaudeAdapter, EFFORT_LEVELS } from '@dranops/agent-claude';
+import { agentHomes, ClaudeAdapter, EFFORT_LEVELS, MODELS } from '@dranops/agent-claude';
 import {
   DEFAULT_SETTINGS,
   followMoves,
@@ -24,6 +24,7 @@ import {
   decideCard,
   notesSpec,
   workflowsSpec,
+  templatesSpec,
   parseTicketFilter,
   rememberFilter,
   type CollectionSpec,
@@ -47,6 +48,7 @@ import {
 import type { InstanceView, Message, Outcome } from '../shared/contract.js';
 import { createArgs, editArgs, parseAgents } from './agent-drafts.js';
 import { parsePreview, startArgs } from './launch-choice.js';
+import { templateViews, withWorkflows } from './workflow-actions.js';
 import type { Snapshot, Source } from './source.js';
 import { openInTerminal, type TerminalAccess } from './terminal.js';
 import {
@@ -116,18 +118,31 @@ export function realSource(options: {
         );
         if (updated.ok) instances = [...updated.value];
       }
-      const [projects, tickets, seen, settings, allStatus, running, syncs, filters, cards] =
-        await Promise.all([
-          load(projectsSpec),
-          load(ticketsSpec),
-          load(seenSpec),
-          load(settingsSpec),
-          readAllStatus(dataDir),
-          withWsl ? runningDistros() : Promise.resolve([]),
-          load(ticketSyncsSpec),
-          load(ticketFiltersSpec),
-          load(cardsSpec),
-        ]);
+      const [
+        projects,
+        tickets,
+        seen,
+        settings,
+        allStatus,
+        running,
+        syncs,
+        filters,
+        cards,
+        workflows,
+        templates,
+      ] = await Promise.all([
+        load(projectsSpec),
+        load(ticketsSpec),
+        load(seenSpec),
+        load(settingsSpec),
+        readAllStatus(dataDir),
+        withWsl ? runningDistros() : Promise.resolve([]),
+        load(ticketSyncsSpec),
+        load(ticketFiltersSpec),
+        load(cardsSpec),
+        load(workflowsSpec),
+        load(templatesSpec),
+      ]);
       const hooks = new Map<string, HookState>();
       const figures = new Map<string, StatusFile>();
       for (const f of facts) {
@@ -137,7 +152,7 @@ export function realSource(options: {
         if (status) figures.set(f.sessionId, status);
       }
       const rows = sessionRows(facts, projects, seen, now, rules, instances, hooks, figures);
-      const shown = listedRows(rows).map(instanceView);
+      const shown = withWorkflows(listedRows(rows).map(instanceView), workflows);
       return {
         now,
         language: (settings[0] ?? DEFAULT_SETTINGS).language,
@@ -149,6 +164,8 @@ export function realSource(options: {
         instances: shown,
         quotas: quotaViews(allStatus, now),
         cards: cardViews(cards, shown),
+        templates: templateViews(templates),
+        models: [...MODELS],
         notes: stoppedDistroNotes(projects, running),
       };
     },
@@ -256,6 +273,18 @@ export function realSource(options: {
     },
 
     workflows: () => load(workflowsSpec),
+
+    templates: () => load(templatesSpec),
+
+    async saveTemplate(template) {
+      return stored(
+        await store.update(templatesSpec, (items) =>
+          items.some((t) => t.id === template.id)
+            ? items.map((t) => (t.id === template.id ? template : t))
+            : [...items, template],
+        ),
+      );
+    },
 
     async updateWorkflow(instanceId, apply) {
       let outcome: Result<Workflow> = { ok: false, error: 'This instance follows no workflow.' };

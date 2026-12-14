@@ -1,6 +1,14 @@
 // Where the overview comes from: the user's real data, or the demo's script.
 
-import type { Card, CardState, Language, Note, Result, Workflow } from '@dranops/core';
+import type {
+  Card,
+  CardState,
+  Language,
+  Note,
+  Result,
+  Workflow,
+  WorkflowTemplate,
+} from '@dranops/core';
 
 import type {
   AgentDraft,
@@ -54,6 +62,10 @@ export interface Source {
   addNote(note: Note): Promise<Outcome>;
   /** The workflows instances follow. */
   workflows(): Promise<readonly Workflow[]>;
+  /** The user's workflow templates. */
+  templates(): Promise<readonly WorkflowTemplate[]>;
+  /** Adds a template, or replaces the one with its id. */
+  saveTemplate(template: WorkflowTemplate): Promise<Outcome>;
   /** Changes an instance's workflow as stored now; the engine's refusal as is. */
   updateWorkflow(
     instanceId: string,

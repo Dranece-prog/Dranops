@@ -260,6 +260,8 @@ export function failedOverview(
     ticketSyncs: [],
     ticketFilters: {},
     efforts: [],
+    templates: [],
+    models: [],
     instances: [],
     quotas: [],
     cards: [],

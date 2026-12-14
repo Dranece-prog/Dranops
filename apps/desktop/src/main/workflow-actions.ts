@@ -1,0 +1,247 @@
+// What the window asks of a workflow: the user's decision at a gate, a step's
+// mode or model, a skipped step, and templates saved from the editor or from an
+// instance. The engine decides; this side only stores and says why it refused.
+
+import { defaultModel, MODELS, SHIPPED_TEMPLATES, stepPermissions } from '@dranops/agent-claude';
+import {
+  changeMode,
+  changeModel,
+  checkTemplate,
+  decideGate,
+  isStepMode,
+  nextAction,
+  skipStep,
+  STEP_KINDS,
+  ticketStage,
+  type Result,
+  type StepKind,
+  type TemplateStep,
+  type Workflow,
+  type WorkflowTemplate,
+} from '@dranops/core';
+
+import type {
+  InstanceView,
+  Message,
+  Outcome,
+  TemplateDraft,
+  TemplateStepView,
+  TemplateView,
+  WorkflowView,
+} from '../shared/contract.js';
+import type { Source } from './source.js';
+
+export interface WorkflowActionContext {
+  readonly source: Source;
+  now(): string;
+  newId(prefix: string): string;
+}
+
+const refused = (reason: string): { ok: false; error: Message } => ({
+  ok: false,
+  error: { key: 'error.workflow', params: { reason } },
+});
+
+const gone = (): { ok: false; error: Message } => ({ ok: false, error: { key: 'error.gone' } });
+
+export function workflowView(workflow: Workflow): WorkflowView {
+  return {
+    ...(workflow.template ? { template: workflow.template } : {}),
+    stage: ticketStage(workflow),
+    next: nextAction(workflow).kind,
+    steps: workflow.steps.map((s) => ({
+      id: s.id,
+      kind: s.kind,
+      mode: s.mode,
+      state: s.state,
+      modeBy: s.modeBy,
+      runs: s.runs,
+      ...(s.model !== undefined ? { model: s.model } : {}),
+      ...(s.title !== undefined ? { title: s.title } : {}),
+      ...(s.summary !== undefined ? { summary: s.summary } : {}),
+      ...(s.feedback !== undefined ? { feedback: s.feedback } : {}),
+    })),
+  };
+}
+
+/** The instances' views, each with the workflow it follows. */
+export function withWorkflows(
+  views: readonly InstanceView[],
+  workflows: readonly Workflow[],
+): InstanceView[] {
+  return views.map((view) => {
+    const workflow = workflows.find((w) => w.instanceId === view.instanceId);
+    return workflow ? { ...view, workflow: workflowView(workflow) } : view;
+  });
+}
+
+function stepView(step: TemplateStep): TemplateStepView {
+  return {
+    id: step.id,
+    kind: step.kind,
+    mode: step.mode,
+    ...(step.model !== undefined ? { model: step.model } : {}),
+    ...(step.agent !== undefined ? { agent: step.agent } : {}),
+    ...(step.title !== undefined ? { title: step.title } : {}),
+    ...(step.prompt !== undefined ? { prompt: step.prompt } : {}),
+  };
+}
+
+/** The shipped templates, then the user's. */
+export function templateViews(own: readonly WorkflowTemplate[]): TemplateView[] {
+  const view = (t: WorkflowTemplate, shipped: boolean): TemplateView => ({
+    id: t.id,
+    name: t.name,
+    version: t.version,
+    shipped,
+    steps: t.steps.map(stepView),
+    ...(t.description !== undefined ? { description: t.description } : {}),
+    ...(t.projectId !== undefined ? { projectId: t.projectId } : {}),
+  });
+  return [...SHIPPED_TEMPLATES.map((t) => view(t, true)), ...own.map((t) => view(t, false))];
+}
+
+/** Applies an engine change to an instance's workflow; the refusal as a message. */
+async function change(
+  ctx: WorkflowActionContext,
+  instanceId: string,
+  apply: (workflow: Workflow) => Result<Workflow>,
+): Promise<{ ok: true; value: Workflow } | { ok: false; error: Message }> {
+  const result = await ctx.source.updateWorkflow(instanceId, apply);
+  return result.ok ? result : refused(result.error);
+}
+
+const outcome = (result: { ok: true } | { ok: false; error: Message }): Outcome =>
+  result.ok ? { ok: true } : { ok: false, error: result.error };
+
+export async function setStepMode(
+  ctx: WorkflowActionContext,
+  instanceId: string,
+  stepId: string,
+  mode: string,
+): Promise<Outcome> {
+  if (!isStepMode(mode)) return gone();
+  return outcome(
+    await change(ctx, instanceId, (w) => {
+      const changed = changeMode(w, stepId, mode, { by: 'user' }, ctx.now());
+      return changed.ok ? { ok: true, value: changed.value.workflow } : changed;
+    }),
+  );
+}
+
+export async function setStepModel(
+  ctx: WorkflowActionContext,
+  instanceId: string,
+  stepId: string,
+  model: string,
+): Promise<Outcome> {
+  return outcome(
+    await change(ctx, instanceId, (w) => {
+      const changed = changeModel(w, stepId, model, { by: 'user' }, MODELS, ctx.now());
+      return changed.ok ? { ok: true, value: changed.value.workflow } : changed;
+    }),
+  );
+}
+
+export async function skipWorkflowStep(
+  ctx: WorkflowActionContext,
+  instanceId: string,
+  stepId: string,
+): Promise<Outcome> {
+  return outcome(await change(ctx, instanceId, (w) => skipStep(w, stepId, ctx.now())));
+}
+
+/**
+ * The user's decision at a step's gate. `runNext`: a step is to run now, so the
+ * window starts the session for it.
+ */
+export async function decideStep(
+  ctx: WorkflowActionContext,
+  instanceId: string,
+  stepId: string,
+  decision: 'approve' | 'rework',
+  comment?: string,
+): Promise<{ ok: true; runNext: boolean } | { ok: false; error: Message }> {
+  const result = await change(ctx, instanceId, (w) =>
+    decideGate(
+      w,
+      stepId,
+      { decision, ...(comment !== undefined ? { comment } : {}) },
+      ctx.now(),
+      MODELS,
+    ),
+  );
+  if (!result.ok) return result;
+  return { ok: true, runNext: nextAction(result.value).kind === 'run' };
+}
+
+const isKind = (v: unknown): v is StepKind =>
+  typeof v === 'string' && (STEP_KINDS as readonly string[]).includes(v);
+
+const text = (v: unknown): string | undefined =>
+  typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
+
+/** A step from the window, with the permissions of its kind; undefined when it is not one. */
+function cleanStep(raw: unknown): TemplateStep | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const v = raw as Record<string, unknown>;
+  const id = text(v.id);
+  const mode = typeof v.mode === 'string' && isStepMode(v.mode) ? v.mode : undefined;
+  if (id === undefined || !isKind(v.kind) || mode === undefined) return undefined;
+  const model = text(v.model) ?? defaultModel(v.kind);
+  const agent = text(v.agent);
+  const title = text(v.title);
+  const prompt = text(v.prompt);
+  return {
+    id,
+    kind: v.kind,
+    mode,
+    permissions: stepPermissions(v.kind),
+    model,
+    ...(agent !== undefined ? { agent } : {}),
+    ...(title !== undefined ? { title } : {}),
+    ...(prompt !== undefined ? { prompt } : {}),
+  };
+}
+
+/**
+ * Saves a template from the editor. An edited template keeps its id with its
+ * version raised; a shipped one is saved as a new template. Workflows already
+ * applied keep the copy they made.
+ */
+export async function saveTemplate(
+  ctx: WorkflowActionContext,
+  draft: TemplateDraft,
+): Promise<{ ok: true; id: string } | { ok: false; error: Message }> {
+  const raw = draft as unknown as Record<string, unknown>;
+  const rawSteps: readonly unknown[] = Array.isArray(raw.steps) ? (raw.steps as unknown[]) : [];
+  const steps = rawSteps.map(cleanStep);
+  if (steps.some((s) => s === undefined)) return gone();
+  const own = await ctx.source.templates();
+  const edited = own.find((t) => t.id === text(raw.id));
+  const description = text(raw.description);
+  const projectId = text(raw.projectId);
+  const template: WorkflowTemplate = {
+    id: edited?.id ?? ctx.newId('tpl'),
+    name: typeof raw.name === 'string' ? raw.name.trim() : '',
+    version: (edited?.version ?? 0) + 1,
+    steps: steps.filter((s): s is TemplateStep => s !== undefined),
+    ...(description !== undefined ? { description } : {}),
+    ...(projectId !== undefined ? { projectId } : {}),
+  };
+  const checked = checkTemplate(template);
+  if (!checked.ok) return refused(checked.error);
+  const saved = await ctx.source.saveTemplate(template);
+  return saved.ok ? { ok: true, id: template.id } : saved;
+}
+
+/** Saves an instance's workflow, as it is now, as a new template. */
+export async function saveAsTemplate(
+  ctx: WorkflowActionContext,
+  instanceId: string,
+  name: string,
+): Promise<{ ok: true; id: string } | { ok: false; error: Message }> {
+  const workflow = (await ctx.source.workflows()).find((w) => w.instanceId === instanceId);
+  if (!workflow) return refused('This instance follows no workflow.');
+  return saveTemplate(ctx, { name, steps: workflow.steps.map(stepView) });
+}
