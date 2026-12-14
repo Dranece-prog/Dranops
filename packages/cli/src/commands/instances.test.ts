@@ -100,6 +100,29 @@ describe('start', () => {
     expect(ctx.launches[0]).toMatchObject({ cwd: '/work', request: { prompt: 'hello' } });
   });
 
+  it('starts a free session in a neutral folder of its own, with no project', async () => {
+    const ctx = await withTicket();
+    const lines = await ok(ctx, 'start', '--free', '--prompt', 'Sketch a plan.');
+    const [instance] = await instances(ctx);
+    const folder = `/data/free/${(instance?.id ?? '').slice(0, 8)}`;
+    expect(instance).toMatchObject({ projectIds: [], cwd: folder, state: 'active' });
+    expect(instance?.ticket).toBeUndefined();
+    expect(ctx.launches[0]).toMatchObject({ cwd: folder, request: { prompt: 'Sketch a plan.' } });
+    expect(ctx.freeFolders).toEqual([folder]);
+    expect(lines.filter((l) => l.startsWith('Instance '))).toEqual([
+      `Instance ${(instance?.id ?? '').slice(0, 8)} starting in ${folder}`,
+    ]);
+  });
+
+  it('refuses a free session with a project or a ticket', async () => {
+    const ctx = await withTicket();
+    expect(await refused(ctx, 'start', '--free', '--project', 'API')).toBe(
+      '--free starts without a project or a ticket: leave out --project, --ticket and --add-project.',
+    );
+    expect(await refused(ctx, 'start', '--free', '--ticket', 'API-1')).toMatch(/^--free starts/);
+    expect(ctx.freeFolders).toEqual([]);
+  });
+
   it('leaves no instance behind when the agent cannot start', async () => {
     const ctx = await withTicket({ launchError: 'The agent CLI is not on the PATH.' });
     expect(await refused(ctx, 'start', '--project', 'API')).toBe(

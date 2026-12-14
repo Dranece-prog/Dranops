@@ -80,6 +80,13 @@ describe('startArgs', () => {
       '--scope',
       'test',
     ]);
+    // With neither a project nor a ticket, a session of its own in a neutral folder.
+    expect(startArgs({ prompt: 'Sketch a plan.' })).toEqual([
+      '--free',
+      '--prompt',
+      'Sketch a plan.',
+    ]);
+    expect(startArgs({})).toEqual(['--free']);
     expect(startArgs({ ticket: 'API-1', noManager: true })).toEqual([
       '--ticket',
       'API-1',
