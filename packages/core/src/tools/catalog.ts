@@ -1,0 +1,230 @@
+// The tools Dranops offers to agent sessions, through its tool server. Their
+// names, descriptions and schemas are a contract with the agents: the catalog
+// test fails when one changes. A tool that would act on the world only
+// proposes: the proposal becomes a card the user approves or rejects.
+
+import { JOB_SCOPES } from '../domain/scope.js';
+
+export interface ToolProperty {
+  readonly type: 'string' | 'array';
+  readonly description: string;
+  readonly enum?: readonly string[];
+  /** For a list: its items are texts. */
+  readonly items?: { readonly type: 'string' };
+}
+
+export interface ToolDefinition {
+  readonly name: string;
+  readonly description: string;
+  /** `read` answers from what Dranops knows; `propose` makes a card; `note` and `notify` record or tell. */
+  readonly kind: 'read' | 'propose' | 'note' | 'notify';
+  readonly inputSchema: {
+    readonly type: 'object';
+    readonly properties: Readonly<Record<string, ToolProperty>>;
+    readonly required?: readonly string[];
+    readonly additionalProperties: false;
+  };
+}
+
+const NOT_RUNNING =
+  'It needs the Dranops desktop app: when the app is closed, the tool answers that Dranops is not running; say so to the user instead of retrying.';
+
+const CARD =
+  'Nothing happens until the user approves it: the proposal becomes a card in Dranops, and its id comes back. Read the decision later with card_status.';
+
+const text = (description: string, values?: readonly string[]): ToolProperty => ({
+  type: 'string',
+  description,
+  ...(values !== undefined ? { enum: values } : {}),
+});
+
+const texts = (description: string): ToolProperty => ({
+  type: 'array',
+  description,
+  items: { type: 'string' },
+});
+
+const tool = (
+  name: string,
+  kind: ToolDefinition['kind'],
+  description: string,
+  properties: Record<string, ToolProperty> = {},
+  required: readonly string[] = [],
+): ToolDefinition => ({
+  name,
+  kind,
+  description: `${description} ${kind === 'propose' ? `${CARD} ` : ''}${NOT_RUNNING}`,
+  inputSchema: {
+    type: 'object',
+    properties,
+    ...(required.length > 0 ? { required } : {}),
+    additionalProperties: false,
+  },
+});
+
+const PROJECT = text('A project key or name; absent: every project.');
+const TICKET = text('A ticket code, such as API-12.');
+const SCOPE = text('The part of the work: the full chain by default.', JOB_SCOPES);
+const REASON = text('Why, in one or two sentences, for the user who decides.');
+
+export const TOOLS: readonly ToolDefinition[] = [
+  tool(
+    'list_instances',
+    'read',
+    "Lists Dranops' instances (agent sessions and their worktrees) with their project, ticket, branch and status, the ones that need the user first.",
+    { project: PROJECT },
+  ),
+  tool(
+    'pending_items',
+    'read',
+    'Lists what waits for the user: instances that need an answer or a permission, and cards not yet decided.',
+  ),
+  tool(
+    'list_projects',
+    'read',
+    'Lists the projects Dranops knows, with their key, folder, side (Windows or a WSL distribution) and GitHub repository.',
+  ),
+  tool(
+    'list_tickets',
+    'read',
+    'Lists the tickets of a project or of every project, as last read (GitHub issues as of the last sync), with a filter such as "state:open label:bug -assignee:@me".',
+    { project: PROJECT, filter: text('A ticket filter; absent: the open tickets.') },
+  ),
+  tool(
+    'ticket_detail',
+    'read',
+    'Reads one ticket: its text, state, labels, branches (local or on origin), pull requests and instances.',
+    { ticket: TICKET },
+    ['ticket'],
+  ),
+  tool(
+    'propose_ticket_sync',
+    'propose',
+    "Proposes to read a project's GitHub issues and pull requests again: the only tool that reaches the network, so the user decides.",
+    { project: PROJECT, reason: REASON },
+    ['reason'],
+  ),
+  tool(
+    'preview_start',
+    'read',
+    'Says what starting an instance would do, changing nothing: the branch it would create or join, the folder or worktree it would get, warnings and refusals (git preflight). Nothing is fetched.',
+    {
+      project: text('A project key or name; absent: the ticket’s first project.'),
+      ticket: TICKET,
+      scope: SCOPE,
+      branch: text('A branch to join or create instead of the one Dranops would choose.'),
+      add_projects: texts('More projects the instance works in.'),
+    },
+  ),
+  tool(
+    'propose_dispatch',
+    'propose',
+    'Proposes to start an instance on a ticket, or on a project without a ticket: the user sees the launch card filled with these choices and its preview, and may change them before starting.',
+    {
+      project: text('A project key or name; absent: the ticket’s first project.'),
+      ticket: TICKET,
+      scope: SCOPE,
+      branch: text('A branch to join or create.'),
+      agent: text('The agent the session runs as.'),
+      model: text('The model of the session.'),
+      effort: text('How hard the agent works on each answer.'),
+      prompt: text('The first message, after the ticket.'),
+      add_projects: texts('More projects the instance works in.'),
+      reason: REASON,
+    },
+    ['reason'],
+  ),
+  tool(
+    'list_agents',
+    'read',
+    "Lists the agent definitions: the user's and each project's, with what each one does.",
+    { project: PROJECT },
+  ),
+  tool(
+    'read_agent',
+    'read',
+    'Reads one agent definition: its description, tools, model and instructions.',
+    {
+      name: text('The agent’s name.'),
+      project: text('The project it belongs to; absent: the user’s agents.'),
+    },
+    ['name'],
+  ),
+  tool(
+    'propose_agent',
+    'propose',
+    "Proposes a new agent definition, for the user's agents, a project, or a part of a project (a folder). An existing definition is never replaced.",
+    {
+      name: text('Lower-case letters, digits and hyphens, starting with a letter.'),
+      project: text('The project it belongs to; absent: the user’s agents.'),
+      folder: text('For an agent of a part of the project: that folder.'),
+      description: text('When to use it: the agent CLI chooses agents on this text.'),
+      prompt: text('Its instructions.'),
+      tools: texts('The tools it may use; absent: all of the session’s.'),
+      model: text('Its model.'),
+      reason: REASON,
+    },
+    ['name', 'description', 'prompt', 'reason'],
+  ),
+  tool(
+    'notify_user',
+    'notify',
+    'Shows the user a short notification from this session, for something they should know now. Use it rarely: a question waits in the session by itself.',
+    { message: text('One or two sentences.') },
+    ['message'],
+  ),
+  tool(
+    'add_note',
+    'note',
+    'Writes a note in Dranops, on this instance and its ticket, that the user and later sessions can read.',
+    { text: text('The note.'), ticket: text('The ticket it is about; absent: this instance’s.') },
+    ['text'],
+  ),
+  tool(
+    'list_notes',
+    'read',
+    'Reads the notes written on a ticket, or on this instance, newest first.',
+    { ticket: text('A ticket code; absent: this instance’s notes.') },
+  ),
+  tool(
+    'card_status',
+    'read',
+    'Reads what became of a card this session proposed: waiting, approved (and what was done), or rejected.',
+    { card: text('The id a propose_* tool gave.') },
+    ['card'],
+  ),
+];
+
+export function findTool(name: string): ToolDefinition | undefined {
+  return TOOLS.find((t) => t.name === name);
+}
+
+/** Why the arguments do not fit the tool's schema; undefined when they do. */
+export function checkToolArguments(tool: ToolDefinition, args: unknown): string | undefined {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+    return 'The arguments must be an object.';
+  }
+  const given = args as Record<string, unknown>;
+  const { properties, required = [] } = tool.inputSchema;
+  for (const name of Object.keys(given)) {
+    if (!(name in properties)) return `"${name}" is not an argument of ${tool.name}.`;
+  }
+  for (const name of required) {
+    if (given[name] === undefined) return `"${name}" is required.`;
+  }
+  for (const [name, property] of Object.entries(properties)) {
+    const value = given[name];
+    if (value === undefined) continue;
+    if (property.type === 'array') {
+      if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) {
+        return `"${name}" must be a list of texts.`;
+      }
+      continue;
+    }
+    if (typeof value !== 'string') return `"${name}" must be a text.`;
+    if (property.enum !== undefined && !property.enum.includes(value)) {
+      return `"${name}" must be one of: ${property.enum.join(', ')}.`;
+    }
+  }
+  return undefined;
+}

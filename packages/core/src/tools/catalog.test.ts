@@ -1,0 +1,227 @@
+import { describe, expect, it } from 'vitest';
+
+import { checkToolArguments, findTool, TOOLS } from './catalog.js';
+
+describe('the tool catalog', () => {
+  // A contract with the agents: this snapshot fails when a tool's name, kind,
+  // properties or required fields change.
+  it('keeps its names, kinds, properties and required fields', () => {
+    const contract = TOOLS.map((tool) => ({
+      name: tool.name,
+      kind: tool.kind,
+      properties: Object.fromEntries(
+        Object.entries(tool.inputSchema.properties).map(([name, p]) => [
+          name,
+          p.type === 'array' ? 'string[]' : (p.enum?.join('|') ?? p.type),
+        ]),
+      ),
+      required: tool.inputSchema.required ?? [],
+    }));
+    expect(contract).toMatchInlineSnapshot(`
+      [
+        {
+          "kind": "read",
+          "name": "list_instances",
+          "properties": {
+            "project": "string",
+          },
+          "required": [],
+        },
+        {
+          "kind": "read",
+          "name": "pending_items",
+          "properties": {},
+          "required": [],
+        },
+        {
+          "kind": "read",
+          "name": "list_projects",
+          "properties": {},
+          "required": [],
+        },
+        {
+          "kind": "read",
+          "name": "list_tickets",
+          "properties": {
+            "filter": "string",
+            "project": "string",
+          },
+          "required": [],
+        },
+        {
+          "kind": "read",
+          "name": "ticket_detail",
+          "properties": {
+            "ticket": "string",
+          },
+          "required": [
+            "ticket",
+          ],
+        },
+        {
+          "kind": "propose",
+          "name": "propose_ticket_sync",
+          "properties": {
+            "project": "string",
+            "reason": "string",
+          },
+          "required": [
+            "reason",
+          ],
+        },
+        {
+          "kind": "read",
+          "name": "preview_start",
+          "properties": {
+            "add_projects": "string[]",
+            "branch": "string",
+            "project": "string",
+            "scope": "full|analyse|implement|test|review",
+            "ticket": "string",
+          },
+          "required": [],
+        },
+        {
+          "kind": "propose",
+          "name": "propose_dispatch",
+          "properties": {
+            "add_projects": "string[]",
+            "agent": "string",
+            "branch": "string",
+            "effort": "string",
+            "model": "string",
+            "project": "string",
+            "prompt": "string",
+            "reason": "string",
+            "scope": "full|analyse|implement|test|review",
+            "ticket": "string",
+          },
+          "required": [
+            "reason",
+          ],
+        },
+        {
+          "kind": "read",
+          "name": "list_agents",
+          "properties": {
+            "project": "string",
+          },
+          "required": [],
+        },
+        {
+          "kind": "read",
+          "name": "read_agent",
+          "properties": {
+            "name": "string",
+            "project": "string",
+          },
+          "required": [
+            "name",
+          ],
+        },
+        {
+          "kind": "propose",
+          "name": "propose_agent",
+          "properties": {
+            "description": "string",
+            "folder": "string",
+            "model": "string",
+            "name": "string",
+            "project": "string",
+            "prompt": "string",
+            "reason": "string",
+            "tools": "string[]",
+          },
+          "required": [
+            "name",
+            "description",
+            "prompt",
+            "reason",
+          ],
+        },
+        {
+          "kind": "notify",
+          "name": "notify_user",
+          "properties": {
+            "message": "string",
+          },
+          "required": [
+            "message",
+          ],
+        },
+        {
+          "kind": "note",
+          "name": "add_note",
+          "properties": {
+            "text": "string",
+            "ticket": "string",
+          },
+          "required": [
+            "text",
+          ],
+        },
+        {
+          "kind": "read",
+          "name": "list_notes",
+          "properties": {
+            "ticket": "string",
+          },
+          "required": [],
+        },
+        {
+          "kind": "read",
+          "name": "card_status",
+          "properties": {
+            "card": "string",
+          },
+          "required": [
+            "card",
+          ],
+        },
+      ]
+    `);
+  });
+
+  it('says in every description what happens when Dranops is not running', () => {
+    for (const tool of TOOLS) {
+      expect(tool.description.length, tool.name).toBeGreaterThan(40);
+      expect(tool.inputSchema.type).toBe('object');
+      expect(tool.inputSchema.additionalProperties).toBe(false);
+    }
+    expect(
+      TOOLS.filter((t) => t.kind === 'propose').every((t) => t.description.includes('card')),
+    ).toBe(true);
+    expect(new Set(TOOLS.map((t) => t.name)).size).toBe(TOOLS.length);
+  });
+});
+
+describe('checkToolArguments', () => {
+  const dispatch = findTool('propose_dispatch');
+  if (!dispatch) throw new Error('no propose_dispatch');
+
+  it('accepts what the schema allows', () => {
+    expect(
+      checkToolArguments(dispatch, {
+        ticket: 'API-1',
+        scope: 'review',
+        add_projects: ['DOC'],
+        reason: 'The branch is ready for a review.',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('says what is wrong, field by field', () => {
+    expect(checkToolArguments(dispatch, { ticket: 'API-1' })).toBe('"reason" is required.');
+    expect(checkToolArguments(dispatch, { reason: 'r', scope: 'deploy' })).toBe(
+      '"scope" must be one of: full, analyse, implement, test, review.',
+    );
+    expect(checkToolArguments(dispatch, { reason: 'r', add_projects: 'DOC' })).toBe(
+      '"add_projects" must be a list of texts.',
+    );
+    expect(checkToolArguments(dispatch, { reason: 3 })).toBe('"reason" must be a text.');
+    expect(checkToolArguments(dispatch, { reason: 'r', launch_now: true })).toBe(
+      '"launch_now" is not an argument of propose_dispatch.',
+    );
+    expect(checkToolArguments(dispatch, 'all')).toBe('The arguments must be an object.');
+  });
+});
