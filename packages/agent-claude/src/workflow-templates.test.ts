@@ -70,8 +70,21 @@ describe('shipped templates', () => {
         expect(allow).toContain(`Bash(${command} *)`);
       }
     }
-    for (const kind of ['analysis', 'plan', 'review', 'delivery'] as const) {
+    for (const kind of ['analysis', 'plan', 'delivery'] as const) {
       expect(stepPermissions(kind).allow?.some((rule) => rule.includes('test'))).toBe(false);
+    }
+  });
+
+  it('let the reviews run the tests, and every step filter what a command printed', () => {
+    for (const kind of ['review', 'security-review'] as const) {
+      expect(stepPermissions(kind).access).toBe('read');
+      expect(stepPermissions(kind).allow).toContain('Bash(npm test)');
+      expect(stepPermissions(kind).allow).toContain('Bash(node --test *)');
+    }
+    for (const kind of ['analysis', 'plan', 'implementation', 'review', 'delivery'] as const) {
+      for (const filter of ['grep', 'head', 'tail', 'wc']) {
+        expect(stepPermissions(kind).allow).toContain(`Bash(${filter} *)`);
+      }
     }
   });
 
