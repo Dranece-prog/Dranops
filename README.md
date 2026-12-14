@@ -64,13 +64,19 @@ dranops sessions --watch                      # agent sessions and what needs yo
 dranops watch --bell                          # one line each time a session needs you
 dranops seen <session-id-prefix>              # mark an answer as read
 dranops config language fr                    # language of the prompts Dranops writes
+dranops agent list                            # the agent CLI's agents: yours and each project's
+dranops agent proposals                       # agents worth creating; created only on request:
+dranops agent create <name> --proposed [--project <KEY>]
+dranops agent edit <name> --model sonnet      # changes only what is given
 ```
 
 `dranops --help` lists every command. Data is stored in `~/.dranops`, or in
 `DRANOPS_DATA_DIR`.
 
 Sessions are read from the agent CLI's local files; Dranops never writes to them
-and never edits your agent settings. A session started with `dranops start` also
+and never edits your agent settings. Agent definitions (`.claude/agents`) are
+written only by `dranops agent create`, which never replaces a file, and
+`dranops agent edit`, which keeps the fields Dranops does not know. A session started with `dranops start` also
 gets, for that session only, hooks and a status line that report its events to
 Dranops: this is how a pending permission request is seen. Your own hooks keep
 running and your own status line is still shown.

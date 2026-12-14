@@ -21,7 +21,8 @@ const agent = (name: string, place: KnownAgent['place']): KnownAgent => ({
 });
 
 describe('missingAgents', () => {
-  const projects = [project('p1', 'WEB', 'web-shop'), project('p2', 'API', 'api')];
+  const api = project('p2', 'API', 'api');
+  const projects = [project('p1', 'WEB', 'web-shop'), api];
 
   it('proposes an agent for each project without one, and each missing skill agent', () => {
     const proposals = missingAgents(
@@ -36,12 +37,12 @@ describe('missingAgents', () => {
   });
 
   it('writes what the proposed agents do, in the chosen language', () => {
-    const [api] = missingAgents([projects[1] as Project], [], 'en');
-    expect(api?.definition.description).toBe(
+    const [en] = missingAgents([api], [], 'en');
+    expect(en?.definition.description).toBe(
       'Develops in the project api (/work/api): reads its code, changes it and runs its tests.',
     );
-    expect(api?.definition.prompt).toContain('You develop in the project api.');
-    const [fr] = missingAgents([projects[1] as Project], [], 'fr');
+    expect(en?.definition.prompt).toContain('You develop in the project api.');
+    const [fr] = missingAgents([api], [], 'fr');
     expect(fr?.definition.prompt).toContain('Tu développes dans le projet api.');
   });
 
@@ -56,8 +57,8 @@ describe('missingAgents', () => {
 
   it('gives a free name when the proposed one is taken in the project', () => {
     const known = [agent('api-developer', { kind: 'user', environment: HOST })];
-    const [api] = missingAgents([projects[1] as Project], known, 'en');
-    expect(api?.definition.name).toBe('api-developer-2');
+    const [free] = missingAgents([api], known, 'en');
+    expect(free?.definition.name).toBe('api-developer-2');
   });
 
   it('turns a project key into a name the agent CLI accepts', () => {

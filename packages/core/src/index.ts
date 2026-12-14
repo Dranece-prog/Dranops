@@ -22,6 +22,8 @@ export * from './domain/project.js';
 export * from './domain/ticket.js';
 export * from './domain/scope.js';
 export * from './domain/pull-request.js';
+export * from './domain/agent.js';
+export * from './app/agents.js';
 export * from './store/collection.js';
 export * from './store/collections.js';
 export * from './app/projects.js';

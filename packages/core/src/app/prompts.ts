@@ -109,3 +109,104 @@ export function ticketPrompt(
     ...asked,
   ].join('\n\n');
 }
+
+/** The skill agents Dranops proposes. */
+export type SkillAgent = 'security-reviewer' | 'tester' | 'documenter';
+
+interface AgentTexts {
+  readonly projectDescription: (name: string, path: string) => string;
+  readonly projectPrompt: (name: string) => string;
+  readonly skills: Readonly<
+    Record<SkillAgent, { readonly description: string; readonly prompt: string }>
+  >;
+}
+
+// The descriptions stay in English whatever the language: the agent CLI reads
+// them to choose an agent, and the user reads them in Dranops' lists.
+const SKILL_DESCRIPTIONS: Readonly<Record<SkillAgent, string>> = {
+  'security-reviewer':
+    'Reviews a change for security: secrets, injections, permissions and unsafe input.',
+  tester: 'Writes and runs the tests of a change, and says what fails and why.',
+  documenter: 'Keeps the documentation in line with the code: user guides, comments, change notes.',
+};
+
+const projectDescription = (name: string, path: string) =>
+  `Develops in the project ${name} (${path}): reads its code, changes it and runs its tests.`;
+
+const AGENT_TEXTS: Readonly<Record<Language, AgentTexts>> = {
+  en: {
+    projectDescription,
+    projectPrompt: (name) =>
+      [
+        `You develop in the project ${name}.`,
+        'Read the code around a change before making it, follow the conventions you find, and keep the change small.',
+        'Run the tests that cover what you changed, and say plainly what you could not check.',
+      ].join('\n'),
+    skills: {
+      'security-reviewer': {
+        description: SKILL_DESCRIPTIONS['security-reviewer'],
+        prompt: [
+          'You review a change for security.',
+          'Look for secrets in code or logs, injections (command, SQL, path), missing permission checks and input used without validation.',
+          'For each finding, give the file and line, why it matters and how to fix it. Do not change files.',
+        ].join('\n'),
+      },
+      tester: {
+        description: SKILL_DESCRIPTIONS.tester,
+        prompt: [
+          'You test a change.',
+          'Write the tests it is missing, run the tests that cover it, and report what fails with the output.',
+          'Never weaken a test to make it pass.',
+        ].join('\n'),
+      },
+      documenter: {
+        description: SKILL_DESCRIPTIONS.documenter,
+        prompt: [
+          'You keep the documentation in line with the code.',
+          'Update the guides, comments and change notes a change affects, in the language they are written in.',
+          'Document what the code does, not what it was meant to do.',
+        ].join('\n'),
+      },
+    },
+  },
+  fr: {
+    projectDescription,
+    projectPrompt: (name) =>
+      [
+        `Tu développes dans le projet ${name}.`,
+        'Lis le code autour d’une modification avant de la faire, suis les conventions que tu trouves et garde la modification petite.',
+        'Lance les tests qui couvrent ce que tu as changé, et dis clairement ce que tu n’as pas pu vérifier.',
+      ].join('\n'),
+    skills: {
+      'security-reviewer': {
+        description: SKILL_DESCRIPTIONS['security-reviewer'],
+        prompt: [
+          'Tu relis une modification du point de vue de la sécurité.',
+          'Cherche les secrets dans le code ou les journaux, les injections (commande, SQL, chemin), les contrôles de droits manquants et les entrées utilisées sans validation.',
+          'Pour chaque problème, donne le fichier et la ligne, pourquoi il compte et comment le corriger. Ne modifie aucun fichier.',
+        ].join('\n'),
+      },
+      tester: {
+        description: SKILL_DESCRIPTIONS.tester,
+        prompt: [
+          'Tu testes une modification.',
+          'Écris les tests qui lui manquent, lance ceux qui la couvrent et rapporte ce qui échoue, avec la sortie.',
+          'N’affaiblis jamais un test pour le faire passer.',
+        ].join('\n'),
+      },
+      documenter: {
+        description: SKILL_DESCRIPTIONS.documenter,
+        prompt: [
+          'Tu tiens la documentation en accord avec le code.',
+          'Mets à jour les guides, commentaires et notes de version qu’une modification touche, dans la langue où ils sont écrits.',
+          'Documente ce que fait le code, pas ce qu’il devait faire.',
+        ].join('\n'),
+      },
+    },
+  },
+};
+
+/** The texts of the agents Dranops proposes, in a language. */
+export function agentTexts(language: Language): AgentTexts {
+  return AGENT_TEXTS[language];
+}

@@ -144,7 +144,7 @@ describe('agent create', () => {
     ).toBe(
       'An agent name is lower-case letters, digits and hyphens, starting with a letter: "Api" is not.',
     );
-    expect(ctx.lines).toEqual([]);
+    expect(Object.keys(ctx.agentFiles)).toEqual([]);
     ctx.errors.length = 0;
     expect(
       await run(

@@ -123,6 +123,19 @@ export interface Context {
     /** Removes the files of sessions silent for a day. */
     readonly cleanup: () => Promise<void>;
   };
+  /** The agent CLI's agent definition files. */
+  readonly definitions: {
+    /** The user's agents folder on that side; undefined when it cannot be reached. */
+    readonly userFolder: (environment: Environment) => Promise<string | undefined>;
+    /** The `.md` files under a folder, sub-folders included; none when it does not exist. */
+    readonly list: (folder: string) => Promise<readonly { file: string; text: string }[]>;
+    /** Writes a new file; refuses when it exists. */
+    readonly create: (file: string, text: string) => Promise<Result<void>>;
+    /** Replaces a file only while it still holds `before`. */
+    readonly replace: (file: string, before: string, text: string) => Promise<Result<void>>;
+    /** A text file given by the user, resolved against `cwd`; undefined when unreadable. */
+    readonly read: (file: string) => Promise<string | undefined>;
+  };
   readonly sleep: (ms: number) => Promise<void>;
   /** True once the user asked to stop a long-running command (Ctrl+C). */
   readonly stopRequested: () => boolean;
