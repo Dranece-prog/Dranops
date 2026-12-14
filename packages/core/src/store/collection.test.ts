@@ -5,7 +5,7 @@ import type { Instance } from '../domain/instance.js';
 import type { Project } from '../domain/project.js';
 import type { Ticket } from '../domain/ticket.js';
 import { decodeCollection, encodeCollection, type CollectionSpec } from './collection.js';
-import { instancesSpec, projectsSpec, ticketsSpec } from './collections.js';
+import { instancesSpec, notesSpec, projectsSpec, ticketsSpec } from './collections.js';
 
 const project: Project = {
   id: 'p1',
@@ -226,5 +226,28 @@ describe('instances collection', () => {
       ok: false,
       error: expect.stringContaining('instances: item 0: state:') as string,
     });
+  });
+});
+
+describe('notes collection', () => {
+  const note = {
+    id: 'n1',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    text: 'Rename the cart total.',
+    author: 'agent',
+    instanceId: 'child-1',
+    ticket: 'SHOP-2',
+  };
+
+  it('reads a note sent to an instance, delivered or not', () => {
+    const sent = { ...note, to: 'child-1', from: 'master-1' };
+    const delivered = { ...sent, deliveredAt: '2026-01-01T00:01:00.000Z' };
+    const text = JSON.stringify({ version: 2, items: [sent, delivered] });
+    expect(decodeCollection(notesSpec, text)).toEqual({ ok: true, value: [sent, delivered] });
+  });
+
+  it('reads the notes written before', () => {
+    const text = JSON.stringify({ version: 1, items: [note] });
+    expect(decodeCollection(notesSpec, text)).toEqual({ ok: true, value: [note] });
   });
 });

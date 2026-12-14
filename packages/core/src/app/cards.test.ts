@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import type { Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
-import { cardStatusText, decideCard, notesFor, proposalCard } from './cards.js';
+import {
+  cardStatusText,
+  decideCard,
+  markDelivered,
+  notesFor,
+  notesToDeliver,
+  proposalCard,
+} from './cards.js';
 
 const NOW = '2026-01-01T10:00:00.000Z';
 
@@ -98,5 +105,39 @@ describe('notesFor', () => {
   it("gives a ticket's notes, or an instance's, newest first", () => {
     expect(notesFor(notes, { ticket: 'API-1' }).map((n) => n.id)).toEqual(['b', 'a']);
     expect(notesFor(notes, { instanceId: 'i2' }).map((n) => n.id)).toEqual(['c']);
+  });
+});
+
+describe('notesToDeliver', () => {
+  const note = (id: string, createdAt: string, extra: Partial<Note> = {}): Note => ({
+    id,
+    createdAt,
+    text: `text of ${id}`,
+    author: 'agent',
+    ...extra,
+  });
+  const notes = [
+    note('n3', '2026-01-01T10:03:00.000Z', { to: 'child-1', instanceId: 'child-1' }),
+    note('n1', '2026-01-01T10:01:00.000Z', { to: 'child-1', instanceId: 'child-1' }),
+    note('n2', '2026-01-01T10:02:00.000Z', { to: 'child-2', instanceId: 'child-2' }),
+    note('n0', '2026-01-01T10:00:00.000Z', {
+      to: 'child-1',
+      instanceId: 'child-1',
+      deliveredAt: '2026-01-01T10:00:30.000Z',
+    }),
+    note('n4', '2026-01-01T10:04:00.000Z', { instanceId: 'child-1' }),
+  ];
+
+  it('gives the notes sent to an instance and not delivered yet, oldest first', () => {
+    expect(notesToDeliver(notes, 'child-1').map((n) => n.id)).toEqual(['n1', 'n3']);
+    expect(notesToDeliver(notes, 'child-9')).toEqual([]);
+  });
+
+  it('marks notes delivered once, leaving the others as they are', () => {
+    const marked = markDelivered(notes, ['n1', 'n0'], NOW);
+    expect(marked.find((n) => n.id === 'n1')?.deliveredAt).toBe(NOW);
+    expect(marked.find((n) => n.id === 'n0')?.deliveredAt).toBe('2026-01-01T10:00:30.000Z');
+    expect(marked.find((n) => n.id === 'n3')?.deliveredAt).toBeUndefined();
+    expect(notesToDeliver(marked, 'child-1').map((n) => n.id)).toEqual(['n3']);
   });
 });

@@ -217,6 +217,34 @@ describe('the tool catalog', () => {
             "card",
           ],
         },
+        {
+          "kind": "read",
+          "name": "list_children",
+          "properties": {},
+          "required": [],
+        },
+        {
+          "kind": "read",
+          "name": "child_detail",
+          "properties": {
+            "child": "string",
+          },
+          "required": [
+            "child",
+          ],
+        },
+        {
+          "kind": "note",
+          "name": "send_child_note",
+          "properties": {
+            "child": "string",
+            "text": "string",
+          },
+          "required": [
+            "child",
+            "text",
+          ],
+        },
       ]
     `);
   });
@@ -244,6 +272,20 @@ describe('the workflow tools', () => {
       required: ['step', 'reason'],
     });
     expect(TOOLS.some((t) => t.name.includes('automatic'))).toBe(false);
+  });
+});
+
+describe('the master tools', () => {
+  it('read the children through their summaries, and send a note that waits until they are free', () => {
+    expect(findTool('list_children')?.description).toContain('never their transcripts');
+    expect(findTool('child_detail')?.description).toContain('step reports');
+    expect(findTool('send_child_note')?.description).toContain('when it is not working');
+    // A master proposes a dispatch like any session: no tool of its own starts anything.
+    expect(TOOLS.filter((t) => t.name.includes('child')).map((t) => t.kind)).toEqual([
+      'read',
+      'read',
+      'note',
+    ]);
   });
 });
 
