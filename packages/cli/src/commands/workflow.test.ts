@@ -184,6 +184,22 @@ describe('start with a workflow', () => {
     );
   });
 
+  it('starts the session again, with the ticket, when the first launch left before it started', async () => {
+    const ctx = await setup();
+    // The agent CLI left at once, as when the user does not trust the folder.
+    ctx.sessionStarts = false;
+    await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial');
+    const id = (await instance(ctx)).id;
+    ctx.sessionStarts = true;
+    agentReports(ctx, () => done);
+    await ok(ctx, 'step', id);
+    const [first, again, next] = ctx.launches.map((l) => l.request);
+    expect(again).toMatchObject({ mode: 'start', sessionId: first?.sessionId });
+    expect(again?.prompt?.startsWith('Work on ticket API-1: Rate limit')).toBe(true);
+    expect(again?.prompt).toContain('Step analysis: analyse the ticket');
+    expect(next?.mode).toBe('resume');
+  });
+
   it("takes the user's modes and models from the card as their own choices", async () => {
     const ctx = await setup();
     agentReports(ctx, () => done);

@@ -99,6 +99,11 @@ export interface TestContext extends Context {
   onAgentFileRead?: (file: string) => void;
   /** Runs while a launched session is open, as the agent would (a step reporting through the tools). */
   duringLaunch?: (request: LaunchRequest, instanceId: string) => Promise<void>;
+  /**
+   * False: a launch leaves without starting its session, as when the user does
+   * not trust the folder; no SessionStart event is left. True by default.
+   */
+  sessionStarts?: boolean;
   readonly launches: {
     request: LaunchRequest;
     cwd: string;
@@ -307,6 +312,12 @@ export function testContext({
           ts: '2026-01-01T00:00:00.000Z',
           instance: where.instanceId,
         }));
+      } else if (ctx.sessionStarts !== false) {
+        // An interactive session that starts leaves its SessionStart, like the real hooks.
+        eventsNow[request.sessionId] = [
+          ...(eventsNow[request.sessionId] ?? []),
+          { event: 'SessionStart', ts: '2026-01-01T00:00:00.000Z', instance: where.instanceId },
+        ];
       }
       launches.push({
         request,
