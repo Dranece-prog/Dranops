@@ -37,7 +37,7 @@ describe('CardsStrip', () => {
       <CardsStrip cards={[DISPATCH, AGENT]} t={en} onReview={noop} onReject={noop} />,
     );
     expect(markup).toContain('Proposed by agents');
-    expect(markup).toContain('<span class="badge">2</span>');
+    expect(markup).toContain('<span class="badge" data-data="">2</span>');
     expect(markup).toContain('Start a session');
     expect(markup).toContain('API-1 · Rate limit the login endpoint');
     expect(markup).toContain('The fix is ready for review.');

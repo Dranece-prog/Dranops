@@ -68,7 +68,10 @@ export function CardsStrip({
   return (
     <section className="cards" aria-label={t('cards.heading')}>
       <h2>
-        {t('cards.heading')} <span className="badge">{cards.length}</span>
+        {t('cards.heading')}{' '}
+        <span className="badge" data-data="">
+          {cards.length}
+        </span>
       </h2>
       <ul>
         {cards.map((card) => (
