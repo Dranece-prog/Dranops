@@ -72,7 +72,17 @@ export function withWorkflows(
 ): InstanceView[] {
   return views.map((view) => {
     const workflow = workflows.find((w) => w.instanceId === view.instanceId);
-    return workflow ? { ...view, workflow: workflowView(workflow) } : view;
+    if (!workflow) return view;
+    const shown = { ...view, workflow: workflowView(workflow) };
+    // A step waiting at its gate needs the user, unless the agent asks something itself.
+    const waiting = workflow.steps.find((s) => s.state === 'waiting');
+    if (!waiting || view.status.startsWith('needs-you')) return shown;
+    const opened = workflow.events.filter((e) => e.stepId === waiting.id).at(-1)?.at;
+    return {
+      ...shown,
+      status: 'needs-you:question',
+      ...(opened !== undefined ? { since: opened } : {}),
+    };
   });
 }
 
