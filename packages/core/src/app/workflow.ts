@@ -68,6 +68,7 @@ export function applyTemplate(
       runs: 0,
     })),
     events: [],
+    ...(options.scope !== 'full' ? { scope: options.scope } : {}),
   });
 }
 

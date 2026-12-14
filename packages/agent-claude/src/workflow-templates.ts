@@ -1,4 +1,5 @@
 import type {
+  JobScope,
   StepKind,
   StepMode,
   StepPermissions,
@@ -80,9 +81,13 @@ const MODEL: Record<StepKind, (typeof MODELS)[number]> = {
   custom: 'sonnet',
 };
 
-/** The permissions a step of this kind runs with: a template's editor does not choose them. */
-export function stepPermissions(kind: StepKind): StepPermissions {
-  return PERMISSIONS[kind];
+/**
+ * The permissions a step of this kind runs with: a template's editor does not
+ * choose them. In a job that only tests, the tests step runs the tests and
+ * changes nothing.
+ */
+export function stepPermissions(kind: StepKind, scope?: JobScope): StepPermissions {
+  return scope === 'test' && kind === 'unit-tests' ? PERMISSIONS.review : PERMISSIONS[kind];
 }
 
 /** The model a new step of this kind starts on. */
