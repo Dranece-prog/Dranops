@@ -155,6 +155,23 @@ export function startStep(workflow: Workflow, stepId: string, now: string): Resu
   );
 }
 
+/** The step's session ended without a report: it waits to run again, its run counted. */
+export function interruptStep(workflow: Workflow, stepId: string, now: string): Result<Workflow> {
+  const found = find(workflow, stepId);
+  if (!found.ok) return found;
+  const step = found.value;
+  if (step.state !== 'running') return fail(`The step ${stepId} is not running.`);
+  return ok(
+    changed(
+      workflow,
+      step,
+      { state: 'pending' },
+      [{ by: 'engine', kind: 'report', value: 'interrupted' }],
+      now,
+    ),
+  );
+}
+
 /** A human step's gate opens: a card waits for the user. */
 export function openGate(workflow: Workflow, stepId: string, now: string): Result<Workflow> {
   const found = find(workflow, stepId);

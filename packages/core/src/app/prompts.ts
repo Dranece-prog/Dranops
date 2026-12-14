@@ -3,6 +3,7 @@
 import type { JobScope } from '../domain/scope.js';
 import type { Language } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
+import type { StepKind, TemplateStep } from '../domain/workflow.js';
 
 /** Beyond this a description is cut: a command line on Windows holds 32,767 characters. */
 export const MAX_TICKET_BODY = 20_000;
@@ -107,6 +108,88 @@ export function ticketPrompt(
     `${description}\n${source}`,
     ...(otherFolders.length > 0 ? [`${texts.otherFolders}\n${folders}`] : []),
     ...asked,
+  ].join('\n\n');
+}
+
+interface StepTexts {
+  readonly step: (id: string, instruction: string) => string;
+  readonly kinds: Readonly<Record<Exclude<StepKind, 'custom'>, string>>;
+  readonly again: string;
+  readonly report: string;
+  readonly rework: string;
+}
+
+const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
+  en: {
+    step: (id, instruction) => `Step ${id}: ${instruction}`,
+    kinds: {
+      analysis:
+        'analyse the ticket and the code it concerns: what has to change, the risks, and how hard it is. Do not change any file.',
+      plan: 'write the plan of the change, in the order you would make it, with the files it touches and how it will be tested. Do not change any file yet.',
+      implementation:
+        'make the change, following the plan agreed earlier in this conversation. Keep it small, run the tests that cover it, and commit it on the current branch.',
+      'unit-tests':
+        'write or complete the unit tests of the change, run them, and commit them on the current branch.',
+      review:
+        'review the changes made on this branch, compared with its base branch, and list the problems, most serious first. Do not change any file.',
+      'security-review':
+        'review the changes made on this branch for security: secrets, injections, permissions and unsafe input. Do not change any file.',
+      'manual-test': 'the user tests the change by hand.',
+      delivery: 'deliver the work: push the branch to its remote. Do nothing else.',
+    },
+    again: 'This step runs again. Work from this:',
+    report:
+      'When the step is done, call the tool mcp__dranops__step_report with outcome "done" and a short summary; if you cannot do it, outcome "failed" with the reason. Do not go on to the next step: Dranops starts it.',
+    rework: 'If the work must change, report outcome "rework" and say what to change.',
+  },
+  fr: {
+    step: (id, instruction) => `Étape ${id} : ${instruction}`,
+    kinds: {
+      analysis:
+        'analyse le ticket et le code qu’il concerne : ce qui doit changer, les risques, et la difficulté. Ne modifie aucun fichier.',
+      plan: 'écris le plan du changement, dans l’ordre où tu le ferais, avec les fichiers qu’il touche et la façon de le tester. Ne modifie encore aucun fichier.',
+      implementation:
+        'fais le changement en suivant le plan convenu plus haut dans cette conversation. Garde-le petit, lance les tests qui le couvrent, et commite-le sur la branche courante.',
+      'unit-tests':
+        'écris ou complète les tests unitaires du changement, lance-les, et commite-les sur la branche courante.',
+      review:
+        'relis les changements faits sur cette branche, par rapport à sa branche de base, et liste les problèmes, les plus graves d’abord. Ne modifie aucun fichier.',
+      'security-review':
+        'relis les changements faits sur cette branche du point de vue de la sécurité : secrets, injections, permissions et entrées non sûres. Ne modifie aucun fichier.',
+      'manual-test': 'l’utilisateur teste le changement à la main.',
+      delivery: 'livre le travail : pousse la branche sur son dépôt distant. Ne fais rien d’autre.',
+    },
+    again: 'Cette étape tourne à nouveau. Pars de ceci :',
+    report:
+      'Quand l’étape est faite, appelle l’outil mcp__dranops__step_report avec outcome "done" et un court résumé ; si tu ne peux pas la faire, outcome "failed" avec la raison. Ne passe pas à l’étape suivante : Dranops la lance.',
+    rework: 'Si le travail doit changer, rapporte outcome "rework" et dis quoi changer.',
+  },
+};
+
+const REWORKING: readonly StepKind[] = ['review', 'security-review'];
+
+/**
+ * The message that starts a workflow step: the ticket on the job's first step,
+ * what the step does, what to work from when it runs again, and how to report.
+ */
+export function stepPrompt(
+  step: Pick<TemplateStep, 'id' | 'kind' | 'prompt'>,
+  options: {
+    readonly language?: Language;
+    /** The ticket's prompt, on the job's first step. */
+    readonly ticket?: string;
+    /** A rework's comment or the failure, when the step runs again. */
+    readonly feedback?: string;
+  } = {},
+): string {
+  const texts = STEP_TEXTS[options.language ?? 'en'];
+  const instruction = step.kind === 'custom' ? (step.prompt ?? '') : texts.kinds[step.kind];
+  const report = REWORKING.includes(step.kind) ? `${texts.report} ${texts.rework}` : texts.report;
+  return [
+    ...(options.ticket !== undefined ? [options.ticket] : []),
+    texts.step(step.id, instruction),
+    ...(options.feedback !== undefined ? [`${texts.again}\n${options.feedback}`] : []),
+    report,
   ].join('\n\n');
 }
 

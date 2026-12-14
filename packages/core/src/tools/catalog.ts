@@ -16,8 +16,11 @@ export interface ToolProperty {
 export interface ToolDefinition {
   readonly name: string;
   readonly description: string;
-  /** `read` answers from what Dranops knows; `propose` makes a card; `note` and `notify` record or tell. */
-  readonly kind: 'read' | 'propose' | 'note' | 'notify';
+  /**
+   * `read` answers from what Dranops knows; `propose` makes a card; `note` and
+   * `notify` record or tell; `workflow` reports on the step a session runs.
+   */
+  readonly kind: 'read' | 'propose' | 'note' | 'notify' | 'workflow';
   readonly inputSchema: {
     readonly type: 'object';
     readonly properties: Readonly<Record<string, ToolProperty>>;
@@ -185,6 +188,29 @@ export const TOOLS: readonly ToolDefinition[] = [
     'read',
     'Reads the notes written on a ticket, or on this instance, newest first.',
     { ticket: text('A ticket code; absent: this instance’s notes.') },
+  ),
+  tool(
+    'step_report',
+    'workflow',
+    'Reports the end of the workflow step this session runs, as its prompt asks. Dranops then starts the next step, or waits for the user at a gate: stop after reporting.',
+    {
+      outcome: text(
+        '"done" when the step did its work; "failed" when it could not, saying why; "rework" (reviews only) when the work must change, saying what; "needs-input" when you asked the user something in the session.',
+        ['done', 'failed', 'rework', 'needs-input'],
+      ),
+      summary: text('What was done or found, for the user and the next steps: a few sentences.'),
+    },
+    ['outcome', 'summary'],
+  ),
+  tool(
+    'step_require_human',
+    'workflow',
+    'Makes an automatic step of this workflow (this one or a later one) wait for the user, when you see a risk the user should judge: it then stops at a gate. Use it for a real risk, not by habit. No tool makes a step automatic: only the user does.',
+    {
+      step: text('The step to make human, as named in the workflow.'),
+      reason: text('The risk, in one or two sentences, for the user who decides.'),
+    },
+    ['step', 'reason'],
   ),
   tool(
     'card_status',

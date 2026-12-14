@@ -169,6 +169,30 @@ describe('the tool catalog', () => {
           "required": [],
         },
         {
+          "kind": "workflow",
+          "name": "step_report",
+          "properties": {
+            "outcome": "done|failed|rework|needs-input",
+            "summary": "string",
+          },
+          "required": [
+            "outcome",
+            "summary",
+          ],
+        },
+        {
+          "kind": "workflow",
+          "name": "step_require_human",
+          "properties": {
+            "reason": "string",
+            "step": "string",
+          },
+          "required": [
+            "step",
+            "reason",
+          ],
+        },
+        {
           "kind": "read",
           "name": "card_status",
           "properties": {
@@ -204,7 +228,7 @@ describe('the workflow tools', () => {
     expect(findTool('step_require_human')?.inputSchema).toMatchObject({
       required: ['step', 'reason'],
     });
-    expect(TOOLS.some((t) => /automatic/.test(t.name))).toBe(false);
+    expect(TOOLS.some((t) => t.name.includes('automatic'))).toBe(false);
   });
 });
 
