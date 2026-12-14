@@ -1,0 +1,102 @@
+import type {
+  StepKind,
+  StepMode,
+  StepPermissions,
+  TemplateStep,
+  WorkflowTemplate,
+} from '@dranops/core';
+
+/**
+ * The agent CLI's models, from the cheapest to the most capable: a step that
+ * fails runs again on the next one. Only this adapter knows their names.
+ */
+export const MODELS = ['haiku', 'sonnet', 'opus', 'fable'] as const;
+
+/** Reading the history and the changes, never changing them. */
+const GIT_READ = ['Bash(git log *)', 'Bash(git diff *)', 'Bash(git show *)', 'Bash(git status *)'];
+
+/** The narrowest permissions that let each kind of step finish without a question. */
+const PERMISSIONS: Record<StepKind, StepPermissions> = {
+  analysis: { access: 'read', allow: GIT_READ },
+  plan: { access: 'read', allow: GIT_READ },
+  implementation: {
+    access: 'edit',
+    allow: [...GIT_READ, 'Bash(git add *)', 'Bash(git commit *)'],
+  },
+  'unit-tests': {
+    access: 'edit',
+    allow: [...GIT_READ, 'Bash(git add *)', 'Bash(git commit *)'],
+  },
+  review: { access: 'read', allow: GIT_READ },
+  'security-review': { access: 'read', allow: GIT_READ },
+  'manual-test': { access: 'read' },
+  delivery: { access: 'read', allow: [...GIT_READ, 'Bash(git push *)'] },
+  custom: { access: 'read', allow: GIT_READ },
+};
+
+/** Steps of judgement keep a capable model; the others start on a cheaper one and are raised on failure. */
+const MODEL: Record<StepKind, (typeof MODELS)[number]> = {
+  analysis: 'opus',
+  plan: 'opus',
+  implementation: 'sonnet',
+  'unit-tests': 'sonnet',
+  review: 'opus',
+  'security-review': 'opus',
+  'manual-test': 'sonnet',
+  delivery: 'sonnet',
+  custom: 'sonnet',
+};
+
+const step = (kind: StepKind, mode: StepMode): TemplateStep => ({
+  id: kind,
+  kind,
+  mode,
+  permissions: PERMISSIONS[kind],
+  model: MODEL[kind],
+});
+
+/** The templates Dranops ships, per complexity; the user can edit or replace them. */
+export const SHIPPED_TEMPLATES: readonly WorkflowTemplate[] = [
+  {
+    id: 'shipped-trivial',
+    name: 'Trivial fix',
+    description: 'A small, well understood change: only the delivery waits for you.',
+    version: 1,
+    steps: [
+      step('analysis', 'auto'),
+      step('plan', 'auto'),
+      step('implementation', 'auto'),
+      step('review', 'auto'),
+      step('delivery', 'human'),
+    ],
+  },
+  {
+    id: 'shipped-standard',
+    name: 'Standard',
+    description: 'You approve the plan and the delivery; the rest runs by itself.',
+    version: 1,
+    steps: [
+      step('analysis', 'auto'),
+      step('plan', 'human'),
+      step('implementation', 'auto'),
+      step('unit-tests', 'auto'),
+      step('review', 'auto'),
+      step('delivery', 'human'),
+    ],
+  },
+  {
+    id: 'shipped-critical',
+    name: 'Critical',
+    description: 'You approve the plan, both reviews and the delivery.',
+    version: 1,
+    steps: [
+      step('analysis', 'auto'),
+      step('plan', 'human'),
+      step('implementation', 'auto'),
+      step('unit-tests', 'auto'),
+      step('review', 'human'),
+      step('security-review', 'human'),
+      step('delivery', 'human'),
+    ],
+  },
+];

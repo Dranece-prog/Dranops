@@ -25,6 +25,8 @@ export * from './domain/pull-request.js';
 export * from './domain/agent.js';
 export * from './domain/card.js';
 export * from './domain/note.js';
+export * from './domain/workflow.js';
+export * from './app/workflow.js';
 export * from './app/cards.js';
 export * from './app/agents.js';
 export * from './store/collection.js';

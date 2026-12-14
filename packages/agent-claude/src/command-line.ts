@@ -7,13 +7,18 @@ export function isEffortLevel(value: string): value is (typeof EFFORT_LEVELS)[nu
   return (EFFORT_LEVELS as readonly string[]).includes(value);
 }
 
+/** What a read-only step may use: reading files, and Dranops' tools. */
+const READ_TOOLS = ['Read', 'Glob', 'Grep'];
+/** Dranops' own tools, which every step needs to report. */
+const DRANOPS_TOOLS = 'mcp__dranops';
+
 /** The cheapest model of the agent CLI, for sessions whose answer does not matter. */
 const CHEAPEST_MODEL = 'haiku';
 
 /**
  * Arguments for the agent CLI, passed to it as a list (no shell, so no quoting).
- * `--mcp-config` and `--add-dir` take several values, so they come after every
- * other option, and `--` ends the options before the prompt. The user's own
+ * `--mcp-config`, `--allowedTools` and `--add-dir` take several values, so they
+ * come after every other option, and `--` ends the options before the prompt. The user's own
  * tool servers stay: Dranops' is added, never the only one.
  */
 export function agentArguments(request: LaunchRequest): string[] {
@@ -30,7 +35,22 @@ export function agentArguments(request: LaunchRequest): string[] {
     args.push('--agents', JSON.stringify(request.agents));
   }
   if (request.effort !== undefined) args.push('--effort', request.effort);
+  const permissions = request.permissions;
+  if (permissions !== undefined) {
+    // Read-only refuses what is not allowed, without asking: an automatic
+    // step never stops on a question. An editing step edits without asking.
+    const read = permissions.access === 'read';
+    args.push('--permission-mode', read ? 'dontAsk' : 'acceptEdits');
+  }
   if (request.mcpConfig !== undefined) args.push('--mcp-config', request.mcpConfig);
+  if (permissions !== undefined) {
+    args.push(
+      '--allowedTools',
+      ...(permissions.access === 'read' ? READ_TOOLS : []),
+      ...(permissions.allow ?? []),
+      DRANOPS_TOOLS,
+    );
+  }
   if (request.extraDirs !== undefined && request.extraDirs.length > 0) {
     args.push('--add-dir', ...request.extraDirs);
   }

@@ -1,3 +1,5 @@
+import type { StepPermissions } from '../domain/workflow.js';
+
 /** An agent definition handed to the session at launch, by its name. */
 export interface LaunchAgent {
   readonly description: string;
@@ -23,6 +25,8 @@ export interface LaunchRequest {
   readonly effort?: string;
   /** A tool-server configuration file to load, as the agent CLI sees its path. */
   readonly mcpConfig?: string;
+  /** A workflow step's permissions; absent, the user's own settings apply. */
+  readonly permissions?: StepPermissions;
   /** Extra folders the session may work in (the other projects of a ticket). */
   readonly extraDirs?: readonly string[];
   readonly prompt?: string;
