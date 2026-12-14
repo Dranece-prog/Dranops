@@ -76,6 +76,16 @@ describe('a card as the form it opens', () => {
     });
   });
 
+  it('starts the child of the master that proposed it, under that master', () => {
+    expect(cardChoice({ ...DISPATCH, fromKey: 'm1', fromMaster: true })).toEqual({
+      ticket: 'API-1',
+      scope: 'review',
+      addProjects: ['DOCS'],
+      master: 'm1',
+    });
+    expect(cardChoice({ ...DISPATCH, fromKey: 'i1' })).not.toHaveProperty('master');
+  });
+
   it('fills the agent form', () => {
     expect(cardDraft(AGENT)).toEqual({
       name: 'api-reviewer',

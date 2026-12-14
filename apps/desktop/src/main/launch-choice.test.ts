@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cleanChoice, parsePreview, startArgs } from './launch-choice.js';
+import { cleanChoice, commandArgs, parsePreview, startArgs } from './launch-choice.js';
 
 describe('cleanChoice', () => {
   it('keeps what the window may ask for, trimmed, and drops the rest', () => {
@@ -133,6 +133,64 @@ describe('a workflow on the card', () => {
       'implementation=opus',
       '--step-model',
       'review=fable',
+    ]);
+  });
+});
+
+describe('the sessions that coordinate', () => {
+  it('keeps a role, its feature and tickets, and the master of a child; drops a role that works', () => {
+    expect(
+      cleanChoice({
+        role: 'master',
+        feature: ' Faster checkout ',
+        tickets: ['WEB-1', ' ', 'WEB-2'],
+        master: 'm1',
+      }),
+    ).toEqual({
+      role: 'master',
+      feature: 'Faster checkout',
+      tickets: ['WEB-1', 'WEB-2'],
+      master: 'm1',
+    });
+    expect(cleanChoice({ role: 'specialist', feature: 'x' })).toEqual({ feature: 'x' });
+  });
+
+  it('starts the orchestrator, a master over its tickets, or a child of a master', () => {
+    expect(commandArgs('id1', { role: 'orchestrator', model: 'haiku' })).toEqual([
+      'orchestrator',
+      '--id',
+      'id1',
+      '--model',
+      'haiku',
+    ]);
+    expect(
+      commandArgs('id1', {
+        role: 'master',
+        feature: 'Faster checkout',
+        tickets: ['WEB-1', 'WEB-2'],
+        effort: 'low',
+      }),
+    ).toEqual([
+      'master',
+      'start',
+      'Faster checkout',
+      '--ticket',
+      'WEB-1',
+      '--ticket',
+      'WEB-2',
+      '--id',
+      'id1',
+      '--effort',
+      'low',
+    ]);
+    expect(commandArgs('id1', { ticket: 'WEB-3', master: 'm1' })).toEqual([
+      'start',
+      '--id',
+      'id1',
+      '--ticket',
+      'WEB-3',
+      '--master',
+      'm1',
     ]);
   });
 });

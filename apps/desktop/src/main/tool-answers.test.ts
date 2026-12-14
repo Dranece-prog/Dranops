@@ -269,3 +269,64 @@ describe('the workflow tools', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 });
+
+describe('the tools of a master', () => {
+  it('list its children with where each stands, and refuse a session that is no master', async () => {
+    const { ask } = setup();
+    const listed = json((await ask('list_children', {}, 'demo-0007')).text);
+    expect(listed).toMatchObject({
+      feature: 'Checkout redesign',
+      tickets: ['WEB-1', 'WEB-2'],
+      status: 'working',
+      children: [
+        { child: 'WEB-1', instance: 'demo-0001', standing: 'working', project: 'WEB' },
+        { child: 'WEB-2', instance: 'demo-0004', standing: 'idle', status: 'sleeping' },
+      ],
+    });
+    expect(await ask('list_children', {}, 'demo-0001')).toEqual({
+      text: 'Only a master has children: this session is not one.',
+      isError: true,
+    });
+    expect(await ask('list_children', {})).toMatchObject({ isError: true });
+  });
+
+  it("read one child: its workflow's reports and its ticket's notes", async () => {
+    const { ask } = setup();
+    await ask('add_note', { text: 'The layout test passes.' }, 'demo-0001');
+    const detail = json((await ask('child_detail', { child: 'web-1' }, 'demo-0007')).text);
+    expect(detail).toMatchObject({
+      child: 'WEB-1',
+      instance: 'demo-0001',
+      status: 'working',
+      notes: [{ text: 'The layout test passes.', ticket: 'WEB-1' }],
+    });
+    expect(await ask('child_detail', { child: 'API-1' }, 'demo-0007')).toEqual({
+      text: 'API-1 is not a child of this master: its children are WEB-1 and WEB-2.',
+      isError: true,
+    });
+  });
+
+  it('send a note to a child, kept until it reaches its session', async () => {
+    const { ask, source } = setup();
+    const answer = await ask(
+      'send_child_note',
+      { child: 'WEB-2', text: 'WEB-1 moved the button styles.' },
+      'demo-0007',
+    );
+    expect(answer.text).toBe(
+      'Noted for WEB-2: it reaches its session when the session is not working.',
+    );
+    expect(await source.notes()).toEqual([
+      {
+        id: 'note-1',
+        createdAt: '2026-01-01T10:00:00.000Z',
+        text: 'WEB-1 moved the button styles.',
+        author: 'agent',
+        instanceId: 'demo-0004',
+        ticket: 'WEB-2',
+        to: 'demo-0004',
+        from: 'demo-0007',
+      },
+    ]);
+  });
+});
