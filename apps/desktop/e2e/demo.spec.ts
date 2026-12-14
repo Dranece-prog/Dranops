@@ -399,3 +399,16 @@ test("an agent's proposals wait for the user, who reviews, approves or rejects t
   await dispatch.getByRole('button', { name: 'Reject' }).click();
   await expect(page.locator('.cards')).toHaveCount(0);
 });
+
+test("a ticket's session runs as the project manager unless the user starts without it", async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.ticket-row', { hasText: 'WEB-2' }).click();
+  await page.locator('.ticket-detail').getByRole('button', { name: 'Start a session' }).click();
+  const card = page.getByRole('dialog', { name: 'Start a session' });
+  await expect(card.locator('.preview')).toContainText('Runs as the agent project-manager.');
+  await card.getByLabel('Without the project manager').check();
+  await expect(card.locator('.preview')).not.toContainText('project-manager');
+  await card.getByLabel('Job', { exact: true }).selectOption('review');
+  await card.getByLabel('Without the project manager').waitFor({ state: 'detached' });
+});

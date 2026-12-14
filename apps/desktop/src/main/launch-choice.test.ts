@@ -34,6 +34,8 @@ describe('cleanChoice', () => {
     expect(cleanChoice({ scope: 'deploy', effort: 'huge', noBranch: true })).toEqual({
       noBranch: true,
     });
+    expect(cleanChoice({ noManager: true })).toEqual({ noManager: true });
+    expect(cleanChoice({ noManager: 'yes' })).toEqual({});
     expect(cleanChoice(null)).toEqual({});
   });
 });
@@ -78,6 +80,11 @@ describe('startArgs', () => {
       '--scope',
       'test',
     ]);
+    expect(startArgs({ ticket: 'API-1', noManager: true })).toEqual([
+      '--ticket',
+      'API-1',
+      '--no-manager',
+    ]);
   });
 });
 
@@ -101,6 +108,9 @@ describe('parsePreview', () => {
       blockers: [],
     });
     expect(parsePreview(printed)).toEqual(JSON.parse(printed));
+    const managed = JSON.stringify({ ...JSON.parse(printed), agent: 'project-manager' });
+    expect(parsePreview(managed)?.agent).toBe('project-manager');
+    expect(parsePreview(JSON.stringify({ ...JSON.parse(printed), agent: 3 }))).toBeUndefined();
   });
 
   it('refuses anything else', () => {
