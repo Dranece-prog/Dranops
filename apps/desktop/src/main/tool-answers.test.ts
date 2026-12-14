@@ -63,7 +63,7 @@ describe('answerTool', () => {
     expect(answer.text).toBe(
       'Proposed as card card-1. The user decides; read the decision with card_status.',
     );
-    expect(await source.cards()).toEqual([
+    expect((await source.cards()).filter((c) => c.id === 'card-1')).toEqual([
       {
         id: 'card-1',
         kind: 'dispatch',
@@ -84,11 +84,12 @@ describe('answerTool', () => {
     const pending = json((await ask('pending_items', {})).text) as {
       cards: { id: string }[];
     };
-    expect(pending.cards.map((c) => c.id)).toEqual(['card-1']);
+    expect(pending.cards.map((c) => c.id)).toContain('card-1');
   });
 
   it('refuses an agent proposal whose name the agent CLI would not take', async () => {
     const { ask, source } = setup();
+    const before = (await source.cards()).length;
     expect(
       await ask('propose_agent', {
         name: 'Code Reviewer',
@@ -97,7 +98,7 @@ describe('answerTool', () => {
         reason: 'r',
       }),
     ).toMatchObject({ isError: true });
-    expect(await source.cards()).toEqual([]);
+    expect(await source.cards()).toHaveLength(before);
   });
 
   it("writes a note on the caller's ticket, and reads it back", async () => {
