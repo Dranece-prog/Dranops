@@ -97,6 +97,30 @@ describe('instance list', () => {
     );
   });
 
+  it('says which step of a workflow waits for the user', () => {
+    const gate = view('g', 'needs-you:question', {
+      ticketId: 'API-1',
+      workflow: {
+        stage: 'review',
+        next: 'wait',
+        steps: [
+          {
+            id: 'review',
+            kind: 'review',
+            mode: 'human',
+            state: 'waiting',
+            modeBy: 'template',
+            runs: 1,
+          },
+        ],
+      },
+    });
+    const html = renderToStaticMarkup(
+      <InstanceDetail instance={gate} now={NOW} t={en} onOpenTerminal={() => undefined} />,
+    );
+    expect(html).toContain('step review waits for your decision');
+  });
+
   it('lists what needs the user by the oldest wait first, whatever the reason', () => {
     const shown = list([
       view('p', 'needs-you:permission', { ticketId: 'WEB-3', since: '2026-01-01T09:59:00.000Z' }),

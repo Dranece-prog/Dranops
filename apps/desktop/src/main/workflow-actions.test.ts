@@ -1,7 +1,7 @@
 import { SHIPPED_TEMPLATES } from '@dranops/agent-claude';
 import { describe, expect, it } from 'vitest';
 
-import type { TemplateDraft } from '../shared/contract.js';
+import type { InstanceView, TemplateDraft } from '../shared/contract.js';
 import { demoSource } from './demo-source.js';
 import {
   approveWorkflowCard,
@@ -12,6 +12,7 @@ import {
   setStepModel,
   skipWorkflowStep,
   templateViews,
+  withWorkflows,
   workflowView,
   type WorkflowActionContext,
 } from './workflow-actions.js';
@@ -47,6 +48,60 @@ describe('workflowView', () => {
         { id: 'delivery', mode: 'human', state: 'pending' },
       ],
     });
+  });
+});
+
+describe('withWorkflows', () => {
+  const idle: InstanceView = {
+    key: 'demo-0002',
+    instanceId: 'demo-0002',
+    sessionId: 's',
+    environment: 'host',
+    status: 'idle',
+    since: '2026-01-01T08:00:00.000Z',
+  };
+
+  it('shows an instance whose step waits as needing the user, since the gate opened', async () => {
+    const { ctx, source } = setup();
+    await setStepMode(ctx, 'demo-0002', 'unit-tests', 'human');
+    await source.updateWorkflow('demo-0002', (w) => ({
+      ok: true,
+      value: {
+        ...w,
+        steps: w.steps.map((s) =>
+          s.id === 'implementation'
+            ? { ...s, state: 'done' }
+            : s.id === 'unit-tests'
+              ? { ...s, state: 'waiting' }
+              : s,
+        ),
+        events: [
+          ...w.events,
+          {
+            at: '2026-01-01T09:30:00.000Z',
+            by: 'engine',
+            stepId: 'unit-tests',
+            kind: 'gate',
+            value: 'open',
+          },
+        ],
+      },
+    }));
+    const [shown] = withWorkflows([idle], await source.workflows());
+    expect(shown).toMatchObject({
+      status: 'needs-you:question',
+      since: '2026-01-01T09:30:00.000Z',
+    });
+    // A question of the agent itself stays as it is.
+    const asking = { ...idle, status: 'needs-you:permission' as const };
+    expect(withWorkflows([asking], await source.workflows())[0]?.status).toBe(
+      'needs-you:permission',
+    );
+  });
+
+  it('leaves an instance whose workflow does not wait as it is', async () => {
+    const { source } = setup();
+    expect(withWorkflows([idle], await source.workflows())[0]).toMatchObject({ status: 'idle' });
   });
 });
 
