@@ -256,6 +256,8 @@ export const en = {
   'cards.review': 'Review',
   'cards.sync': 'Sync',
   'cards.reject': 'Reject',
+  'cards.rejected': 'Proposal rejected: the agent is told.',
+  'cards.approved': 'Proposal approved: the agent is told.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -517,6 +519,8 @@ export const fr: Record<MessageKey, string> = {
   'cards.review': 'Examiner',
   'cards.sync': 'Synchroniser',
   'cards.reject': 'Refuser',
+  'cards.rejected': 'Proposition refusée : l’agent en est informé.',
+  'cards.approved': 'Proposition approuvée : l’agent en est informé.',
 };
 
 const DICTIONARIES: Readonly<Record<Language, Readonly<Record<MessageKey, string>>>> = { en, fr };

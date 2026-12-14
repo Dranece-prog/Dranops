@@ -698,3 +698,14 @@ button {
   font-family: var(--mono, monospace);
   font-size: 0.9em;
 }
+
+.badge {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 0.4em;
+  border-radius: 0.7em;
+  background: var(--accent, #2f6fde);
+  color: #fff;
+  font-size: 0.85em;
+  text-align: center;
+}

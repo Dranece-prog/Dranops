@@ -39,6 +39,11 @@ function connection(socket: net.Socket, answer: Answer): void {
       return;
     }
     if (request.id === undefined || request.id === null) return;
+    // Another app checking who holds the endpoint.
+    if (request.method === 'dranops/who') {
+      reply({ jsonrpc: '2.0', id: request.id, result: { app: 'dranops', pid: process.pid } });
+      return;
+    }
     if (request.method !== 'tools/call') {
       reply({
         jsonrpc: '2.0',
@@ -90,16 +95,45 @@ const listen = (server: net.Server, endpoint: string) =>
     });
   });
 
-/** Whether an app answers on the endpoint. */
-const answered = (endpoint: string) =>
-  new Promise<boolean>((resolve) => {
+/** How long a holder of the endpoint has to say it is Dranops. */
+const WHO_TIMEOUT_MS = 1000;
+
+/**
+ * Who answers on the endpoint: nobody, another Dranops app (its process), or
+ * another program that does not answer as Dranops.
+ */
+const holder = (endpoint: string) =>
+  new Promise<'nobody' | 'other' | { pid: number }>((resolve) => {
     const probe = net.connect(endpoint);
-    probe.once('connect', () => {
+    let buffer = '';
+    const done = (answer: 'nobody' | 'other' | { pid: number }) => {
+      clearTimeout(timer);
       probe.destroy();
-      resolve(true);
+      resolve(answer);
+    };
+    const timer = setTimeout(() => {
+      done('other');
+    }, WHO_TIMEOUT_MS);
+    probe.setEncoding('utf8');
+    probe.once('connect', () => {
+      probe.write(`${JSON.stringify({ jsonrpc: '2.0', id: 'who', method: 'dranops/who' })}\n`);
+    });
+    probe.on('data', (chunk: string) => {
+      buffer += chunk;
+      const end = buffer.indexOf('\n');
+      if (end < 0) return;
+      try {
+        const answer = JSON.parse(buffer.slice(0, end)) as {
+          result?: { app?: unknown; pid?: unknown };
+        };
+        const { app, pid } = answer.result ?? {};
+        done(app === 'dranops' && typeof pid === 'number' ? { pid } : 'other');
+      } catch {
+        done('other');
+      }
     });
     probe.once('error', () => {
-      resolve(false);
+      done('nobody');
     });
   });
 
@@ -119,8 +153,18 @@ export async function serveTools(
   });
   let failure = await listen(server, endpoint);
   if (failure?.code === 'EADDRINUSE') {
-    if (await answered(endpoint)) {
-      return { ok: false, reason: 'Another Dranops app serves the tools of this data folder.' };
+    const held = await holder(endpoint);
+    if (typeof held === 'object') {
+      return {
+        ok: false,
+        reason: `Another Dranops app (process ${String(held.pid)}) serves the tools of this data folder.`,
+      };
+    }
+    if (held === 'other') {
+      return {
+        ok: false,
+        reason: `Another program holds ${endpoint}: agents cannot reach Dranops' tools.`,
+      };
     }
     if (process.platform !== 'win32') {
       rmSync(endpoint, { force: true });

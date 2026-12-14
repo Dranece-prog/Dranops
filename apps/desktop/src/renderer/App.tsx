@@ -59,6 +59,8 @@ export function App({ api }: { readonly api: DesktopApi }) {
     (id: string, state: 'approved' | 'rejected', outcome?: string) => {
       void api.invoke('card:decide', id, state, outcome).then((result) => {
         if (!result.ok) setNotice(result.error);
+        // Approving through a form says what the form did; a rejection says itself.
+        else if (state === 'rejected') setNotice({ key: 'cards.rejected' });
       });
     },
     [api],
@@ -327,9 +329,10 @@ export function App({ api }: { readonly api: DesktopApi }) {
           } else {
             const project = cardChoice(card).project;
             void api.invoke('tickets:sync', project).then((outcome) => {
-              if (outcome.ok)
+              if (outcome.ok) {
                 decide(card.id, 'approved', `Synced ${project ?? 'every linked project'}.`);
-              else setNotice(outcome.error);
+                setNotice({ key: 'cards.approved' });
+              } else setNotice(outcome.error);
             });
           }
         }}
