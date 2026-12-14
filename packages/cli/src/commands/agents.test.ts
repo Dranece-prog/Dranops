@@ -277,7 +277,7 @@ describe('agent list and proposals for the desktop app', () => {
     ]);
     expect(proposals[0]).toMatchObject({
       reason: 'project',
-      prompt: expect.stringContaining('api'),
+      prompt: expect.stringContaining('api') as string,
     });
   });
 });
