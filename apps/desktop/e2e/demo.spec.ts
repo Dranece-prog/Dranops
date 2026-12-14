@@ -494,3 +494,18 @@ test('the orchestrator starts from the header, and the demo starts none', async 
   await expect(page.locator('.messages')).toContainText('demo');
   await expect(page.locator('.dock')).toHaveCount(0);
 });
+
+test('the docked orchestrator leaves the instance its terminal and its actions, on a small screen', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await running.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setSize(800, 600),
+  );
+  const dock = page.locator('.dock');
+  await expect(dock.locator('.xterm-rows')).toContainText('Two projects, three open tickets');
+  await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
+  await expect(page.locator('.terminals .xterm-rows')).toContainText('The layout test passes.');
+  // Clickable: nothing lies over it.
+  await page.locator('.terminals .tab-actions .action', { hasText: 'Stop the session' }).click();
+  await expect(page.locator('.terminals .tab-actions')).toContainText('Stop it');
+});
