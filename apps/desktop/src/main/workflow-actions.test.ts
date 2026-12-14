@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { InstanceView, TemplateDraft } from '../shared/contract.js';
 import { demoSource } from './demo-source.js';
 import {
+  addSuggestedReview,
   approveWorkflowCard,
   decideStep,
   saveAsTemplate,
@@ -343,5 +344,32 @@ describe('templates', () => {
       ['delivery', 'human'],
     ]);
     expect(saved?.steps[0]).not.toHaveProperty('state');
+  });
+});
+
+describe('a suggested review', () => {
+  it('adds the review before the delivery, as the user’s, and marks it followed', async () => {
+    const { ctx, source, workflow } = setup();
+    await source.updateWorkflow('demo-0002', (w) => ({
+      ok: true,
+      value: {
+        ...w,
+        suggestions: [
+          {
+            review: 'security',
+            reason: 'src/auth/login.ts touches authentication',
+            followed: false,
+          },
+        ],
+      },
+    }));
+    expect(await addSuggestedReview(ctx, 'demo-0002', 'security', 'en')).toEqual({ ok: true });
+    const after = await workflow();
+    expect(after?.steps.map((s) => s.id).slice(-2)).toEqual(['security-review', 'delivery']);
+    expect(after?.suggestions?.[0]?.followed).toBe(true);
+    expect(after?.steps.find((s) => s.id === 'security-review')).toMatchObject({
+      modeBy: 'user',
+      permissions: { access: 'read' },
+    });
   });
 });

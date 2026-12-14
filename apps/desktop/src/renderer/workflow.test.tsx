@@ -161,6 +161,7 @@ describe('WorkflowPanel', () => {
           model: () => undefined,
           skip: () => undefined,
           saveAsTemplate: () => undefined,
+          addReview: () => undefined,
         }}
       />,
     );
@@ -183,6 +184,19 @@ describe('WorkflowPanel', () => {
     const toRun = { ...WORKFLOW, next: 'run' };
     expect(panel(toRun)).toContain('Run the next step');
     expect(panel(toRun, true)).not.toContain('Run the next step');
+  });
+
+  it('offers the suggested reviews not followed yet', () => {
+    const html = panel({
+      ...WORKFLOW,
+      suggestions: [
+        { review: 'security', reason: 'src/auth/login.ts touches authentication', followed: false },
+        { review: 'dead-code', reason: 'an added line logs to the console', followed: true },
+      ],
+    });
+    expect(html).toContain('Security review suggested: src/auth/login.ts touches authentication');
+    expect(html).toContain('Add this review');
+    expect(html).not.toContain('Dead-code review suggested');
   });
 
   it('says when the workflow is done', () => {

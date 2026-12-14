@@ -426,3 +426,83 @@ describe('the delivery', () => {
     expect(await ok(ctx, 'ticket', 'show', 'API-1')).toContain('    Delivered: Pushed the branch.');
   });
 });
+
+describe('review suggestions', () => {
+  async function suggesting(): Promise<TestContext> {
+    const ctx = testContext({
+      folders: ['/work', '/work/api'],
+      repos: { 'host /work/api': '/work/api' },
+      branches: { 'host /work/api': 'main' },
+      gitStates: {
+        'host /work/api': {
+          current: 'main',
+          tracked: 0,
+          untracked: 0,
+          baseBranch: 'main',
+          hasRemote: false,
+          branches: [{ name: 'main', local: true, remote: false }],
+        },
+      },
+      diffs: {
+        'host /work/api main': {
+          paths: ['src/auth/login.ts'],
+          added: ['console.log(user);'],
+        },
+      },
+      wslAgents: {},
+    });
+    await ok(ctx, 'project', 'add', '/work/api');
+    await ok(ctx, 'ticket', 'add', '--project', 'API', '--title', 'Rate limit');
+    agentReports(ctx, () => done);
+    return ctx;
+  }
+
+  it('suggests reviews after a work step, once, and adds one when asked', async () => {
+    const ctx = await suggesting();
+    const lines = await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial');
+    const id = (await instance(ctx)).id;
+    const short = id.slice(0, 8);
+    expect(lines.filter((l) => l.startsWith('Suggested'))).toEqual([
+      `Suggested: a security review, as src/auth/login.ts touches authentication. Add it with: dranops workflow add ${short} security`,
+      `Suggested: a dead-code review, as an added line logs to the console. Add it with: dranops workflow add ${short} dead-code`,
+    ]);
+    expect((await workflow(ctx)).suggestions).toEqual([
+      { review: 'security', reason: 'src/auth/login.ts touches authentication', followed: false },
+      { review: 'dead-code', reason: 'an added line logs to the console', followed: false },
+    ]);
+    expect(await ok(ctx, 'workflow', 'add', id, 'security')).toEqual([
+      'Step security-review added before the delivery.',
+    ]);
+    expect((await workflow(ctx)).steps.map((s) => s.id)).toEqual([
+      'analysis',
+      'plan',
+      'implementation',
+      'review',
+      'security-review',
+      'delivery',
+    ]);
+    expect((await workflow(ctx)).suggestions?.[0]?.followed).toBe(true);
+    await ok(ctx, 'workflow', 'add', id, 'dead-code');
+    expect((await workflow(ctx)).steps.find((s) => s.id === 'dead-code-review')).toMatchObject({
+      kind: 'custom',
+      title: 'Dead-code review',
+      mode: 'auto',
+    });
+    // The user leaves the delivery out: the job ends, its log says what was suggested and followed.
+    await ok(ctx, 'workflow', 'skip', id, 'delivery');
+    await ok(ctx, 'step', id);
+    expect(ctx.runs[0]?.suggestions).toEqual({
+      made: ['security', 'dead-code'],
+      followed: ['security', 'dead-code'],
+    });
+  });
+
+  it('refuses a review it does not know', async () => {
+    const ctx = await suggesting();
+    await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial');
+    const id = (await instance(ctx)).id;
+    expect(await refused(ctx, 'workflow', 'add', id, 'style')).toBe(
+      '"style" is not a review: security, performance or dead-code.',
+    );
+  });
+});

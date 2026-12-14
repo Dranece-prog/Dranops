@@ -4,7 +4,7 @@ import { isJobScope, JOB_SCOPES, readsOnly, type JobScope } from '../domain/scop
 import { LANGUAGES, parseLanguage } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
 import { STEP_KINDS } from '../domain/workflow.js';
-import { MAX_TICKET_BODY, stepPrompt, ticketPrompt } from './prompts.js';
+import { MAX_TICKET_BODY, reviewStep, stepPrompt, ticketPrompt } from './prompts.js';
 
 const rate: Ticket = {
   ref: { source: 'local', id: 'APP-1' },
@@ -175,6 +175,21 @@ describe('stepPrompt', () => {
     expect(stepPrompt(plan, { workflow: { steps: [], models: [] } })).not.toContain(
       'workflow_recommend',
     );
+  });
+
+  it('gives a suggested review its title and prompt, in each language', () => {
+    expect(reviewStep('performance')).toEqual({
+      id: 'performance-review',
+      kind: 'custom',
+      title: 'Performance review',
+      prompt:
+        'review the changes made on this branch for performance: slow paths, repeated work, blocking calls and queries in loops. Do not change any file.',
+    });
+    expect(reviewStep('dead-code', 'fr')).toMatchObject({
+      id: 'dead-code-review',
+      title: 'Revue du code mort',
+    });
+    expect(reviewStep('security')).toEqual({ id: 'security-review', kind: 'security-review' });
   });
 
   it('lets a review send the work back', () => {
