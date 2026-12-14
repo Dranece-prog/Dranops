@@ -55,11 +55,13 @@ import {
   type LaunchPlace,
   type WslAgentFound,
 } from '../context.js';
+import { sessionAgent, unseenAgents } from './agents.js';
 import { loadSettings } from './config.js';
 
 export const INSTANCE_USAGE = [
   'dranops start [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
   '              [--branch <name> | --no-branch] [--id <uuid>] [--scope <scope>] [--effort <level>]',
+  '              [--no-manager]',
   '              [--add-project <p>]... [--without-project <p>]... [--dry-run [--json]]',
   'dranops resume <instance|ticket>',
   'dranops sleep <instance|ticket>',
@@ -359,6 +361,8 @@ export interface StartPreview {
   readonly stopped?: string;
   readonly warnings: readonly string[];
   readonly blockers: readonly string[];
+  /** The agent the session would run as. */
+  readonly agent?: string;
 }
 
 const branchOf = (plan: BranchPlan): string | undefined =>
@@ -451,6 +455,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       model: { type: 'string' },
       branch: { type: 'string' },
       'no-branch': { type: 'boolean', default: false },
+      'no-manager': { type: 'boolean', default: false },
       id: { type: 'string' },
       scope: { type: 'string', default: 'full' },
       effort: { type: 'string' },
@@ -505,8 +510,24 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
   if (inPlan.length === 0 && options.branch !== undefined) {
     throw new CommandError('--branch needs a project: give --project or --ticket.');
   }
+  const agentChoice = (side: Environment) =>
+    sessionAgent(ctx, {
+      asked: values.agent,
+      declined: values['no-manager'],
+      onTicket: ticket !== undefined,
+      fullJob: scope === 'full',
+      side,
+      project: inPlan[0],
+    });
   if (values['dry-run']) {
-    await previewStart(ctx, { plan, inPlan, ticket, options, scope, json: values.json });
+    // The side is settled by the start; the preview takes the project's. A
+    // stopped distribution is not started to read its agents.
+    const side = inPlan[0]?.agentSide === 'windows' ? HOST : plan.environment;
+    const asleep =
+      plan.environment.kind === 'wsl' &&
+      !(await ctx.runningDistros()).includes(plan.environment.distro);
+    const agent = asleep ? values.agent : await agentChoice(side);
+    await previewStart(ctx, { plan, inPlan, ticket, options, scope, json: values.json, agent });
     return;
   }
   // A WSL project runs the distribution's agent CLI unless it chose Windows, or
@@ -586,6 +607,13 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       })
     : values.prompt;
   ctx.io.out(`Instance ${label(instance)} starting in ${instance.cwd}`);
+  const agent = await agentChoice(place.environment);
+  if (agent !== undefined && values.agent === undefined) {
+    ctx.io.out(
+      `Runs as the agent ${agent}, which delegates to the specialised agents (--no-manager starts without it).`,
+    );
+  }
+  const agents = await unseenAgents(ctx, prepared);
   await updateNote(ctx, place.environment, found?.agent);
   if (plan.environment.kind === 'wsl' && place.environment.kind === 'host') {
     ctx.io.out(UNC_GIT_NOTE);
@@ -597,7 +625,8 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       sessionId: currentSessionId(instance) ?? '',
       ...(place.extraDirs.length > 0 ? { extraDirs: place.extraDirs } : {}),
       ...(values.model !== undefined ? { model: values.model } : {}),
-      ...(values.agent !== undefined ? { agent: values.agent } : {}),
+      ...(agent !== undefined ? { agent } : {}),
+      ...(agents !== undefined ? { agents } : {}),
       ...(values.effort !== undefined ? { effort: values.effort } : {}),
       ...(prompt !== undefined ? { prompt } : {}),
     };
@@ -624,6 +653,7 @@ async function previewStart(
     options: { branch?: string | undefined; noBranch: boolean; readOnly: boolean };
     scope: JobScope;
     json: boolean;
+    agent: string | undefined;
   },
 ): Promise<void> {
   const { plan, inPlan, ticket, options, scope } = input;
@@ -650,6 +680,7 @@ async function previewStart(
     })),
     leftOut: plan.leftOut ?? [],
     ...(stopped !== undefined ? { stopped } : {}),
+    ...(input.agent !== undefined ? { agent: input.agent } : {}),
     warnings,
     blockers,
   };
@@ -673,6 +704,7 @@ async function previewStart(
   for (const key of preview.leftOut) {
     ctx.io.out(`${key}: on another side, another instance.`);
   }
+  if (preview.agent !== undefined) ctx.io.out(`Runs as the agent ${preview.agent}.`);
   for (const warning of warnings) ctx.io.out(`Warning: ${warning}`);
   if (blockers.length > 0) throw new CommandError(blockers.join('\n'));
 }

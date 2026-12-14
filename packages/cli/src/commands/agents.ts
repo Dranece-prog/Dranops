@@ -16,11 +16,14 @@ import {
   findProject,
   HOST,
   missingAgents,
+  PROJECT_MANAGER,
   projectsSpec,
   toWslUnc,
   type AgentDefinition,
   type DefinitionPlace,
+  type Environment,
   type KnownAgent,
+  type LaunchAgent,
   type Project,
 } from '@dranops/core';
 
@@ -85,6 +88,86 @@ async function projectPlace(ctx: Context, project: Project): Promise<Place> {
   }
   const root = toWslUnc({ distro: environment.distro, linuxPath: project.path });
   return { ...base, folder: join(root, '.claude', 'agents') };
+}
+
+/** The definitions the agent CLI would take from a folder; the files it skips are left out. */
+async function definitionsIn(ctx: Context, folder: string): Promise<AgentDefinition[]> {
+  const files = await ctx.definitions.list(folder);
+  return files.flatMap(({ text }) => {
+    const parsed = parseAgentFile(text);
+    return parsed.ok ? [parsed.value.definition] : [];
+  });
+}
+
+/** The project agents of a folder (its `.claude/agents`), read on its side. */
+function folderAgents(
+  ctx: Context,
+  environment: Environment,
+  folder: string,
+): Promise<AgentDefinition[]> {
+  const root =
+    environment.kind === 'host'
+      ? folder
+      : toWslUnc({ distro: environment.distro, linuxPath: folder });
+  return definitionsIn(ctx, join(root, '.claude', 'agents'));
+}
+
+/**
+ * The agent a session runs as: the one asked for; on a ticket's full job, the
+ * project manager when the user or the project has one; else none.
+ */
+export async function sessionAgent(
+  ctx: Context,
+  input: {
+    readonly asked: string | undefined;
+    readonly declined: boolean;
+    readonly onTicket: boolean;
+    readonly fullJob: boolean;
+    /** The side the agent CLI runs on: its user agents are there. */
+    readonly side: Environment;
+    readonly project: Project | undefined;
+  },
+): Promise<string | undefined> {
+  if (input.asked !== undefined) return input.asked;
+  if (input.declined || !input.onTicket || !input.fullJob) return undefined;
+  const userFolder = await ctx.definitions.userFolder(input.side);
+  const known = [
+    ...(userFolder !== undefined ? await definitionsIn(ctx, userFolder) : []),
+    ...(input.project
+      ? await folderAgents(ctx, input.project.environment, input.project.path)
+      : []),
+  ];
+  return known.some((d) => d.name === PROJECT_MANAGER) ? PROJECT_MANAGER : undefined;
+}
+
+/**
+ * The projects' agents a session would not see: the agent CLI reads the agents
+ * of its working folder only, so a worktree misses the project folder's
+ * untracked ones, and the other projects of a ticket are out of sight. The
+ * working folder's own agents, and the user's, it reads itself.
+ */
+export async function unseenAgents(
+  ctx: Context,
+  folders: readonly { readonly project: Project; readonly path: string }[],
+): Promise<Record<string, LaunchAgent> | undefined> {
+  const [main] = folders;
+  if (!main) return undefined;
+  const inSight = new Set(
+    (await folderAgents(ctx, main.project.environment, main.path)).map((d) => d.name),
+  );
+  const unseen: Record<string, LaunchAgent> = {};
+  for (const { project } of folders) {
+    for (const d of await folderAgents(ctx, project.environment, project.path)) {
+      if (inSight.has(d.name) || d.name in unseen) continue;
+      unseen[d.name] = {
+        description: d.description,
+        prompt: d.prompt,
+        ...(d.tools !== undefined ? { tools: d.tools } : {}),
+        ...(d.model !== undefined ? { model: d.model } : {}),
+      };
+    }
+  }
+  return Object.keys(unseen).length > 0 ? unseen : undefined;
 }
 
 async function readPlace(ctx: Context, place: Place): Promise<Read[]> {

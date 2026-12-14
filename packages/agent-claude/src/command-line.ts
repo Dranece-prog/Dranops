@@ -26,6 +26,9 @@ export function agentArguments(request: LaunchRequest): string[] {
   const model = request.model ?? (request.cheapestModel === true ? CHEAPEST_MODEL : undefined);
   if (model !== undefined) args.push('--model', model);
   if (request.agent !== undefined) args.push('--agent', request.agent);
+  if (request.agents !== undefined && Object.keys(request.agents).length > 0) {
+    args.push('--agents', JSON.stringify(request.agents));
+  }
   if (request.effort !== undefined) args.push('--effort', request.effort);
   if (request.mcpConfig !== undefined) args.push('--mcp-config', request.mcpConfig);
   if (request.extraDirs !== undefined && request.extraDirs.length > 0) {

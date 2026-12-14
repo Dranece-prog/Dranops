@@ -8,7 +8,15 @@ import type { Language } from '../domain/settings.js';
 import { agentTexts, type SkillAgent } from './prompts.js';
 
 /** The transverse agents Dranops proposes, for the user's own agents. */
-export const SKILL_AGENTS: readonly SkillAgent[] = ['security-reviewer', 'tester', 'documenter'];
+export const SKILL_AGENTS: readonly SkillAgent[] = [
+  'project-manager',
+  'security-reviewer',
+  'tester',
+  'documenter',
+];
+
+/** The agent a session on a ticket runs as by default, when the user has it. */
+export const PROJECT_MANAGER = 'project-manager';
 
 export interface AgentProposal {
   readonly place: DefinitionPlace;

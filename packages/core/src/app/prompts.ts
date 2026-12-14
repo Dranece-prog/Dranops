@@ -111,7 +111,7 @@ export function ticketPrompt(
 }
 
 /** The skill agents Dranops proposes. */
-export type SkillAgent = 'security-reviewer' | 'tester' | 'documenter';
+export type SkillAgent = 'project-manager' | 'security-reviewer' | 'tester' | 'documenter';
 
 interface AgentTexts {
   readonly projectDescription: (name: string, path: string) => string;
@@ -124,6 +124,8 @@ interface AgentTexts {
 // The descriptions stay in English whatever the language: the agent CLI reads
 // them to choose an agent, and the user reads them in Dranops' lists.
 const SKILL_DESCRIPTIONS: Readonly<Record<SkillAgent, string>> = {
+  'project-manager':
+    'Manages the work on a ticket: splits it into steps and hands each to the agent that fits (project, part of a project or skill agents).',
   'security-reviewer':
     'Reviews a change for security: secrets, injections, permissions and unsafe input.',
   tester: 'Writes and runs the tests of a change, and says what fails and why.',
@@ -143,6 +145,15 @@ const AGENT_TEXTS: Readonly<Record<Language, AgentTexts>> = {
         'Run the tests that cover what you changed, and say plainly what you could not check.',
       ].join('\n'),
     skills: {
+      'project-manager': {
+        description: SKILL_DESCRIPTIONS['project-manager'],
+        prompt: [
+          'You manage the work on a ticket, in the folders this session was started with.',
+          'Read the ticket, split the work into steps, and hand each step with the Agent tool to the agent that fits it: the developer agent of the project, or of the part of the project, it touches; then the tester, the security reviewer or the documenter as the change needs.',
+          'Do a step yourself only when no agent fits it, and check what each agent returns before the next step.',
+          'Use Dranops’ tools: write each decision on the ticket with add_note, and call notify_user when the user has to act. What goes beyond this session, such as starting another one, you propose; the user decides.',
+        ].join('\n'),
+      },
       'security-reviewer': {
         description: SKILL_DESCRIPTIONS['security-reviewer'],
         prompt: [
@@ -178,6 +189,15 @@ const AGENT_TEXTS: Readonly<Record<Language, AgentTexts>> = {
         'Lance les tests qui couvrent ce que tu as changé, et dis clairement ce que tu n’as pas pu vérifier.',
       ].join('\n'),
     skills: {
+      'project-manager': {
+        description: SKILL_DESCRIPTIONS['project-manager'],
+        prompt: [
+          'Tu pilotes le travail sur un ticket, dans les dossiers avec lesquels cette session a été lancée.',
+          'Lis le ticket, découpe le travail en étapes et confie chaque étape avec l’outil Agent à l’agent qui lui convient : l’agent développeur du projet, ou de la partie du projet, qu’elle touche ; puis le testeur, le relecteur sécurité ou le documentaliste selon ce que demande la modification.',
+          'Ne fais une étape toi-même que si aucun agent ne lui convient, et vérifie ce que chaque agent rend avant l’étape suivante.',
+          'Utilise les outils de Dranops : écris chaque décision sur le ticket avec add_note, et appelle notify_user quand l’utilisateur doit agir. Ce qui dépasse cette session, comme en lancer une autre, tu le proposes ; l’utilisateur décide.',
+        ].join('\n'),
+      },
       'security-reviewer': {
         description: SKILL_DESCRIPTIONS['security-reviewer'],
         prompt: [
