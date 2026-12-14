@@ -135,6 +135,7 @@ export function PreviewPanel({
       {preview.stopped !== undefined && (
         <p className="muted">{t('launch.distro-stopped', { distro: preview.stopped })}</p>
       )}
+      {preview.agent !== undefined && <p>{t('launch.runs-as', { agent: preview.agent })}</p>}
       {preview.projects.length > 0 && (
         <ul className="plan">
           {preview.projects.map((p) => (
@@ -255,6 +256,8 @@ export function DispatchCard({
   const current = result?.for === asked ? result.value : undefined;
   const blocked = current?.ok === true && current.preview.blockers.length > 0;
   const suggestions = current?.ok === true ? (current.preview.projects[0]?.suggestions ?? []) : [];
+  // The last answer, even an older one: the box stays while the next check runs.
+  const managed = result?.value.ok === true && result.value.preview.agent === 'project-manager';
 
   const set = (field: keyof LaunchChoice, value: string | boolean | undefined) => {
     setChoice((before) => {
@@ -387,6 +390,22 @@ export function DispatchCard({
             />
             {t('launch.no-branch')}
           </label>
+          {choice.ticket !== undefined &&
+            (choice.scope ?? 'full') === 'full' &&
+            choice.agent === undefined &&
+            (managed || choice.noManager === true) && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  aria-label={t('launch.no-manager')}
+                  checked={choice.noManager === true}
+                  onChange={(event) => {
+                    set('noManager', event.target.checked);
+                  }}
+                />
+                {t('launch.no-manager')}
+              </label>
+            )}
           <label>
             {t('launch.agent')}
             <input

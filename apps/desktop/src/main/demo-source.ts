@@ -342,9 +342,14 @@ export function demoPreview(choice: LaunchChoice): StartPreviewView {
     .map((k) => PROJECTS.find((p) => p.key === k))
     .filter((p): p is ProjectView => p !== undefined)
     .map((p) => ({ key: p.key, path: p.path, worktree: false, plan: { mode: 'stay' } as const }));
+  // The demo's user has a project manager: a ticket's full job runs as it.
+  const agent =
+    choice.agent ??
+    (ticket && scope === 'full' && choice.noManager !== true ? 'project-manager' : undefined);
   return {
     environment: main.environment,
     scope,
+    ...(agent !== undefined ? { agent } : {}),
     projects: [
       {
         key: main.key,
@@ -364,9 +369,19 @@ export function demoPreview(choice: LaunchChoice): StartPreviewView {
 
 const DEMO_HOME = 'C:\\Users\\user\\.claude\\agents';
 
-/** The demo's agents at the start: one of the user's, one for WEB. */
+/** The demo's agents at the start: two of the user's, one for WEB. */
 function demoAgents(): Map<string, AgentView & { project?: string }> {
   return new Map([
+    [
+      'project-manager',
+      {
+        name: 'project-manager',
+        description:
+          'Manages the work on a ticket: splits it into steps and hands each to the agent that fits (project, part of a project or skill agents).',
+        prompt: 'You manage the work on a ticket.',
+        file: `${DEMO_HOME}\\project-manager.md`,
+      },
+    ],
     [
       'tester',
       {

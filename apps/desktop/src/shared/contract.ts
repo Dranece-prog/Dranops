@@ -220,6 +220,8 @@ export interface LaunchChoice {
   readonly branch?: string;
   /** Stay on the current branch. */
   readonly noBranch?: boolean;
+  /** On a ticket, start without the project manager. */
+  readonly noManager?: boolean;
   /** Projects beyond the ticket's, and projects of the ticket to leave out. */
   readonly addProjects?: readonly string[];
   readonly withoutProjects?: readonly string[];
@@ -249,6 +251,8 @@ export interface StartPreviewView {
   readonly leftOut: readonly string[];
   /** A stopped distribution, not started to look. */
   readonly stopped?: string;
+  /** The agent the session would run as. */
+  readonly agent?: string;
   readonly warnings: readonly string[];
   readonly blockers: readonly string[];
 }
