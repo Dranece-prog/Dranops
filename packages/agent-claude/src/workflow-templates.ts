@@ -15,18 +15,34 @@ export const MODELS = ['haiku', 'sonnet', 'opus', 'fable'] as const;
 /** Reading the history and the changes, never changing them. */
 const GIT_READ = ['Bash(git log *)', 'Bash(git diff *)', 'Bash(git show *)', 'Bash(git status *)'];
 
+/**
+ * The common ways to run a project's tests, alone or with arguments: a step
+ * that changes the code is asked to run them, and must not stop on a question.
+ */
+const TEST_RUNS = [
+  'npm test',
+  'npm run test',
+  'pnpm test',
+  'yarn test',
+  'node --test',
+  'npx vitest',
+  'npx jest',
+  'pytest',
+  'python -m pytest',
+  'go test',
+  'cargo test',
+  'dotnet test',
+].flatMap((command) => [`Bash(${command})`, `Bash(${command} *)`]);
+
+/** Changing the code: its tests, and committing on the branch. */
+const CODE_CHANGE = [...GIT_READ, 'Bash(git add *)', 'Bash(git commit *)', ...TEST_RUNS];
+
 /** The narrowest permissions that let each kind of step finish without a question. */
 const PERMISSIONS: Record<StepKind, StepPermissions> = {
   analysis: { access: 'read', allow: GIT_READ },
   plan: { access: 'read', allow: GIT_READ },
-  implementation: {
-    access: 'edit',
-    allow: [...GIT_READ, 'Bash(git add *)', 'Bash(git commit *)'],
-  },
-  'unit-tests': {
-    access: 'edit',
-    allow: [...GIT_READ, 'Bash(git add *)', 'Bash(git commit *)'],
-  },
+  implementation: { access: 'edit', allow: CODE_CHANGE },
+  'unit-tests': { access: 'edit', allow: CODE_CHANGE },
   review: { access: 'read', allow: GIT_READ },
   'security-review': { access: 'read', allow: GIT_READ },
   'manual-test': { access: 'read' },
