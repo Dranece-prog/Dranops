@@ -1,7 +1,7 @@
 import { checkTemplate, type StepKind, type WorkflowTemplate } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
-import { MODELS, SHIPPED_TEMPLATES } from './workflow-templates.js';
+import { MODELS, SHIPPED_TEMPLATES, stepPermissions } from './workflow-templates.js';
 
 const rows = (template: WorkflowTemplate | undefined) =>
   template?.steps.map((s) => `${s.kind}:${s.mode}`);
@@ -59,6 +59,19 @@ describe('shipped templates', () => {
         const edits = step.kind === 'implementation' || step.kind === 'unit-tests';
         expect(step.permissions.access).toBe(edits ? 'edit' : 'read');
       }
+    }
+  });
+
+  it('let the steps that change the code run the tests without a question, and only them', () => {
+    for (const kind of ['implementation', 'unit-tests'] as const) {
+      const allow = stepPermissions(kind).allow ?? [];
+      for (const command of ['npm test', 'npm run test', 'node --test', 'npx vitest', 'pytest']) {
+        expect(allow).toContain(`Bash(${command})`);
+        expect(allow).toContain(`Bash(${command} *)`);
+      }
+    }
+    for (const kind of ['analysis', 'plan', 'review', 'delivery'] as const) {
+      expect(stepPermissions(kind).allow?.some((rule) => rule.includes('test'))).toBe(false);
     }
   });
 
