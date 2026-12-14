@@ -86,7 +86,7 @@ describe('AgentForm', () => {
       />,
     );
     expect(markup).toContain('value="api-developer"');
-    expect(markup).toMatch(/<option value="API" selected="">API<\/option>/);
+    expect(markup).toMatch(/<option value="API"[^>]*selected=""[^>]*>API<\/option>/);
     expect(markup).toContain('You develop.</textarea>');
     expect(markup).toContain('>Create</button>');
   });

@@ -13,6 +13,10 @@ import {
 } from '@dranops/core';
 
 import type {
+  AgentDraft,
+  AgentPlaceView,
+  AgentProposalView,
+  AgentView,
   BranchPlanView,
   InstanceView,
   LaunchChoice,
@@ -354,7 +358,62 @@ export function demoPreview(choice: LaunchChoice): StartPreviewView {
   };
 }
 
+const DEMO_HOME = 'C:\\Users\\user\\.claude\\agents';
+
+/** The demo's agents at the start: one of the user's, one for WEB. */
+function demoAgents(): Map<string, AgentView & { project?: string }> {
+  return new Map([
+    [
+      'tester',
+      {
+        name: 'tester',
+        description: 'Writes and runs the tests of a change, and says what fails and why.',
+        prompt: 'You test a change.',
+        model: 'haiku',
+        file: `${DEMO_HOME}\\tester.md`,
+      },
+    ],
+    [
+      'web-developer',
+      {
+        project: 'WEB',
+        name: 'web-developer',
+        description: 'Develops in the project web-shop.',
+        prompt: 'You develop in the project web-shop.',
+        file: 'C:\\work\\web-shop\\.claude\\agents\\web-developer.md',
+      },
+    ],
+  ]);
+}
+
+/** What the demo proposes until it exists: an agent for API, and two skill agents. */
+const DEMO_PROPOSALS: readonly AgentProposalView[] = [
+  {
+    project: 'API',
+    reason: 'project',
+    name: 'api-developer',
+    description:
+      'Develops in the project api (C:\\work\\api): reads its code, changes it and runs its tests.',
+    prompt: 'You develop in the project api.',
+  },
+  {
+    reason: 'skill',
+    name: 'security-reviewer',
+    description:
+      'Reviews a change for security: secrets, injections, permissions and unsafe input.',
+    prompt: 'You review a change for security.',
+  },
+  {
+    reason: 'skill',
+    name: 'documenter',
+    description:
+      'Keeps the documentation in line with the code: user guides, comments, change notes.',
+    prompt: 'You keep the documentation in line with the code.',
+  },
+];
+
 export function demoSource(clock: () => number = Date.now): Source {
+  const agents = demoAgents();
   const started = clock();
   let language: Language = 'en';
   // The demo's GitHub project was read three hours before it started.
@@ -453,6 +512,83 @@ export function demoSource(clock: () => number = Date.now): Source {
     // Nothing is read from GitHub: the demo's list only gets younger.
     syncTickets() {
       syncedAt = clock();
+      return Promise.resolve({ ok: true });
+    },
+
+    listAgents() {
+      const all = [...agents.values()];
+      const place = (label: string, project?: string): AgentPlaceView => ({
+        label,
+        ...(project !== undefined ? { project } : {}),
+        agents: all
+          .filter((a) => a.project === project)
+          .map(
+            (a) =>
+              Object.fromEntries(
+                Object.entries(a).filter(([field]) => field !== 'project'),
+              ) as unknown as AgentView,
+          ),
+        skipped: [],
+      });
+      return Promise.resolve({
+        ok: true,
+        view: {
+          places: [
+            place('user'),
+            place('WEB', 'WEB'),
+            place('API', 'API'),
+            {
+              label: 'DOCS',
+              project: 'DOCS',
+              unreadable: 'Ubuntu is stopped: its agents are read once it runs.',
+              agents: [],
+              skipped: [],
+            },
+          ],
+          proposals: DEMO_PROPOSALS.filter((p) => !agents.has(p.name)),
+        },
+      });
+    },
+
+    // In memory only: nothing is written.
+    createAgent(draft: AgentDraft) {
+      if (agents.has(draft.name)) {
+        return Promise.resolve({
+          ok: false,
+          error: { key: 'agents.exists', params: { name: draft.name } },
+        });
+      }
+      const proposal = DEMO_PROPOSALS.find((p) => p.name === draft.name);
+      const base = draft.proposed === true && proposal ? proposal : draft;
+      const project = draft.project ?? (draft.proposed === true ? proposal?.project : undefined);
+      agents.set(draft.name, {
+        name: draft.name,
+        description: base.description ?? '',
+        prompt: base.prompt ?? '',
+        ...(base.tools !== undefined ? { tools: base.tools } : {}),
+        ...(base.model !== undefined ? { model: base.model } : {}),
+        ...(draft.folder !== undefined ? { folder: draft.folder } : {}),
+        ...(project !== undefined ? { project } : {}),
+        file: `${project === undefined ? DEMO_HOME : `C:\\work\\${project.toLowerCase()}\\.claude\\agents`}\\${draft.name}.md`,
+      });
+      return Promise.resolve({ ok: true });
+    },
+
+    editAgent(draft: AgentDraft) {
+      const agent = agents.get(draft.name);
+      if (!agent) {
+        return Promise.resolve({
+          ok: false,
+          error: { key: 'agents.missing', params: { name: draft.name } },
+        });
+      }
+      agents.set(draft.name, {
+        ...agent,
+        ...(draft.description !== undefined ? { description: draft.description } : {}),
+        ...(draft.prompt !== undefined ? { prompt: draft.prompt } : {}),
+        ...(draft.tools !== undefined ? { tools: draft.tools } : {}),
+        ...(draft.model !== undefined ? { model: draft.model } : {}),
+      });
       return Promise.resolve({ ok: true });
     },
 

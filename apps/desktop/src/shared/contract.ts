@@ -239,6 +239,62 @@ export interface StartPreviewView {
   readonly blockers: readonly string[];
 }
 
+/** An agent definition, as the command line read it. */
+export interface AgentView {
+  readonly name: string;
+  readonly description: string;
+  readonly prompt: string;
+  readonly tools?: readonly string[];
+  readonly model?: string;
+  /** For an agent of a part of a project: the part's folder. */
+  readonly folder?: string;
+  readonly file: string;
+}
+
+/** The user's agents, or a project's. */
+export interface AgentPlaceView {
+  readonly label: string;
+  /** The project's key; absent for the user's agents. */
+  readonly project?: string;
+  /** Why its agents cannot be read now (a stopped distribution). */
+  readonly unreadable?: string;
+  readonly agents: readonly AgentView[];
+  /** Files the agent CLI skips, and why. */
+  readonly skipped: readonly { readonly file: string; readonly reason: string }[];
+}
+
+/** An agent worth creating; nothing is created until the user says so. */
+export interface AgentProposalView {
+  readonly project?: string;
+  /** `project`: a project has no agent; `skill`: a skill agent is missing. */
+  readonly reason: 'project' | 'skill';
+  readonly name: string;
+  readonly description: string;
+  readonly prompt: string;
+  readonly tools?: readonly string[];
+  readonly model?: string;
+  readonly folder?: string;
+}
+
+export interface AgentsView {
+  readonly places: readonly AgentPlaceView[];
+  readonly proposals: readonly AgentProposalView[];
+}
+
+/** A definition to create or change, as the window sends it. */
+export interface AgentDraft {
+  readonly name: string;
+  /** Absent: the user's agents. */
+  readonly project?: string;
+  readonly folder?: string;
+  readonly description?: string;
+  readonly prompt?: string;
+  readonly tools?: readonly string[];
+  readonly model?: string;
+  /** Create the proposal of that name as it was proposed. */
+  readonly proposed?: true;
+}
+
 export type LifecycleAction = 'sleep' | 'archive' | 'forget';
 
 /** The answer to an action: done, or why not. */
@@ -265,6 +321,17 @@ export interface Invokes {
   'tickets:filter': { args: [scope: string, text: string]; result: Outcome };
   /** Reads GitHub again for one project, or all linked ones: the only call that does. */
   'tickets:sync': { args: [projectKey: string | undefined]; result: Outcome };
+  /** The user's and each project's agent definitions, and those worth creating. */
+  'agents:get': {
+    args: [];
+    result:
+      | { readonly ok: true; readonly view: AgentsView }
+      | { readonly ok: false; readonly error: Message };
+  };
+  /** Creates a definition, never over an existing one. */
+  'agents:create': { args: [draft: AgentDraft]; result: Outcome };
+  /** Changes the fields given of a definition. */
+  'agents:edit': { args: [draft: AgentDraft]; result: Outcome };
   /** Fetches origin into a project's repository: asked for, never done by a check. */
   'project:fetch': { args: [projectKey: string]; result: Outcome };
   'ticket:detail': {
@@ -339,6 +406,9 @@ export const INVOKE_CHANNELS = [
   'tickets:filter',
   'tickets:sync',
   'project:fetch',
+  'agents:get',
+  'agents:create',
+  'agents:edit',
   'ticket:detail',
   'clipboard:read',
   'clipboard:write',

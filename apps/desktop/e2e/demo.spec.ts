@@ -91,6 +91,14 @@ test('every visible string comes from the translations', async () => {
   await page.locator('.ticket-detail .action.primary').click();
   await expect(page.locator('.dispatch .blockers')).toBeVisible();
   expect(await bareText()).toEqual([]);
+  // The agents window, its list and its form.
+  await page.locator('.dispatch .dialog-actions .action').first().click();
+  await page.locator('header .action').nth(1).click();
+  await expect(page.locator('.dialog.agents .proposals')).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await page.locator('.dialog.agents .proposals button').first().click();
+  await expect(page.locator('.agent-form')).toBeVisible();
+  expect(await bareText()).toEqual([]);
 });
 
 test('a second launch exits and leaves the first window in place', async () => {

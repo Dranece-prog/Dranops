@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LANGUAGES, type Language } from '@dranops/core';
 
 import type {
+  AgentDraft,
+  AgentsView,
   DesktopApi,
   LaunchChoice,
   Message,
@@ -18,6 +20,7 @@ import { translator } from '../shared/i18n.js';
 import { TerminalViews } from './terminal-views.js';
 import { TicketDetailView, TicketPanel } from './tickets.js';
 import { Data, InstanceDetail, InstanceList, MessageText, Quotas } from './views.js';
+import { AgentsDialog } from './agents.js';
 import { DispatchCard } from './dispatch.js';
 import {
   ForceConfirm,
@@ -45,6 +48,30 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [showSleeping, setShowSleeping] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceView>({ instances: {}, launches: [] });
   const [launching, setLaunching] = useState<LaunchChoice | undefined>();
+  /** The agents window: closed, reading, or showing what was read. */
+  const [agents, setAgents] = useState<{ view?: AgentsView } | undefined>();
+  const readAgents = useCallback(() => {
+    void api.invoke('agents:get').then((result) => {
+      if (result.ok) setAgents({ view: result.view });
+      else {
+        setAgents(undefined);
+        setNotice(result.error);
+      }
+    });
+  }, [api]);
+  const saveAgent = useCallback(
+    async (mode: 'create' | 'edit', draft: AgentDraft) => {
+      const outcome = await api.invoke(mode === 'create' ? 'agents:create' : 'agents:edit', draft);
+      if (!outcome.ok) {
+        setNotice(outcome.error);
+        return false;
+      }
+      setNotice({ key: 'agents.saved', params: { name: draft.name } });
+      readAgents();
+      return true;
+    },
+    [api, readAgents],
+  );
   /** The ticket shown in the detail pane, in place of an instance. */
   const [ticketId, setTicketId] = useState<string | undefined>();
   const [ticketDetail, setTicketDetail] = useState<
@@ -220,6 +247,16 @@ export function App({ api }: { readonly api: DesktopApi }) {
             }}
           >
             {t('launch.new')}
+          </button>
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
+              setAgents({});
+              readAgents();
+            }}
+          >
+            {t('agents.open')}
           </button>
           <button
             type="button"
@@ -426,6 +463,17 @@ export function App({ api }: { readonly api: DesktopApi }) {
           )}
         </section>
       </main>
+      {agents && (
+        <AgentsDialog
+          view={agents.view}
+          projects={overview.projects.map((p) => p.key)}
+          t={t}
+          onSave={saveAgent}
+          onClose={() => {
+            setAgents(undefined);
+          }}
+        />
+      )}
       {launching && (
         <DispatchCard
           // A new card for each choice it opens with: its fields start from it.

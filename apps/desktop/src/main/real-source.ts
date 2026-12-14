@@ -39,6 +39,7 @@ import {
 } from '@dranops/node';
 
 import type { InstanceView, Message, Outcome } from '../shared/contract.js';
+import { createArgs, editArgs, parseAgents } from './agent-drafts.js';
 import { parsePreview, startArgs } from './launch-choice.js';
 import type { Snapshot, Source } from './source.js';
 import { openInTerminal, type TerminalAccess } from './terminal.js';
@@ -170,6 +171,27 @@ export function realSource(options: {
         ['ticket', 'sync', ...(projectKey !== undefined ? [projectKey] : [])],
         SYNC_TIMEOUT_MS,
       );
+      return result.ok ? { ok: true } : result;
+    },
+
+    async listAgents() {
+      const list = await options.cli(['agent', 'list', '--json']);
+      if (!list.ok) return list;
+      const proposals = await options.cli(['agent', 'proposals', '--json']);
+      if (!proposals.ok) return proposals;
+      const view = parseAgents(list.out, proposals.out);
+      return view
+        ? { ok: true, view }
+        : { ok: false, error: { key: 'error.command', params: { reason: 'unexpected output' } } };
+    },
+
+    async createAgent(draft) {
+      const result = await options.cli(createArgs(draft));
+      return result.ok ? { ok: true } : result;
+    },
+
+    async editAgent(draft) {
+      const result = await options.cli(editArgs(draft));
       return result.ok ? { ok: true } : result;
     },
 

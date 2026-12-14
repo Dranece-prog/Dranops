@@ -3,6 +3,8 @@
 import type { Language } from '@dranops/core';
 
 import type {
+  AgentDraft,
+  AgentsView,
   InstanceView,
   LaunchChoice,
   Message,
@@ -26,6 +28,10 @@ export interface Source {
   setTicketFilter(scope: string, text: string): Promise<Outcome>;
   /** Reads GitHub again for a project, or for all linked ones. */
   syncTickets(projectKey: string | undefined): Promise<Outcome>;
+  /** The user's and each project's agent definitions, and those worth creating. */
+  listAgents(): Promise<{ ok: true; view: AgentsView } | { ok: false; error: Message }>;
+  createAgent(draft: AgentDraft): Promise<Outcome>;
+  editAgent(draft: AgentDraft): Promise<Outcome>;
   /** Fetches origin into the project's repository, on its side. */
   fetchOrigin(projectKey: string): Promise<Outcome>;
   ticketDetail(

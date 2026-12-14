@@ -632,3 +632,34 @@ button {
   margin: 4px 0;
   white-space: pre-wrap;
 }
+
+.dialog.agents {
+  width: min(760px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+}
+
+.agent-place h3 {
+  margin: 8px 0 4px;
+}
+
+.agent-list,
+.proposals {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.agent-list li,
+.proposals li {
+  margin: 4px 0;
+}
+
+.agent-list .skipped {
+  color: var(--muted, inherit);
+}
+
+.agent-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

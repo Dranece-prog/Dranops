@@ -23,6 +23,7 @@ import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
 import { runCli, runCliOutput } from './cli-runner.js';
+import { cleanDraft } from './agent-drafts.js';
 import { cleanChoice } from './launch-choice.js';
 import { screenText } from './screen-text.js';
 import { DEMO_SCREENS, demoSource } from './demo-source.js';
@@ -375,6 +376,15 @@ function start(): void {
       );
       scheduler.trigger();
       return outcome;
+    },
+    'agents:get': () => source.listAgents(),
+    'agents:create': (raw) => {
+      const draft = cleanDraft(raw);
+      return draft ? source.createAgent(draft) : unknown();
+    },
+    'agents:edit': (raw) => {
+      const draft = cleanDraft(raw);
+      return draft ? source.editAgent(draft) : unknown();
     },
     'project:fetch': (projectKey) =>
       typeof projectKey === 'string' ? source.fetchOrigin(projectKey) : unknown(),
