@@ -264,8 +264,13 @@ function sendBack(
 }
 
 export interface StepReport {
-  /** `rework`: a review sends the work back. `needs-input`: the agent asks the user. */
-  readonly outcome: 'done' | 'failed' | 'rework' | 'needs-input';
+  /**
+   * `failed`: the work did not succeed, and runs again on a more capable model.
+   * `blocked`: something outside the work stops it (a missing remote, access or
+   * tool), which no model fixes: the step stops for the user. `rework`: a review
+   * sends the work back. `needs-input`: the agent asks the user.
+   */
+  readonly outcome: 'done' | 'failed' | 'blocked' | 'rework' | 'needs-input';
   readonly summary: string;
 }
 
@@ -301,6 +306,8 @@ export function reportStep(
     }
     case 'failed':
       return ok(again(recorded, reported, report.summary, models, now, { mustRaise: true }));
+    case 'blocked':
+      return ok(changed(recorded, reported, { state: 'failed' }, [], now));
     case 'rework':
       return sendBack(recorded, reported, report.summary, models, now);
   }

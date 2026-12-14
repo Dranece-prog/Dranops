@@ -195,8 +195,8 @@ export const TOOLS: readonly ToolDefinition[] = [
     'Reports the end of the workflow step this session runs, as its prompt asks. Dranops then starts the next step, or waits for the user at a gate: stop after reporting.',
     {
       outcome: text(
-        '"done" when the step did its work; "failed" when it could not, saying why; "rework" (reviews only) when the work must change, saying what; "needs-input" when you asked the user something in the session.',
-        ['done', 'failed', 'rework', 'needs-input'],
+        '"done" when the step did its work; "failed" when the work did not succeed, saying why (it runs again on a more capable model); "blocked" when something outside the work stops you, such as a missing remote, access or tool, which a more capable model would not fix (the user decides); "rework" (reviews only) when the work must change, saying what; "needs-input" when you asked the user something in the session.',
+        ['done', 'failed', 'blocked', 'rework', 'needs-input'],
       ),
       summary: text('What was done or found, for the user and the next steps: a few sentences.'),
     },

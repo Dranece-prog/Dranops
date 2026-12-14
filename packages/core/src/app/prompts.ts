@@ -143,7 +143,7 @@ const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
     },
     again: 'This step runs again. Work from this:',
     report:
-      'When the step is done, call the tool mcp__dranops__step_report with outcome "done" and a short summary; if you cannot do it, outcome "failed" with the reason. Do not go on to the next step: Dranops starts it.',
+      'When the step is done, call the tool mcp__dranops__step_report with outcome "done" and a short summary; if you cannot do it, outcome "failed" with the reason; if something outside the work stops you (a missing remote, access or tool), outcome "blocked" with what the user must do. Do not go on to the next step: Dranops starts it.',
     rework: 'If the work must change, report outcome "rework" and say what to change.',
     recommend: (steps, models) =>
       `Then recommend the rest of the workflow with the tool mcp__dranops__workflow_recommend: the complexity, a reason, and only the changes worth making (modes, models, steps to skip, checks to add). The steps: ${steps}. The models, cheapest first: ${models}.`,
@@ -167,7 +167,7 @@ const STEP_TEXTS: Readonly<Record<Language, StepTexts>> = {
     },
     again: 'Cette étape tourne à nouveau. Pars de ceci :',
     report:
-      'Quand l’étape est faite, appelle l’outil mcp__dranops__step_report avec outcome "done" et un court résumé ; si tu ne peux pas la faire, outcome "failed" avec la raison. Ne passe pas à l’étape suivante : Dranops la lance.',
+      'Quand l’étape est faite, appelle l’outil mcp__dranops__step_report avec outcome "done" et un court résumé ; si tu ne peux pas la faire, outcome "failed" avec la raison ; si un obstacle extérieur au travail t’arrête (un remote, un accès ou un outil qui manque), outcome "blocked" avec ce que l’utilisateur doit faire. Ne passe pas à l’étape suivante : Dranops la lance.',
     rework: 'Si le travail doit changer, rapporte outcome "rework" et dis quoi changer.',
     recommend: (steps, models) =>
       `Puis recommande la suite du workflow avec l’outil mcp__dranops__workflow_recommend : la complexité, une raison, et seulement les changements utiles (modes, modèles, étapes à sauter, vérifications à ajouter). Les étapes : ${steps}. Les modèles, du moins cher au plus capable : ${models}.`,

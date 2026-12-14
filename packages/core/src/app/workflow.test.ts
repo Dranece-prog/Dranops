@@ -236,20 +236,20 @@ describe('the engine', () => {
   });
 
   it('stops a blocked step for the user, without a more capable model', () => {
-    let wf = applied(TEMPLATE, 'implement');
-    wf = unwrap(startStep(wf, 'implementation', NOW));
+    let wf = applied(TEMPLATE, 'review');
+    wf = unwrap(startStep(wf, 'review', NOW));
     wf = unwrap(
       reportStep(
         wf,
-        'implementation',
+        'review',
         { outcome: 'blocked', summary: 'The repository has no remote.' },
         MODELS,
         NOW,
       ),
     );
-    expect(state(wf, 'implementation')).toMatchObject({
+    expect(state(wf, 'review')).toMatchObject({
       state: 'failed',
-      model: 'small',
+      model: 'large',
       modelBy: 'template',
     });
     expect(nextAction(wf)).toMatchObject({
