@@ -485,14 +485,17 @@ test('a master shows its feature, and opens a child from it', async () => {
   await expect(page.locator('.detail h2')).toContainText('WEB-1');
 });
 
-test('the orchestrator starts from the header, and the demo starts none', async () => {
+test('the orchestrator is docked, out of the list, and its terminal hides', async () => {
   running = await launchDemo();
   const { page } = running;
-  const start = page.locator('header .action', { hasText: 'Start the orchestrator' });
-  await expect(start).toHaveAttribute('title', /never changes a file/);
-  await start.click();
-  await expect(page.locator('.messages')).toContainText('demo');
-  await expect(page.locator('.dock')).toHaveCount(0);
+  const dock = page.locator('.dock');
+  await expect(dock).toContainText('never changes a file');
+  await expect(page.locator('.instances')).not.toContainText('Orchestrator');
+  await expect(page.locator('header')).not.toContainText('Start the orchestrator');
+  await dock.locator('.action', { hasText: 'Hide' }).click();
+  await expect(dock.locator('.xterm')).toHaveCount(0);
+  await dock.locator('.action', { hasText: 'Show' }).click();
+  await expect(dock.locator('.xterm-rows')).toContainText('Three projects; WEB-2 waits');
 });
 
 test('the docked orchestrator leaves the instance its terminal and its actions, on a small screen', async () => {
@@ -502,7 +505,7 @@ test('the docked orchestrator leaves the instance its terminal and its actions, 
     BrowserWindow.getAllWindows()[0]?.setSize(800, 600),
   );
   const dock = page.locator('.dock');
-  await expect(dock.locator('.xterm-rows')).toContainText('Two projects, three open tickets');
+  await expect(dock.locator('.xterm-rows')).toContainText('Three projects; WEB-2 waits');
   await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
   await expect(page.locator('.terminals .xterm-rows')).toContainText('The layout test passes.');
   // Clickable: nothing lies over it.

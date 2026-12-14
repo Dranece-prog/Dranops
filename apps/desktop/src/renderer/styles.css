@@ -124,10 +124,11 @@ h3 {
 }
 
 main {
-  flex: 1;
+  flex: 1 1 0;
   display: grid;
   grid-template-columns: 220px minmax(260px, 320px) 1fr;
-  min-height: 0;
+  /* The dock gives way before the instance's own panes do. */
+  min-height: 34vh;
 }
 
 main > * {
@@ -665,6 +666,9 @@ button {
 }
 
 .cards {
+  flex: none;
+  max-height: 22vh;
+  overflow: auto;
   margin: 0 16px 8px;
   padding: 8px 12px;
   border: 1px solid var(--muted);
@@ -793,6 +797,8 @@ button {
 
 /* The orchestrator, docked under the lists. */
 .dock {
+  flex: 0 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--line);
@@ -816,7 +822,8 @@ button {
 }
 
 .dock-body {
-  height: 32vh;
+  flex: 0 1 28vh;
+  min-height: 60px;
   padding: 0 16px 8px;
 }
 

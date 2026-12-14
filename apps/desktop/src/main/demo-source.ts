@@ -252,6 +252,19 @@ const INSTANCES: readonly DemoInstance[] = [
   },
   {
     view: {
+      key: 'demo-0008',
+      instanceId: 'demo-0008',
+      sessionId: 'demo-session-0008',
+      title: 'Orchestrator',
+      environment: 'host',
+      cwd: 'C:\\Users\\user\\.dranops\\free\\orchestrator',
+      costUsd: 0.04,
+      lastAnswer: 'Three projects; WEB-2 waits for a start, and I proposed an analysis.',
+    },
+    steps: [{ at: 0, status: 'idle' }],
+  },
+  {
+    view: {
       key: 'demo-session-0005',
       sessionId: 'demo-session-0005',
       title: 'Exploring the build scripts',
@@ -297,6 +310,13 @@ export const DEMO_SCREENS: Readonly<Record<string, string>> = {
     bold('> Tell me where the feature stands.'),
     '',
     'WEB-1 is in progress; WEB-2 sleeps. Nothing needs you yet.',
+  ),
+  'session-demo-0008': screen(
+    dim('Demo session: the orchestrator'),
+    '',
+    bold('> What waits for me?'),
+    '',
+    'Three projects; WEB-2 waits for a start, and I proposed an analysis.',
   ),
   'session-demo-0003': screen(
     dim('Demo session: docs, ticket DOCS-1'),
@@ -477,7 +497,9 @@ const DEMO_PROPOSALS: readonly AgentProposalView[] = [
 /** What the demo's records say of its instances: the master and its children. */
 const RECORDS: readonly FeatureRecord[] = [
   ...INSTANCES.flatMap(({ view, steps }): FeatureRecord[] =>
-    view.instanceId === undefined || view.instanceId === 'demo-0007'
+    view.instanceId === undefined ||
+    view.instanceId === 'demo-0007' ||
+    view.instanceId === 'demo-0008'
       ? []
       : [
           {
@@ -502,6 +524,7 @@ const RECORDS: readonly FeatureRecord[] = [
       children: ['demo-0001', 'demo-0004'],
     },
   },
+  { id: 'demo-0008', state: 'active', role: 'orchestrator' },
 ];
 
 /** The demo's workflow: API-1 on the standard template, its implementation running. */
