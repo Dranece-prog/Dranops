@@ -150,13 +150,22 @@ export function suggestReviews(change: ChangeSummary): ReviewSuggestion[] {
   });
 }
 
+/** Whether a step of the workflow already does that review, as the template or the analysis put it. */
+function reviewed(workflow: Workflow, review: SuggestedReview): boolean {
+  return workflow.steps.some((step) =>
+    review === 'security' ? step.kind === 'security-review' : step.id === `${review}-review`,
+  );
+}
+
 /** The workflow with the suggestions it did not have yet; those new, for the user. */
 export function noteSuggestions(
   workflow: Workflow,
   suggestions: readonly ReviewSuggestion[],
 ): { workflow: Workflow; added: ReviewSuggestion[] } {
   const known = workflow.suggestions ?? [];
-  const added = suggestions.filter((s) => !known.some((k) => k.review === s.review));
+  const added = suggestions.filter(
+    (s) => !known.some((k) => k.review === s.review) && !reviewed(workflow, s.review),
+  );
   if (added.length === 0) return { workflow, added };
   return {
     workflow: {
