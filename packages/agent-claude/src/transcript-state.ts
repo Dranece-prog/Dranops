@@ -3,6 +3,8 @@
 
 /** Tools whose call is itself a question to the user. */
 export const QUESTION_TOOLS: ReadonlySet<string> = new Set(['AskUserQuestion', 'ExitPlanMode']);
+/** Tools that hand work to a sub-agent (the second is an older name of the first). */
+export const DELEGATION_TOOLS: ReadonlySet<string> = new Set(['Agent', 'Task']);
 
 export interface TranscriptState {
   readonly cwd?: string;
@@ -212,6 +214,11 @@ export function runningTool(
     .sort((a, b) => a.at.localeCompare(b.at));
   const [first] = running;
   return first ? { tool: first.name, since: first.at } : undefined;
+}
+
+/** Whether a sub-agent works for the session: a delegation call has no result yet. */
+export function isDelegating(state: TranscriptState): boolean {
+  return Object.values(state.openTools).some((t) => DELEGATION_TOOLS.has(t.name));
 }
 
 /** The oldest open call to a question tool, if any. */

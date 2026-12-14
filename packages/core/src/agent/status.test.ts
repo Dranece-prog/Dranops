@@ -300,7 +300,7 @@ describe('a session that delegates to a sub-agent', () => {
   });
 
   it('is not working on an old tool call alone', () => {
-    const { delegating: _, ...plain } = delegating;
+    const plain = { ...delegating, delegating: false };
     expect(sessionStatus(plain, undefined, NOW).status).not.toBe('working');
   });
 });

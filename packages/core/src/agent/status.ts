@@ -92,7 +92,10 @@ export function sessionStatus(
     const quiet = elapsed(lastSign, now);
     const tool = hook?.runningTool ?? facts.runningTool;
     const toolRunning = tool !== undefined && elapsed(tool.since, now) <= INTERRUPTED_AFTER_MS;
-    if (quiet <= WORKING_WINDOW_MS || toolRunning) {
+    // A delegation lasts as long as its sub-agent works, and the sub-agent's
+    // writes count as the session's: it is working until they too stop.
+    const subAgentWorking = facts.delegating === true && quiet <= INTERRUPTED_AFTER_MS;
+    if (quiet <= WORKING_WINDOW_MS || toolRunning || subAgentWorking) {
       return { status: 'working', ...(tool ? { detail: tool.tool } : {}) };
     }
     if (quiet > INTERRUPTED_AFTER_MS) {
