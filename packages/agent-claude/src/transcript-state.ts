@@ -24,6 +24,8 @@ export interface TranscriptState {
   readonly interruptedAt?: string;
   /** Text of the latest answer of the session itself (its end, when long). */
   readonly lastAnswer?: string;
+  /** Sub-agents launched in the background that have not reported yet, by id. */
+  readonly backgroundAgents?: Readonly<Record<string, string>>;
 }
 
 /** Longest answer text kept: enough for a detail view, bounded in memory. */
@@ -110,6 +112,48 @@ function withoutTools(
   return Object.fromEntries(Object.entries(openTools).filter(([id]) => !ids.has(id)));
 }
 
+/** A sub-agent the record launched in the background: its delegation call answered at once. */
+function launchedAgent(record: Json): string | undefined {
+  const result = record.toolUseResult;
+  if (!isObject(result) || result.status !== 'async_launched') return undefined;
+  return str(result.agentId);
+}
+
+/**
+ * The sub-agent a record says is done: it handed its report back, or its task
+ * ended. A task that stopped only to wait for work of its own is not done: the
+ * agent CLI says its result "may be interim", and notifies again later.
+ */
+function finishedAgent(record: Json): string | undefined {
+  const origin = record.origin;
+  if (!isObject(origin)) return undefined;
+  if (origin.kind === 'peer' && origin.handback === true) return str(origin.from);
+  if (origin.kind !== 'task-notification') return undefined;
+  const message = record.message;
+  const content = isObject(message) ? message.content : undefined;
+  const text =
+    typeof content === 'string'
+      ? content
+      : contentItems(record)
+          .map((item) => str(item.text) ?? '')
+          .join('\n');
+  if (text.includes('may be interim')) return undefined;
+  return /<task-id>([^<]+)<\/task-id>/.exec(text)?.[1];
+}
+
+function withAgents(
+  state: TranscriptState,
+  launched: string | undefined,
+  finished: string | undefined,
+  at: string | undefined,
+): TranscriptState {
+  if (launched === undefined && finished === undefined) return state;
+  const agents = { ...state.backgroundAgents };
+  if (launched !== undefined) agents[launched] = at ?? '';
+  const left = Object.fromEntries(Object.entries(agents).filter(([id]) => id !== finished));
+  return { ...state, backgroundAgents: left };
+}
+
 export function applyRecord(state: TranscriptState, record: unknown): TranscriptState {
   if (!isObject(record)) return state;
   const at = str(record.timestamp);
@@ -149,6 +193,7 @@ export function applyRecord(state: TranscriptState, record: unknown): Transcript
         if (item.type === 'tool_result' && id) answered.add(id);
       }
       next = { ...next, openTools: withoutTools(next.openTools, answered) };
+      next = withAgents(next, launchedAgent(record), finishedAgent(record), at);
       // A new prompt clears an earlier failure: the user has moved on.
       if (isInterruption(record) && at) {
         // Whatever was running is abandoned with the turn.
@@ -216,8 +261,12 @@ export function runningTool(
   return first ? { tool: first.name, since: first.at } : undefined;
 }
 
-/** Whether a sub-agent works for the session: a delegation call has no result yet. */
+/**
+ * Whether a sub-agent works for the session: a delegation call has no result
+ * yet, or a sub-agent launched in the background has not reported.
+ */
 export function isDelegating(state: TranscriptState): boolean {
+  if (Object.keys(state.backgroundAgents ?? {}).length > 0) return true;
   return Object.values(state.openTools).some((t) => DELEGATION_TOOLS.has(t.name));
 }
 

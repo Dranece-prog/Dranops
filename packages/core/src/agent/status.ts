@@ -105,6 +105,12 @@ export function sessionStatus(
       };
     }
   }
+  // A sub-agent launched in the background works on after the turn ended;
+  // the session waits for its report, and its writes count as the session's.
+  if (facts.delegating === true) {
+    const quiet = elapsed(latest(facts.lastActivityAt, hook?.lastEventAt), now);
+    if (quiet <= INTERRUPTED_AFTER_MS) return { status: 'working' };
+  }
   const answer = latest(facts.lastAnswerAt, hook?.lastStopAt);
   const background = hook?.background ?? 0;
   const detail =
