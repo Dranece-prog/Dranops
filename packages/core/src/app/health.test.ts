@@ -191,6 +191,23 @@ describe('portConflict', () => {
     });
   });
 
+  it("names the distribution's process, not the relay Windows runs for its port", () => {
+    // Seen in validation: Windows forwards a port opened in WSL through wslrelay.exe.
+    expect(
+      portConflict(service({ port: 48751 }), {
+        services,
+        running: [],
+        listeners: [
+          { port: 48751, side: 'host', pid: 30240, name: 'wslrelay.exe' },
+          { port: 48751, side: 'wsl:Ubuntu-22.04', pid: 1257, name: 'python3' },
+        ],
+      }),
+    ).toEqual({
+      code: 'port-taken',
+      params: { port: '48751', process: 'python3', pid: '1257', side: 'wsl:Ubuntu-22.04' },
+    });
+  });
+
   it('has nothing to check for a service without a port, or a port that is free', () => {
     expect(portConflict(service(), { services, running: ['db'], listeners: [] })).toBeUndefined();
     expect(

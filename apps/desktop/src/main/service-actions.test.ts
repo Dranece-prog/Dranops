@@ -96,6 +96,38 @@ describe('saveService', () => {
     } satisfies Service);
   });
 
+  it('keeps what a service waits for: a port, or the output of another service', async () => {
+    // Seen in validation: the wait was dropped on save, and the service started at once.
+    const t = setup();
+    await saveService(t.ctx, { ...draft, variables: [] });
+    await saveService(t.ctx, {
+      ...draft,
+      name: 'API',
+      variables: [],
+      waitFor: { kind: 'port', port: 5433 },
+    });
+    await saveService(t.ctx, {
+      ...draft,
+      name: 'Web',
+      variables: [],
+      waitFor: { kind: 'output', service: 'svc-1', pattern: 'ready' },
+    });
+    const stored = await t.ctx.services();
+    expect(stored.map((s) => s.waitFor)).toEqual([
+      undefined,
+      { kind: 'port', port: 5433 },
+      { kind: 'output', service: 'svc-1', pattern: 'ready' },
+    ]);
+    expect(
+      await saveService(t.ctx, {
+        ...draft,
+        name: 'Docs',
+        variables: [],
+        waitFor: { kind: 'output', service: 'svc-9', pattern: 'ready' },
+      }),
+    ).toMatchObject({ ok: false, problems: [{ field: 'wait', code: 'wait-service-unknown' }] });
+  });
+
   it('keeps a secret when it is edited without a new value', async () => {
     const t = setup();
     await saveService(t.ctx, draft);
