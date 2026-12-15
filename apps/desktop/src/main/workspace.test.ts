@@ -295,7 +295,7 @@ describe('Workspace', () => {
   it('opens shells in the instance folder, follows their folder, and closes them', async () => {
     const t = setup();
     await t.workspace.init([view('a')]);
-    expect(await t.workspace.openShell('a')).toEqual({ ok: true });
+    expect(await t.workspace.openShell('a')).toEqual({ ok: true, terminalId: 'shell-id-1' });
     expect(t.terminals.opened.get('shell-id-1')).toMatchObject({
       file: 'pwsh',
       args: ['host'],
@@ -317,6 +317,22 @@ describe('Workspace', () => {
     expect(t.terminals.closed).toEqual(['shell-id-1']);
     t.flush();
     expect(t.stored()).toEqual([emptyLayout('a')]);
+  });
+
+  it("opens a named shell for a project's launch terminal, and keeps its name", async () => {
+    const t = setup();
+    await t.workspace.init([view('a')]);
+    expect(await t.workspace.openShell('a', 'backend')).toEqual({
+      ok: true,
+      terminalId: 'shell-id-1',
+    });
+    expect(t.last()?.instances.a?.shells).toMatchObject([
+      { id: 'id-1', name: 'backend', terminalId: 'shell-id-1' },
+    ]);
+    t.flush();
+    expect(t.stored()[0]?.shells).toMatchObject([{ id: 'id-1', name: 'backend' }]);
+    t.workspace.input('shell-id-1', 'npm run api\r');
+    expect(t.terminals.written).toContain('shell-id-1: npm run api\r');
   });
 
   it('opens a WSL shell in the project folder inside the distribution', async () => {
