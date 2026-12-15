@@ -81,3 +81,21 @@ export function agentArguments(request: LaunchRequest): string[] {
   if (request.prompt !== undefined) args.push('--', request.prompt);
   return args;
 }
+
+/**
+ * A quota probe: one word from the cheapest model, the stream's events
+ * printed (one of them gives the quota windows), no tool server started and
+ * nothing kept in the user's history (docs/validation/v12.md).
+ */
+export const PROBE_ARGUMENTS: readonly string[] = [
+  '-p',
+  '--model',
+  CHEAPEST_MODEL,
+  '--output-format',
+  'stream-json',
+  '--verbose',
+  '--no-session-persistence',
+  '--strict-mcp-config',
+  '--',
+  'Reply with the single word ok.',
+];
