@@ -17,7 +17,8 @@ import {
   isBoolean,
 } from './check.js';
 import type { SeenMark } from '../app/sessions.js';
-import type { TerminalLayout } from '../app/layouts.js';
+import { TABS_PANE, type TerminalLayout } from '../app/layouts.js';
+import { paneIds, parseLayoutTree } from '../app/layout-tree.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
 import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
@@ -227,12 +228,40 @@ export const verifiedSpec: CollectionSpec<VerifiedVersion> = {
   ),
 };
 
+/** A tree of panes that holds the tabs' pane. */
+const isTerminalTree: Check = (v) => {
+  const tree = parseLayoutTree(v);
+  if (tree === undefined) return 'expected a tree of panes';
+  return paneIds(tree).includes(TABS_PANE) ? undefined : `expected a "${TABS_PANE}" pane`;
+};
+
+/** Format 2 had one shell pinned beside the session: it becomes a tree of two panes. */
+function pinnedToTree(items: unknown[]): unknown[] {
+  return items.map((item) => {
+    if (typeof item !== 'object' || item === null || !('pinned' in item)) return item;
+    const { pinned, ...rest } = item as Record<string, unknown>;
+    if (typeof pinned !== 'string' || pinned === '') return rest;
+    return {
+      ...rest,
+      tree: {
+        kind: 'split',
+        axis: 'row',
+        children: [
+          { kind: 'pane', id: TABS_PANE },
+          { kind: 'pane', id: pinned },
+        ],
+        sizes: [0.5, 0.5],
+      },
+    };
+  });
+}
+
 /** How each instance's terminals are arranged in the desktop app. */
 export const layoutsSpec: CollectionSpec<TerminalLayout> = {
   name: 'layouts',
-  // 2: SSH terminals.
-  version: 2,
-  migrations: { 1: unchanged },
+  // 2: SSH terminals. 3: a tree of panes instead of one pinned shell.
+  version: 3,
+  migrations: { 1: unchanged, 2: pinnedToTree },
   validate: validator<TerminalLayout>(
     object(
       {
@@ -251,10 +280,10 @@ export const layoutsSpec: CollectionSpec<TerminalLayout> = {
           ),
         ),
         active: isNonEmptyString,
-        pinned: isNonEmptyString,
+        tree: isTerminalTree,
         sessionOpen: isBoolean,
       },
-      ['pinned'],
+      ['tree'],
     ),
   ),
 };

@@ -5,8 +5,9 @@
 /** `row`: children side by side; `column`: one above the other. */
 export type SplitAxis = 'row' | 'column';
 
+export const DROP_EDGES = ['left', 'right', 'top', 'bottom'] as const;
 /** Where a pane is dropped on another one. */
-export type DropEdge = 'left' | 'right' | 'top' | 'bottom';
+export type DropEdge = (typeof DROP_EDGES)[number];
 
 export type LayoutNode =
   | { readonly kind: 'pane'; readonly id: string }
