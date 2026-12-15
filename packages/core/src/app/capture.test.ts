@@ -23,6 +23,15 @@ describe('captureLine', () => {
     expect(captureLine('a && b', ID)).toContain('; a && b; printf');
   });
 
+  it('in PowerShell: shows the output at once, and gives a native exit code, or 1 for an error', () => {
+    const line = captureLine('Get-Content app.log -Tail 20', ID, 'powershell');
+    expect(line).toBe(
+      `$global:LASTEXITCODE = 0; $dranopsOk = $true; $Error.Clear(); Write-Host ('={0}={1}=' -f 'DRANOPS-BEGIN','${ID}'); try { & { Get-Content app.log -Tail 20 } | Out-Host; $dranopsOk = $Error.Count -eq 0 } catch { $dranopsOk = $false; Write-Host $_ }; $dranopsCode = if ($LASTEXITCODE) { $LASTEXITCODE } elseif ($dranopsOk) { 0 } else { 1 }; Write-Host ''; Write-Host ('={0}={1}={2}=' -f 'DRANOPS-END','${ID}',$dranopsCode)`,
+    );
+    expect(line).not.toContain(`=DRANOPS-BEGIN=${ID}=`);
+    expect(line).not.toContain(`=DRANOPS-END=${ID}=`);
+  });
+
   it('refuses an id that a shell would read', () => {
     expect(() => captureLine('ls', 'a b')).toThrow();
     expect(() => captureLine('ls', '$(id)')).toThrow();
