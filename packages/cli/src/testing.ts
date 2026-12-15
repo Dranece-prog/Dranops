@@ -18,6 +18,7 @@ import {
   type RunLogEntry,
   type ChangeSummary,
   type SessionFacts,
+  type CostLedger,
   type StatusFile,
 } from '@dranops/core';
 
@@ -160,6 +161,7 @@ export interface TestSetup {
   readonly verifyEvents?: readonly string[];
   /** Status-line figures per session id. */
   readonly statusFiles?: Readonly<Record<string, StatusFile>>;
+  readonly costLedgers?: readonly CostLedger[];
   /** Hook events per session id. */
   readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
@@ -191,6 +193,7 @@ export function testContext({
   events = {},
   clockStep = 0,
   statusFiles = {},
+  costLedgers = [],
   agents = {},
   gitVersions = {},
   nodeVersion = '22.4.0',
@@ -382,6 +385,8 @@ export function testContext({
     },
     runningDistros: () => Promise.resolve(runningNow),
     now: () => new Date(Date.parse('2026-01-01T00:00:00.000Z') + sleeps * clockStep).toISOString(),
+    // Days in UTC keep the tests independent of the machine's time zone.
+    dayOf: (iso) => iso.slice(0, 10),
     newId: () => `id-${String(++ids)}`,
     cwd: '/work',
     rules: { caseInsensitive: false },
@@ -402,6 +407,7 @@ export function testContext({
       events: (id) => Promise.resolve(eventsNow[id] ?? []),
       status: (id) => Promise.resolve(statusFiles[id]),
       allStatus: () => Promise.resolve(Object.values(statusFiles)),
+      costs: () => Promise.resolve(costLedgers),
       cleanup: () => {
         cleanups++;
         return Promise.resolve();

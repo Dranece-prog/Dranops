@@ -1,4 +1,11 @@
-import { HOST, type SessionFacts, type StatusFile } from '@dranops/core';
+import {
+  HOST,
+  instancesSpec,
+  type CostLedger,
+  type Instance,
+  type SessionFacts,
+  type StatusFile,
+} from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
 import { run } from '../index.js';
@@ -126,5 +133,72 @@ describe('sessions: cost and context', () => {
       unknown
     >[];
     expect(parsed[0]).toMatchObject({ costUsd: 1.5, contextPercent: 30 });
+  });
+});
+
+describe('usage costs', () => {
+  const ledger = (session: string, instance: string, marks: [number, number][]): CostLedger => ({
+    session,
+    instance,
+    marks: marks.map(([hoursAgo, costUsd]) => ({ ts: ago(hoursAgo * 3600), costUsd })),
+  });
+  const instance = (id: string, extra: Partial<Instance> = {}): Instance => ({
+    id,
+    projectIds: [],
+    sessionIds: [],
+    environment: HOST,
+    cwd: '/w',
+    state: 'active',
+    createdAt: NOW,
+    lastSeenAt: NOW,
+    ...extra,
+  });
+
+  it('shows the cost of today, yesterday and the last seven days, at API prices', async () => {
+    const ctx = testContext({
+      costLedgers: [
+        ledger('a', 'i1', [
+          [24 * 9, 4],
+          [30, 5],
+          [2, 7],
+        ]),
+        ledger('b', 'i2', [[0, 0.5]]),
+      ],
+    });
+    expect(await ok(ctx, 'usage')).toEqual([
+      'No usage figures yet. Quotas are read from sessions started with Dranops, while they run.',
+      'Cost at API prices: today $0.50, yesterday $2.00, last 7 days $3.50.',
+    ]);
+  });
+
+  it('lists the cost per ticket and per feature', async () => {
+    const ctx = testContext({
+      costLedgers: [
+        ledger('a', 'dev', [[1, 1.25]]),
+        ledger('b', 'master', [[1, 0.25]]),
+        ledger('c', 'other', [[1, 2]]),
+      ],
+    });
+    await ctx.store.update(instancesSpec, () => [
+      instance('dev', { ticket: { source: 'local', id: 'P-7' } }),
+      instance('other', { ticket: { source: 'github', id: 'R-12' } }),
+      instance('master', {
+        role: 'master',
+        feature: { name: 'Export', tickets: [], children: ['dev'] },
+      }),
+    ]);
+    expect(await ok(ctx, 'usage', '--tickets')).toEqual([
+      'Cost per ticket, at API prices:',
+      '  P-7   $1.25',
+      '  R-12  $2.00',
+      'Cost per feature, its master and its instances together:',
+      '  Export  $1.50',
+    ]);
+  });
+
+  it('says when no cost was recorded', async () => {
+    expect(await ok(testContext(), 'usage', '--tickets')).toEqual([
+      'No cost recorded yet. It is kept from sessions started with Dranops.',
+    ]);
   });
 });
