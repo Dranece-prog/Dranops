@@ -282,6 +282,23 @@ test('a terminal goes into a window of its own, and comes back when it is closed
   await expect(panel.locator('.xterm-rows')).toContainText('Demo mode: nothing runs here.');
 });
 
+test('the palette reaches an instance and an action by a few letters', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Find' });
+  await palette.getByRole('textbox').fill('api-1 rate');
+  await page.keyboard.press('Enter');
+  await expect(palette).toHaveCount(0);
+  await expect(page.locator('.detail h2')).toContainText('API-1');
+  // From inside a terminal too.
+  await page.locator('.terminals .xterm').click();
+  await page.keyboard.press('Control+k');
+  await palette.getByRole('textbox').fill('journ');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.journal-dialog')).toContainText('Journal of');
+});
+
 test('stops a session after asking, and resumes it', async () => {
   running = await launchDemo();
   const { page } = running;
