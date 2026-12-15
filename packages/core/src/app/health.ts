@@ -46,6 +46,8 @@ export interface HealthFacts {
   readonly output?: string;
   /** The last run of its check command; absent until run. */
   readonly command?: { readonly code: number };
+  /** Whether it was found healthy since it started. */
+  readonly wasHealthy?: boolean;
   readonly now: string;
 }
 
@@ -76,13 +78,19 @@ export function serviceHealth(service: Service, facts: HealthFacts): Health {
       return { state: 'healthy' };
     case 'port':
       if (facts.port === 'open') return { state: 'healthy' };
-      if (facts.port === undefined || !graceOver) return { state: 'starting' };
+      // A port that answered and closes is a failure, however young the service.
+      if (facts.port === undefined || (!graceOver && facts.wasHealthy !== true)) {
+        return { state: 'starting' };
+      }
       return {
         state: 'failing',
         reason: { code: 'port-closed', params: { port: String(service.port ?? '') } },
       };
     case 'output':
-      if (patternFound(health.pattern, facts.output ?? '')) return { state: 'healthy' };
+      // Seen once is enough: only the end of the output is kept.
+      if (facts.wasHealthy === true || patternFound(health.pattern, facts.output ?? '')) {
+        return { state: 'healthy' };
+      }
       if (!graceOver) return { state: 'starting' };
       return {
         state: 'failing',

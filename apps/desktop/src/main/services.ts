@@ -85,6 +85,8 @@ interface Entry {
   readonly place: ServicePlace;
   readonly env: Readonly<Record<string, string>>;
   output: string;
+  /** Found healthy since it started. */
+  wasHealthy?: boolean;
   port?: 'open' | 'closed';
   command?: { code: number };
   waitTimer?: unknown;
@@ -100,6 +102,8 @@ export class ServiceRunner {
   private readonly stopping = new Set<string>();
   /** How many times each service was started, for a terminal id of each run's own. */
   private readonly started = new Map<string, number>();
+  /** The services a start is under way for: a second one is refused. */
+  private readonly starting = new Set<string>();
   private checkTimer: unknown;
 
   constructor(private readonly deps: ServiceRunnerDeps) {}
@@ -134,9 +138,19 @@ export class ServiceRunner {
     const service = all.find((s) => s.id === id);
     if (!service) return { ok: false, error: { key: 'service.unknown' } };
     const current = this.entries.get(id)?.run.state;
-    if (current === 'running' || current === 'waiting') {
+    if (current === 'running' || current === 'waiting' || this.starting.has(id)) {
       return { ok: false, error: { key: 'service.running', params: { name: service.name } } };
     }
+    this.starting.add(id);
+    try {
+      return await this.begin(service, all);
+    } finally {
+      this.starting.delete(id);
+    }
+  }
+
+  private async begin(service: Service, all: readonly Service[]): Promise<Started> {
+    const { id } = service;
     const place = await this.deps.place(service);
     if (!place) return { ok: false, error: { key: 'service.project-missing' } };
     if (service.port !== undefined) {
@@ -372,8 +386,10 @@ export class ServiceRunner {
       ...(entry.port !== undefined ? { port: entry.port } : {}),
       ...(entry.command !== undefined ? { command: entry.command } : {}),
       output: entry.output,
+      ...(entry.wasHealthy === true ? { wasHealthy: true } : {}),
       now: this.deps.now(),
     });
+    if (health.state === 'healthy') entry.wasHealthy = true;
     entry.run = { ...entry.run, health };
     const told = failuresToNotify(new Map([[run.id, before]]), new Map([[run.id, health]]));
     if (told.length > 0 && health.state === 'failing')
