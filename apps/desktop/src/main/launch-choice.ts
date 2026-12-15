@@ -26,6 +26,23 @@ const stepPairs = (v: unknown, mode: boolean): string[] | undefined =>
 const nonEmpty = (list: string[] | undefined) =>
   list !== undefined && list.length > 0 ? list : undefined;
 
+/** A support request's fields, as texts: the command line checks them. */
+function supportRequest(raw: unknown): LaunchChoice['support'] {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const v = raw as Record<string, unknown>;
+  const ticket = text(v.ticket);
+  return {
+    channel: text(v.channel) ?? '',
+    summary: text(v.summary) ?? '',
+    ...(ticket !== undefined ? { ticket } : {}),
+    target: text(v.target) ?? '',
+    servers: texts(v.servers) ?? [],
+    sshSide: text(v.sshSide) ?? 'host',
+  };
+}
+
+const ROLES = new Set(['orchestrator', 'master', 'support']);
+
 export function cleanChoice(raw: unknown): LaunchChoice {
   const v = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const scope = text(v.scope);
@@ -47,9 +64,13 @@ export function cleanChoice(raw: unknown): LaunchChoice {
     modes: nonEmpty(stepPairs(v.modes, true)),
     stepModels: nonEmpty(stepPairs(v.stepModels, false)),
     master: text(v.master),
-    role: v.role === 'orchestrator' || v.role === 'master' ? v.role : undefined,
+    role:
+      typeof v.role === 'string' && ROLES.has(v.role)
+        ? (v.role as NonNullable<LaunchChoice['role']>)
+        : undefined,
     feature: text(v.feature),
     tickets: texts(v.tickets),
+    support: v.role === 'support' ? supportRequest(v.support) : undefined,
   };
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }
@@ -102,6 +123,24 @@ export function commandArgs(id: string, choice: LaunchChoice): string[] {
         id,
         ...tuning,
       ];
+    case 'support': {
+      const r = choice.support;
+      return [
+        'support',
+        'start',
+        `--channel`,
+        r?.channel ?? '',
+        `--summary=${r?.summary ?? ''}`,
+        ...(r?.ticket !== undefined ? [`--ticket=${r.ticket}`] : []),
+        `--target=${r?.target ?? ''}`,
+        ...(r?.servers ?? []).map((s) => `--server=${s}`),
+        '--ssh-side',
+        r?.sshSide ?? 'host',
+        '--id',
+        id,
+        ...tuning,
+      ];
+    }
     default:
       return ['start', '--id', id, ...startArgs(choice)];
   }

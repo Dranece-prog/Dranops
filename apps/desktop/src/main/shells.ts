@@ -67,6 +67,26 @@ export function shellProgram(environment: Environment, cwd: string, host: ShellH
   return { file: host.shell ?? '/bin/bash', args: [], cwd, env: { PROMPT_COMMAND: BASH_REPORT } };
 }
 
+/**
+ * An SSH terminal: the user's own OpenSSH, with their configuration and keys
+ * on that side, connecting to a server. The server was checked as one
+ * destination `ssh` takes, so it is never read as an option.
+ */
+export function sshProgram(environment: Environment, server: string, host: ShellHost): Program {
+  if (environment.kind === 'wsl') {
+    return {
+      file: 'wsl.exe',
+      args: ['-d', environment.distro, '--cd', '~', '--exec', 'ssh', server],
+      cwd: host.home ?? 'C:\\',
+    };
+  }
+  return {
+    file: host.platform === 'win32' ? 'ssh.exe' : 'ssh',
+    args: [server],
+    cwd: host.home ?? (host.platform === 'win32' ? 'C:\\' : '/'),
+  };
+}
+
 /** Where a service runs: its side, and its folder there. */
 export interface ServicePlace {
   readonly environment: Environment;

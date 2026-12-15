@@ -125,6 +125,20 @@ export interface InstanceView {
   readonly role?: 'orchestrator' | 'master' | 'support';
   /** What a master groups, and where each of its children stands. */
   readonly feature?: FeatureView;
+  /** A support session's request. */
+  readonly support?: SupportView;
+}
+
+/** A support request, as a support session's detail shows it. */
+export interface SupportView {
+  readonly channel: 'chat' | 'ticket' | 'phone' | 'email';
+  readonly summary: string;
+  readonly ticket?: string;
+  readonly target: string;
+  /** The servers its SSH terminals connect to. */
+  readonly servers: readonly string[];
+  /** Where its SSH terminals run: `host` or `wsl:<distro>`. */
+  readonly sshSide: string;
 }
 
 export interface FeatureChildView {
@@ -293,8 +307,10 @@ export interface InstanceTerminals {
   readonly shells: readonly {
     readonly id: string;
     readonly terminalId: string;
-    /** A launch terminal's name. */
+    /** A launch terminal's name, or an SSH terminal's server. */
     readonly name?: string;
+    /** For an SSH terminal: the server it connects to. */
+    readonly ssh?: string;
     /** The folder the shell is in. */
     readonly cwd: string;
     readonly running: boolean;
@@ -351,11 +367,20 @@ export interface LaunchChoice {
   readonly stepModels?: readonly string[];
   /** The master whose child this start is. */
   readonly master?: string;
-  /** A session that coordinates, instead of an instance that works. */
-  readonly role?: 'orchestrator' | 'master';
+  /** A session that coordinates or supports, instead of an instance that works. */
+  readonly role?: 'orchestrator' | 'master' | 'support';
   /** A master's feature, and the tickets it groups. */
   readonly feature?: string;
   readonly tickets?: readonly string[];
+  /** A support request, as its form fills it; the command line checks it. */
+  readonly support?: {
+    readonly channel: string;
+    readonly summary: string;
+    readonly ticket?: string;
+    readonly target: string;
+    readonly servers: readonly string[];
+    readonly sshSide: string;
+  };
 }
 
 /** Where a start would put each project, and on which branch. */

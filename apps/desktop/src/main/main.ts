@@ -53,7 +53,7 @@ import { answerTool, type ToolCaller } from './tool-answers.js';
 import { serveTools, type ToolServer } from './tool-server.js';
 import { passScheduler } from './scheduler.js';
 import type { Source } from './source.js';
-import { launchArgs, shellProgram } from './shells.js';
+import { launchArgs, shellProgram, sshProgram } from './shells.js';
 import { draftFromView, problemViews, removeService, saveService } from './service-actions.js';
 import { serviceMachine } from './service-host.js';
 import { saveLaunchSet } from './launch-set-actions.js';
@@ -203,6 +203,11 @@ function start(): void {
           platform: process.platform,
           ...(found.pwsh !== undefined ? { pwsh: found.pwsh } : {}),
           ...(process.env.SHELL !== undefined ? { shell: process.env.SHELL } : {}),
+          home: os.homedir(),
+        }),
+      ssh: (environment, server) =>
+        sshProgram(parseEnvironment(environment) ?? { kind: 'host' }, server, {
+          platform: process.platform,
           home: os.homedir(),
         }),
     },

@@ -315,7 +315,10 @@ export function cardViews(cards: readonly Card[], instances: readonly InstanceVi
 }
 
 /** What `withFeatures` reads of an instance record. */
-export type FeatureRecord = Pick<Instance, 'id' | 'state' | 'role' | 'feature' | 'ticket'>;
+export type FeatureRecord = Pick<
+  Instance,
+  'id' | 'state' | 'role' | 'feature' | 'ticket' | 'support'
+>;
 
 /**
  * The sessions that coordinate get their role, and a master its feature: where
@@ -340,6 +343,14 @@ export function withFeatures(
   return views.map((view) => {
     const record = view.instanceId !== undefined ? byId.get(view.instanceId) : undefined;
     if (record?.role === undefined) return view;
+    if (record.support !== undefined) {
+      const { sshSide, ...request } = record.support;
+      return {
+        ...view,
+        role: record.role,
+        support: { ...request, sshSide: formatEnvironment(sshSide) },
+      };
+    }
     if (record.feature === undefined) return { ...view, role: record.role };
     const children = record.feature.children.flatMap((id): ChildState[] => {
       const child = byId.get(id);
