@@ -502,6 +502,25 @@ test('a support session’s command runs on a click, and its result goes back th
   await expect(runs.locator('p.warning', { hasText: 'The filter is off' })).toHaveCount(0);
   await runs.getByRole('button', { name: 'Send the result' }).click();
   await expect(runs).toContainText('password, line 2');
+  // A selection goes the same way, from a server's terminal or a local one.
+  const terminals = page.locator('.terminals');
+  const sendSelection = terminals.getByRole('button', { name: 'Send the selection to the agent' });
+  await sendSelection.click();
+  await expect(page.locator('.notice')).toHaveText('Select text in the terminal first.');
+  // Dragging over the line selects it, as a user does.
+  const line = terminals.locator('.xterm-rows > div', { hasText: 'DB_PASSWORD' }).last();
+  const box = await line.boundingBox();
+  if (!box) throw new Error('the log line is not on screen');
+  await page.mouse.move(box.x + 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await sendSelection.click();
+  await expect(page.locator('.notice')).toHaveText('Selection sent to the agent.');
+  await expect(page.locator('.messages')).toContainText('password, line 1');
+  await terminals.getByRole('button', { name: 'New shell' }).click();
+  await sendSelection.click();
+  await expect(page.locator('.notice')).toHaveText('Select text in the terminal first.');
 });
 
 test("a ticket's session runs as the project manager unless the user starts without it", async () => {

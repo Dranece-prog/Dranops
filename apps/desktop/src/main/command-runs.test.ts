@@ -185,6 +185,18 @@ describe('CommandRuns', () => {
     });
   });
 
+  it('sends a selection from a local terminal of the session as well', () => {
+    const { runs } = setup();
+    expect(runs.sendText('inst-1', undefined, 'DB_PASSWORD=hunter2hunter2', true)).toMatchObject({
+      ok: true,
+      masked: [{ kind: 'password', line: 1 }],
+    });
+    expect(runs.read('sent-1', 'inst-1')).toBe(
+      'Selected in a local terminal of the session:\nDB_PASSWORD=[masked:password]',
+    );
+    expect(runs.due(() => true)).toEqual([{ instanceId: 'inst-1', sent: { id: 'sent-1' } }]);
+  });
+
   it('gives a result to the session it was sent to only', () => {
     const { runs } = setup();
     runs.sendText('inst-1', 'app-1', 'abc', true);

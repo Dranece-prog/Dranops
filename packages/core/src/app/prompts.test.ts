@@ -297,6 +297,12 @@ describe('resultLine', () => {
     expect(resultLine({ id: 'sent-2', server: 'app-1' })).toBe(
       'Dranops: the user sent text from the terminal of app-1. Read it with read_result sent-2.',
     );
+    expect(resultLine({ id: 'sent-4' })).toBe(
+      'Dranops: the user sent text from a local terminal. Read it with read_result sent-4.',
+    );
+    expect(resultLine({ id: 'sent-4' }, 'fr')).toBe(
+      'Dranops : l’utilisateur a envoyé du texte d’un terminal local. Lis-le avec read_result sent-4.',
+    );
     expect(resultLine({ id: 'card-3', exitCode: 0 }, 'fr')).toBe(
       'Dranops : l’utilisateur a envoyé le résultat de card-3 (code de retour 0). Lis-le avec read_result card-3.',
     );

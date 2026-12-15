@@ -5,6 +5,7 @@ import type { InstanceView, ProjectView, RunView } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import {
   emptySupportForm,
+  MaskedList,
   SupportDialog,
   supportChoice,
   SupportPanel,
@@ -218,5 +219,23 @@ describe('the support template in the form', () => {
       />,
     );
     expect(none).toContain('No support template: each session starts in an empty folder.');
+  });
+});
+
+describe('what was masked in what was sent', () => {
+  it('names each masked value with its line, apart, or says nothing was', () => {
+    const some = renderToStaticMarkup(
+      <MaskedList
+        masked={[
+          { kind: 'password', line: 2 },
+          { kind: 'token', line: 7 },
+        ]}
+        t={en}
+      />,
+    );
+    expect(some.replace(/<[^>]+>/g, '')).toBe('Masked: password, line 2 token, line 7');
+    expect(renderToStaticMarkup(<MaskedList masked={[]} t={en} />)).toContain(
+      'Nothing was masked.',
+    );
   });
 });
