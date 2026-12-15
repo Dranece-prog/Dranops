@@ -566,6 +566,10 @@ test('the services column leaves the instance its terminal and its actions, on a
 test("opens a project's launch terminals together, each typing its command in turn", async () => {
   running = await launchDemo();
   const { page } = running;
+  // A small screen, as on a CI runner: the editor's buttons must still be reached.
+  await running.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setSize(800, 600),
+  );
   await page.locator('.instances button.row[data-key="demo-0001"]').click();
   await page.getByRole('button', { name: "Project's terminals…" }).click();
   const editor = page.getByRole('dialog', { name: 'Launch terminals of WEB' });
