@@ -467,6 +467,31 @@ describe('ServiceRunner', () => {
     expect(t.notified).toEqual(['tunnel: port-closed']);
   });
 
+  it('restarts a service whose port is still held for a moment after its stop', async () => {
+    // Seen on the real app: Windows' relay holds a distribution's port a little longer.
+    const options: Options = {};
+    const t = setup([service('web', { port: 5173, projectId: 'p-wsl' })], {}, undefined, options);
+    await t.runner.start('web');
+    options.listeners = [{ port: 5173, side: 'host', pid: 4242, name: 'wslrelay.exe' }];
+    const restarted = t.runner.restart('web');
+    await t.later(1);
+    expect(t.terminals.opened.has('service-web-2')).toBe(false);
+    options.listeners = [];
+    await t.later(1);
+    expect(await restarted).toEqual({ ok: true });
+    expect(t.last()[0]).toMatchObject({ state: 'running', terminalId: 'service-web-2' });
+  });
+
+  it('says what holds the port when a restart waited for it in vain', async () => {
+    const options: Options = {};
+    const t = setup([service('web', { port: 5173 })], {}, undefined, options);
+    await t.runner.start('web');
+    options.listeners = [{ port: 5173, side: 'host', pid: 4242, name: 'node.exe' }];
+    const restarted = t.runner.restart('web');
+    for (let i = 0; i < 12; i += 1) await t.later(1);
+    expect(await restarted).toMatchObject({ ok: false, error: { key: 'health.port-taken' } });
+  });
+
   it('starts a service once when it is asked twice at the same time', async () => {
     const t = setup([service('api')]);
     const [first, second] = await Promise.all([t.runner.start('api'), t.runner.start('api')]);
