@@ -1,5 +1,5 @@
 import type {
-  CoordinatorRole,
+  InstanceRole,
   JobScope,
   StepKind,
   StepMode,
@@ -97,12 +97,15 @@ export function defaultModel(kind: StepKind): string {
 }
 
 /**
- * The model the roles that coordinate run on: the cheapest adequate one, since
- * they read summaries and propose, and a hierarchy multiplies sessions.
+ * The model the roles of instances run on: the cheapest adequate one, since
+ * they read summaries and propose, and a hierarchy multiplies sessions. A
+ * support session reasons over logs, which this model does well enough; the
+ * user can give another one when they start it.
  */
-export const ROLE_MODELS: Readonly<Record<CoordinatorRole, string>> = {
+export const ROLE_MODELS: Readonly<Record<InstanceRole, string>> = {
   orchestrator: 'sonnet',
   master: 'sonnet',
+  support: 'sonnet',
 };
 
 const step = (kind: StepKind, mode: StepMode): TemplateStep => ({

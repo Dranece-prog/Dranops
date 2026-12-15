@@ -1,4 +1,9 @@
-import { readsOnlyRole, type LaunchRequest, type StepPermissions } from '@dranops/core';
+import {
+  readsOnlyRole,
+  SUPPORT_TOOLS,
+  type LaunchRequest,
+  type StepPermissions,
+} from '@dranops/core';
 
 /** The effort levels the agent CLI accepts, least first. */
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -17,6 +22,8 @@ const READ_TOOLS = ['Read', 'Glob', 'Grep'];
 const ROLE_TOOLS = [...READ_TOOLS, 'Agent', 'ToolSearch'];
 /** Dranops' own tools, which every step needs to report. */
 const DRANOPS_TOOLS = 'mcp__dranops';
+/** A support session gets Dranops' support tools only, by name. */
+const SUPPORT_DRANOPS_TOOLS = SUPPORT_TOOLS.map((name) => `${DRANOPS_TOOLS}__${name}`);
 
 /** The cheapest model of the agent CLI, for sessions whose answer does not matter. */
 const CHEAPEST_MODEL = 'haiku';
@@ -65,7 +72,7 @@ export function agentArguments(request: LaunchRequest): string[] {
       '--allowedTools',
       ...(permissions.access === 'read' ? READ_TOOLS : []),
       ...(permissions.allow ?? []),
-      DRANOPS_TOOLS,
+      ...(request.role === 'support' ? SUPPORT_DRANOPS_TOOLS : [DRANOPS_TOOLS]),
     );
   }
   if (request.extraDirs !== undefined && request.extraDirs.length > 0) {
