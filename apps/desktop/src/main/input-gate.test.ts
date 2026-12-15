@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { InputGate, READY_TIMEOUT_MS } from './input-gate.js';
+import { InputGate, READY_TIMEOUT_MS, unsentInput } from './input-gate.js';
 
 function setup() {
   const sent: string[] = [];
@@ -59,5 +59,31 @@ describe('InputGate', () => {
     gate.write('x');
     fire();
     expect(failures).toEqual([]);
+  });
+});
+
+describe('unsentInput', () => {
+  it('says the user has typed something they have not sent, until they send or clear it', () => {
+    expect(unsentInput(false, 'fix the')).toBe(true);
+    expect(unsentInput(true, ' cart')).toBe(true);
+    expect(unsentInput(true, '\r')).toBe(false);
+    expect(unsentInput(false, 'fix it\r')).toBe(false);
+    // Ctrl+C and Ctrl+U clear the line.
+    expect(unsentInput(true, '\x03')).toBe(false);
+    expect(unsentInput(true, '\x15')).toBe(false);
+    expect(unsentInput(false, '\rnext')).toBe(true);
+  });
+
+  it('does not count what the terminal reports by itself, nor keys that type nothing', () => {
+    // Focus in and out, an arrow, a mouse report, backspace.
+    for (const data of ['\x1b[I', '\x1b[O', '\x1b[A', '\x1bOA', '\x1b[<0;10;5M', '\x7f', '\x1b']) {
+      expect(unsentInput(false, data)).toBe(false);
+      expect(unsentInput(true, data)).toBe(true);
+    }
+  });
+
+  it('counts pasted text as typed, its line ends included', () => {
+    expect(unsentInput(false, '\x1b[200~one\rtwo\r\x1b[201~')).toBe(true);
+    expect(unsentInput(false, '\x1b[200~one\x1b[201~\r')).toBe(false);
   });
 });
