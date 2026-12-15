@@ -500,7 +500,8 @@ export interface MaskedView {
 /** A command the user ran from a support session's card, as its panel shows it. */
 export interface RunView {
   readonly card: string;
-  readonly server: string;
+  /** Undefined for a command run in the session's own folder. */
+  readonly server?: string;
   readonly command: string;
   readonly writes: boolean;
   /** Set once its result went to the session. */

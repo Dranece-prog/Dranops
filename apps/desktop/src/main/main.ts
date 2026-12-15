@@ -63,7 +63,7 @@ import { answerTool, type ToolCaller } from './tool-answers.js';
 import { serveTools, type ToolServer } from './tool-server.js';
 import { passScheduler } from './scheduler.js';
 import type { Source } from './source.js';
-import { launchArgs, shellProgram, sshProgram } from './shells.js';
+import { captureShell, launchArgs, shellProgram, sshProgram } from './shells.js';
 import { draftFromView, problemViews, removeService, saveService } from './service-actions.js';
 import { serviceMachine } from './service-host.js';
 import { saveLaunchSet } from './launch-set-actions.js';
@@ -247,6 +247,16 @@ function start(): void {
   // The commands support sessions proposed, once the user runs them.
   const commandRuns = new CommandRuns({
     sshTerminal: (key, server) => workspace.sshTerminal(key, server),
+    localTerminal: async (key) => {
+      const terminal = await workspace.localTerminal(key);
+      return terminal === undefined
+        ? undefined
+        : {
+            terminalId: terminal.terminalId,
+            opened: terminal.opened,
+            shell: captureShell(terminal.environment, process.platform),
+          };
+    },
     write: (terminalId, data) => {
       workspace.input(terminalId, data);
     },

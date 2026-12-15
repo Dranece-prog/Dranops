@@ -3,7 +3,7 @@
 // every command (OSC 9;9 for PowerShell, OSC 7 for bash), so it can be reopened
 // there after a restart.
 
-import type { Environment } from '@dranops/core';
+import type { CaptureShell, Environment } from '@dranops/core';
 
 import type { LaunchChoice } from '../shared/contract.js';
 import { commandArgs } from './launch-choice.js';
@@ -165,4 +165,13 @@ export function launchArgs(cli: string, launch: Launch): string[] {
   if (launch.kind === 'resume') return [cli, 'resume', launch.id];
   if (launch.kind === 'step') return [cli, 'step', launch.id];
   return [cli, ...commandArgs(launch.id, launch)];
+}
+
+/**
+ * The shell a local terminal runs, for the line a command is typed in: bash
+ * in a distribution, PowerShell on Windows, the user's POSIX shell elsewhere.
+ */
+export function captureShell(side: string, platform: NodeJS.Platform): CaptureShell {
+  if (side.startsWith('wsl:')) return 'posix';
+  return platform === 'win32' ? 'powershell' : 'posix';
 }

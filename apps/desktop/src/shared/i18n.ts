@@ -415,7 +415,8 @@ export const en = {
   'support.terminal-opened':
     'The terminal to {server} is opening: log in there, then run the command again.',
   'support.no-terminal': 'No SSH terminal to {server} for this session.',
-  'support.local-later': 'Local commands do not run from Dranops yet: type it in a local terminal.',
+  'support.local-opened':
+    'A terminal opened in the session’s folder: run the command again once its prompt shows.',
   'support.still-running': 'The command is still running: send its result once it ends.',
   'support.capture-lost':
     'The start of the output is no longer in the terminal: select what matters and send the selection.',
@@ -967,8 +968,8 @@ export const fr: Record<MessageKey, string> = {
   'support.terminal-opened':
     'Le terminal vers {server} s’ouvre : connecte-toi, puis relance la commande.',
   'support.no-terminal': 'Aucun terminal SSH vers {server} pour cette session.',
-  'support.local-later':
-    'Les commandes locales ne se lancent pas encore depuis Dranops : tape-la dans un terminal local.',
+  'support.local-opened':
+    'Un terminal s’est ouvert dans le dossier de la session : relance la commande quand son invite s’affiche.',
   'support.still-running': 'La commande tourne encore : envoie son résultat quand elle aura fini.',
   'support.capture-lost':
     'Le début de la sortie n’est plus dans le terminal : sélectionne ce qui compte et envoie la sélection.',

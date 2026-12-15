@@ -385,6 +385,24 @@ export class Workspace {
     return opened.ok ? { terminalId: opened.terminalId, opened: true } : undefined;
   }
 
+  /**
+   * A running terminal in a session's own folder, for a local command; one is
+   * opened when there is none. Its side says which shell it runs.
+   */
+  async localTerminal(
+    key: string,
+  ): Promise<{ terminalId: string; opened: boolean; environment: string } | undefined> {
+    const environment = this.views.get(key)?.place?.environment;
+    if (environment === undefined) return undefined;
+    for (const [terminalId, shell] of this.shells) {
+      if (shell.key === key && shell.ssh === undefined && shell.running) {
+        return { terminalId, opened: false, environment };
+      }
+    }
+    const opened = await this.openShell(key);
+    return opened.ok ? { terminalId: opened.terminalId, opened: true, environment } : undefined;
+  }
+
   /** A new support session's SSH terminals, the first shown beside it. */
   private async openSshTerminals(key: string, servers: readonly string[]): Promise<void> {
     let first: string | undefined;

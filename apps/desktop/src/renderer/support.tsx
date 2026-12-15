@@ -449,7 +449,7 @@ export function SupportRuns({
             {runs.map((run) => (
               <li key={run.card} className={run.writes ? 'run writes' : 'run'}>
                 <span className="muted">
-                  <Data>{run.server}</Data>
+                  {run.server !== undefined ? <Data>{run.server}</Data> : t('support.local')}
                 </span>
                 <pre className="command" data-data="">
                   {run.command}

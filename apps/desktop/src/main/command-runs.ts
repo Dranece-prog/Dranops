@@ -1,11 +1,18 @@
 // The commands a support session proposed, once the user runs them: each is
-// typed in its server's SSH terminal between two marks, its output and exit
+// typed between two marks in its server's SSH terminal, or, for a local one,
+// in a terminal in the session's own folder; its output and exit
 // code read back from the screen, and sent to the session through the secret
 // filter when the user asks. A capture that cannot be read is reported, never
 // guessed. What is sent stays in memory; the session reads it with
 // read_result, after a line at its prompt says it is there.
 
-import { captureLine, filterForAgent, readCapture, type Card } from '@dranops/core';
+import {
+  captureLine,
+  filterForAgent,
+  readCapture,
+  type CaptureShell,
+  type Card,
+} from '@dranops/core';
 
 import type { Message, RunView, SendOutcome } from '../shared/contract.js';
 import type { MessageKey } from '../shared/i18n.js';
@@ -16,6 +23,15 @@ export interface CommandRunsDeps {
     key: string,
     server: string,
   ) => Promise<{ readonly terminalId: string; readonly opened: boolean } | undefined>;
+  /** A terminal in a session's own folder, opened when there was none, and the shell it runs. */
+  readonly localTerminal: (key: string) => Promise<
+    | {
+        readonly terminalId: string;
+        readonly opened: boolean;
+        readonly shell: CaptureShell;
+      }
+    | undefined
+  >;
   readonly write: (terminalId: string, data: string) => void;
   /** A terminal's lines as its screen shows them, wrapped lines joined. */
   readonly screen: (terminalId: string) => Promise<readonly string[] | undefined>;
@@ -28,7 +44,8 @@ interface Run {
   readonly instanceId: string;
   readonly terminalId: string;
   readonly captureId: string;
-  readonly server: string;
+  /** Undefined for a local command. */
+  readonly server?: string;
   readonly command: string;
   readonly writes: boolean;
   sent?: RunView['sent'];
@@ -37,7 +54,7 @@ interface Run {
 interface Sent {
   readonly id: string;
   readonly instanceId: string;
-  readonly server: string;
+  readonly server?: string;
   readonly exitCode?: number;
   readonly text: string;
   delivered: boolean;
@@ -67,20 +84,30 @@ export class CommandRuns {
     ) {
       return refused('error.gone');
     }
-    // Local commands come with the local shell they run in.
-    if (typeof server !== 'string') return refused('support.local-later');
-    const terminal = await this.deps.sshTerminal(key, server);
-    if (terminal === undefined) return refused('support.no-terminal', { server });
-    // A terminal just opened asks for a host key or a password: nothing is typed in it.
-    if (terminal.opened) return refused('support.terminal-opened', { server });
+    let terminalId: string;
+    let shell: CaptureShell = 'posix';
+    if (typeof server === 'string') {
+      const terminal = await this.deps.sshTerminal(key, server);
+      if (terminal === undefined) return refused('support.no-terminal', { server });
+      // A terminal just opened asks for a host key or a password: nothing is typed in it.
+      if (terminal.opened) return refused('support.terminal-opened', { server });
+      terminalId = terminal.terminalId;
+    } else {
+      const terminal = await this.deps.localTerminal(key);
+      if (terminal === undefined) return refused('error.gone');
+      // A shell just started has no prompt yet: what is typed now could be lost.
+      if (terminal.opened) return refused('support.local-opened');
+      terminalId = terminal.terminalId;
+      shell = terminal.shell;
+    }
     const captureId = this.deps.newCaptureId();
-    this.deps.write(terminal.terminalId, `${captureLine(command, captureId)}\r`);
+    this.deps.write(terminalId, `${captureLine(command, captureId, shell)}\r`);
     this.runs.set(card.id, {
       card: card.id,
       instanceId: card.instanceId,
-      terminalId: terminal.terminalId,
+      terminalId,
       captureId,
-      server,
+      ...(typeof server === 'string' ? { server } : {}),
       command,
       writes: card.proposal.class !== 'read',
     });
@@ -102,9 +129,9 @@ export class CommandRuns {
     this.sent.set(cardId, {
       id: cardId,
       instanceId: run.instanceId,
-      server: run.server,
+      ...(run.server !== undefined ? { server: run.server } : {}),
       exitCode: capture.exitCode,
-      text: `On ${run.server}, exit code ${String(capture.exitCode)}:\n${result.text}`,
+      text: `${run.server !== undefined ? `On ${run.server}` : 'In the session’s folder'}, exit code ${String(capture.exitCode)}:\n${result.text}`,
       delivered: false,
     });
     run.sent = { exitCode: capture.exitCode, masked, filtered: result.filtered };
@@ -144,7 +171,7 @@ export class CommandRuns {
       .filter((r) => r.instanceId === instanceId)
       .map((r) => ({
         card: r.card,
-        server: r.server,
+        ...(r.server !== undefined ? { server: r.server } : {}),
         command: r.command,
         writes: r.writes,
         ...(r.sent !== undefined ? { sent: r.sent } : {}),
@@ -154,7 +181,7 @@ export class CommandRuns {
   /** What is still to announce, for the sessions that can take a line now. */
   due(ready: (instanceId: string) => boolean): {
     readonly instanceId: string;
-    readonly sent: { readonly id: string; readonly exitCode?: number; readonly server: string };
+    readonly sent: { readonly id: string; readonly exitCode?: number; readonly server?: string };
   }[] {
     return [...this.sent.values()]
       .filter((s) => !s.delivered && ready(s.instanceId))
@@ -163,7 +190,7 @@ export class CommandRuns {
         sent: {
           id: s.id,
           ...(s.exitCode !== undefined ? { exitCode: s.exitCode } : {}),
-          server: s.server,
+          ...(s.server !== undefined ? { server: s.server } : {}),
         },
       }));
   }
