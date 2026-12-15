@@ -1,13 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import type { InstanceView, ProjectView } from '../shared/contract.js';
+import type { InstanceView, ProjectView, RunView } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import {
   emptySupportForm,
   SupportDialog,
   supportChoice,
   SupportPanel,
+  SupportRuns,
   supportSides,
 } from './support.js';
 
@@ -120,5 +121,69 @@ describe('a support session’s request', () => {
     };
     const markup = renderToStaticMarkup(<SupportPanel instance={local} t={en} onOpenSsh={noop} />);
     expect(markup).toContain('No server: local commands only.');
+  });
+});
+
+describe('SupportRuns', () => {
+  const runs: RunView[] = [
+    { card: 'card-1', server: 'app-1', command: 'tail -n 50 worker.log', writes: false },
+    {
+      card: 'card-2',
+      server: 'app-1',
+      command: 'grep -i error app.log',
+      writes: false,
+      sent: {
+        exitCode: 1,
+        masked: [
+          { kind: 'password', line: 2 },
+          { kind: 'token', line: 7 },
+        ],
+        filtered: true,
+      },
+    },
+    {
+      card: 'card-3',
+      server: 'db-1',
+      command: 'systemctl restart worker',
+      writes: true,
+      sent: { exitCode: 0, masked: [], filtered: true },
+    },
+  ];
+
+  it('shows each command run in full, the ones that change something marked, and what was masked', () => {
+    const markup = renderToStaticMarkup(
+      <SupportRuns runs={runs} filtered t={en} onFilter={noop} onSend={noop} />,
+    );
+    expect(markup).toContain('tail -n 50 worker.log');
+    expect(markup).toContain('class="run writes"');
+    expect(markup.match(/Send the result/g)).toHaveLength(3);
+    expect(markup).toContain('Sent, exit code 1.');
+    expect(markup).toContain('password, line 2');
+    expect(markup).toContain('token, line 7');
+    expect(markup).toContain('Nothing was masked.');
+    expect(markup).toContain('Mask secrets before sending');
+    expect(markup).not.toContain('The filter is off');
+  });
+
+  it('warns while the filter is off', () => {
+    const markup = renderToStaticMarkup(
+      <SupportRuns runs={[]} filtered={false} t={en} onFilter={noop} onSend={noop} />,
+    );
+    expect(markup).toContain('class="warning"');
+    expect(markup).toContain('The filter is off: what you send goes to the agent as it is');
+  });
+
+  it('says a result went without the filter', () => {
+    const unfiltered: RunView = {
+      card: 'card-4',
+      server: 'app-1',
+      command: 'env',
+      writes: false,
+      sent: { exitCode: 0, masked: [], filtered: false },
+    };
+    const markup = renderToStaticMarkup(
+      <SupportRuns runs={[unfiltered]} filtered t={en} onFilter={noop} onSend={noop} />,
+    );
+    expect(markup).toContain('Sent without the filter.');
   });
 });

@@ -595,6 +595,26 @@ describe('Workspace', () => {
       expect([...t.terminals.opened.keys()]).toEqual(['shell-id-1']);
     });
 
+    it('finds the running SSH terminal of a server, or opens one and says so', async () => {
+      const t = setup();
+      await t.workspace.init([support()]);
+      expect(await t.workspace.sshTerminal('id-1', 'app-1')).toEqual({
+        terminalId: 'shell-id-1',
+        opened: true,
+      });
+      expect(await t.workspace.sshTerminal('id-1', 'app-1')).toEqual({
+        terminalId: 'shell-id-1',
+        opened: false,
+      });
+      // A connection that ended is no terminal to type in.
+      t.event({ type: 'exit', id: 'shell-id-1', code: 255 });
+      expect(await t.workspace.sshTerminal('id-1', 'app-1')).toEqual({
+        terminalId: 'shell-id-2',
+        opened: true,
+      });
+      expect(await t.workspace.sshTerminal('id-1', 'other')).toBeUndefined();
+    });
+
     it('does not follow a folder an SSH terminal reports: it is the server’s', async () => {
       const t = setup();
       await t.workspace.init([support()]);

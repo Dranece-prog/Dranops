@@ -459,10 +459,47 @@ test("an agent's proposals wait for the user, who reviews, approves or rejects t
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(cards.locator('li', { hasText: 'api-reviewer' })).toHaveCount(0);
   // Rejected: the card goes, and the agent reads that it was rejected.
-  await expect(cards.locator('.badge')).toHaveText('1');
+  await expect(cards.locator('.badge')).toHaveText('3');
   await dispatch.getByRole('button', { name: 'Reject' }).click();
   await expect(page.locator('.notice')).toHaveText('Proposal rejected: the agent is told.');
-  await expect(page.locator('.cards')).toHaveCount(0);
+  await expect(dispatch).toHaveCount(0);
+  await expect(cards.locator('.badge')).toHaveText('2');
+});
+
+test('a support session’s command runs on a click, and its result goes back through the filter', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const cards = page.locator('.cards');
+  const read = cards.locator('li', { hasText: 'tail -n 3 /var/log/orders/worker.log' });
+  await expect(read.locator('pre.command')).toHaveText('tail -n 3 /var/log/orders/worker.log');
+  await expect(read).toContainText('Reads only');
+  const write = cards.locator('li', { hasText: 'systemctl restart orders-worker' });
+  await expect(write.locator('.tag.writes')).toHaveText('Changes something');
+  await page.locator('.track-support button.row').click();
+  // No terminal to app-1 yet: the first click opens one, and types nothing in it.
+  const run = read.getByRole('button', { name: 'Run in app-1' });
+  await run.click();
+  await expect(page.locator('.notice')).toHaveText(
+    'The terminal to app-1 is opening: log in there, then run the command again.',
+  );
+  await run.click();
+  await expect(page.locator('.notice')).toHaveText('Typed in the terminal of app-1.');
+  await expect(read).toHaveCount(0);
+  const runs = page.locator('.support-runs');
+  await expect(runs.locator('.run pre.command')).toHaveText('tail -n 3 /var/log/orders/worker.log');
+  await runs.getByRole('button', { name: 'Send the result' }).click();
+  await expect(runs).toContainText('Sent, exit code 0.');
+  await expect(runs).toContainText('password, line 2');
+  // Off, the filter says so, and what is sent goes as it is.
+  const filter = runs.getByLabel('Mask secrets before sending');
+  await filter.uncheck();
+  await expect(runs.locator('p.warning').first()).toContainText('The filter is off');
+  await runs.getByRole('button', { name: 'Send the result' }).click();
+  await expect(runs).toContainText('Sent without the filter.');
+  await filter.check();
+  await expect(runs.locator('p.warning', { hasText: 'The filter is off' })).toHaveCount(0);
+  await runs.getByRole('button', { name: 'Send the result' }).click();
+  await expect(runs).toContainText('password, line 2');
 });
 
 test("a ticket's session runs as the project manager unless the user starts without it", async () => {

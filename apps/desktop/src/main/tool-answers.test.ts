@@ -12,6 +12,8 @@ function setup() {
     notify,
     newId: (prefix) => `${prefix}-${String(++n)}`,
     now: () => '2026-01-01T10:00:00.000Z',
+    readResult: (id, instanceId) =>
+      id === 'card-7' && instanceId === 'demo-0009' ? 'On app-1, exit code 0:\n$ df -h' : undefined,
   };
   const ask = (name: string, args: unknown, instanceId?: string) =>
     answerTool(name, args, instanceId !== undefined ? { instanceId } : {}, ctx);
@@ -424,6 +426,20 @@ describe('the tools of a support session', () => {
       },
     );
     expect(await ask('propose_local_command', { command: 'ls', reason: 'r' })).toMatchObject({
+      isError: true,
+    });
+  });
+
+  it('reads what the user sent this session, and nothing else', async () => {
+    const { ask } = setup();
+    expect(await ask('read_result', { result: 'card-7' }, 'demo-0009')).toEqual({
+      text: 'On app-1, exit code 0:\n$ df -h',
+    });
+    expect(await ask('read_result', { result: 'card-8' }, 'demo-0009')).toEqual({
+      text: 'Nothing was sent as card-8: the user has not sent it yet, or Dranops restarted since; ask the user to send it again.',
+      isError: true,
+    });
+    expect(await ask('read_result', { result: 'card-7' }, 'demo-0001')).toMatchObject({
       isError: true,
     });
   });
