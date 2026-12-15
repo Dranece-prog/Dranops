@@ -43,7 +43,9 @@ import {
   hostProcesses,
   hostTable,
   probePort,
+  localDay,
   readAllStatus,
+  readCostLedgers,
   readSessionEvents,
   readSessionStatus,
   runningDistros,
@@ -72,6 +74,7 @@ import {
   cardViews,
   instanceView,
   listedRows,
+  withCosts,
   withFeatures,
   projectViews,
   quotaViews,
@@ -150,6 +153,7 @@ export function realSource(options: {
         templates,
         services,
         launchSets,
+        ledgers,
       ] = await Promise.all([
         load(projectsSpec),
         load(ticketsSpec),
@@ -164,6 +168,7 @@ export function realSource(options: {
         load(templatesSpec),
         load(servicesSpec),
         load(launchSetsSpec),
+        readCostLedgers(dataDir),
       ]);
       const hooks = new Map<string, HookState>();
       const figures = new Map<string, StatusFile>();
@@ -195,17 +200,25 @@ export function realSource(options: {
         ),
         workflows,
       );
+      const costed = withCosts(
+        { instances: shown, tickets: withTicketStages(ticketViews(tickets, projects), shown) },
+        ledgers,
+        instances,
+        localDay,
+        now,
+      );
       return {
         now,
         language: (settings[0] ?? DEFAULT_SETTINGS).language,
         ...supportTemplateView(settings[0]?.supportTemplate),
         projects: withLaunchSets(projectViews(projects), launchSets),
-        tickets: withTicketStages(ticketViews(tickets, projects), shown),
+        tickets: costed.tickets,
         ticketSyncs: ticketSyncViews(projects, syncs),
         ticketFilters: ticketFilterViews(projects, filters),
         efforts: [...EFFORT_LEVELS],
-        instances: shown,
+        instances: costed.instances,
         quotas: quotaViews(allStatus, now),
+        ...(costed.costs ? { costs: costed.costs } : {}),
         cards: cardViews(cards, shown),
         templates: templateViews(templates),
         models: [...MODELS],

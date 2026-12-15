@@ -44,6 +44,8 @@ export interface TicketView {
   readonly url?: string;
   /** Where its workflow stands: triage, analysis, plan, execution, review or done. */
   readonly stage?: string;
+  /** What its instances cost, at API prices, in US dollars. */
+  readonly costUsd?: number;
 }
 
 /** The GitHub side of a project's tickets: when they were read, and how it went. */
@@ -158,6 +160,8 @@ export interface FeatureView {
   /** needs-you, working, idle or done. */
   readonly status: string;
   readonly children: readonly FeatureChildView[];
+  /** The master's cost and its children's, at API prices, in US dollars. */
+  readonly costUsd?: number;
 }
 
 export interface WorkflowStepView {
@@ -236,6 +240,14 @@ export interface QuotaView {
   readonly at: string;
 }
 
+/** What sessions cost, at API prices, in US dollars, by the user's days. */
+export interface CostDaysView {
+  readonly today: number;
+  readonly yesterday: number;
+  /** Today and the six days before. */
+  readonly week: number;
+}
+
 /** Everything the window shows, pushed by the main process after each pass. */
 /** A proposal from an agent, waiting for the user. */
 export interface CardView {
@@ -280,6 +292,8 @@ export interface Overview {
   /** Needs you first, oldest wait first. */
   readonly instances: readonly InstanceView[];
   readonly quotas: readonly QuotaView[];
+  /** Set once a cost was recorded. */
+  readonly costs?: CostDaysView;
   /** Proposals from agents waiting for the user, oldest first. */
   readonly cards: readonly CardView[];
   /** Workflow templates: the shipped ones, then the user's. */

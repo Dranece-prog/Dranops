@@ -1,8 +1,12 @@
 // From the core's records to what the window shows. Pure: tested without Electron.
 
 import {
+  costByDay,
+  costByInstance,
   formatEnvironment,
   quotaReadings,
+  ticketCosts,
+  type CostLedger,
   rollUp,
   type ChildState,
   type Card,
@@ -20,6 +24,7 @@ import {
 
 import type {
   CardView,
+  CostDaysView,
   FeatureView,
   InstanceView,
   Message,
@@ -382,4 +387,51 @@ export function withFeatures(
     };
     return { ...view, role: record.role, feature };
   });
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * What the kept cost ledgers add: an instance's cost over all its sessions, a
+ * ticket's and a feature's, and the cost of today, yesterday and the last seven
+ * days. Without ledgers, the views keep the figures they had.
+ */
+export function withCosts(
+  views: { readonly instances: readonly InstanceView[]; readonly tickets: readonly TicketView[] },
+  ledgers: readonly CostLedger[],
+  records: readonly Instance[],
+  dayOf: (iso: string) => string,
+  now: string,
+): { instances: InstanceView[]; tickets: TicketView[]; costs?: CostDaysView } {
+  if (ledgers.length === 0) return { instances: [...views.instances], tickets: [...views.tickets] };
+  const byInstance = costByInstance(ledgers);
+  const { tickets, features } = ticketCosts(records, byInstance);
+  const featureCost = new Map(features.map((f) => [f.master, f.costUsd]));
+  const instances = views.instances.map((v) => {
+    const own = v.instanceId !== undefined ? byInstance.get(v.instanceId) : undefined;
+    const feature = v.instanceId !== undefined ? featureCost.get(v.instanceId) : undefined;
+    return {
+      ...v,
+      ...(own !== undefined ? { costUsd: own } : {}),
+      ...(v.feature && feature !== undefined
+        ? { feature: { ...v.feature, costUsd: feature } }
+        : {}),
+    };
+  });
+  const ticketViews = views.tickets.map((t) => {
+    const cost = tickets.find((c) => c.ticket.source === t.source && c.ticket.id === t.id)?.costUsd;
+    return cost !== undefined ? { ...t, costUsd: cost } : t;
+  });
+  const days = costByDay(ledgers, dayOf);
+  const on = (daysAgo: number) =>
+    days.get(dayOf(new Date(Date.parse(now) - daysAgo * DAY_MS).toISOString())) ?? 0;
+  return {
+    instances,
+    tickets: ticketViews,
+    costs: {
+      today: on(0),
+      yesterday: on(1),
+      week: [0, 1, 2, 3, 4, 5, 6].reduce((s, d) => s + on(d), 0),
+    },
+  };
 }
