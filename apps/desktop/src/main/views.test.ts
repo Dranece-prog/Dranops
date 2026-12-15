@@ -18,6 +18,7 @@ import {
   longestWait,
   stoppedDistroNotes,
   wantedSessions,
+  quotaProbeDue,
   withCosts,
   withFeatures,
 } from './views.js';
@@ -476,5 +477,27 @@ describe('withCosts', () => {
     expect(shown.instances[0]?.costUsd).toBe(0.5);
     expect(shown.tickets[0]?.costUsd).toBeUndefined();
     expect(shown.costs).toBeUndefined();
+  });
+});
+
+describe('quotaProbeDue', () => {
+  const quota = (minutesAgo: number) => ({
+    window: 'five-hour' as const,
+    used: 10,
+    expired: false,
+    at: new Date(Date.parse(NOW) - minutesAgo * 60_000).toISOString(),
+  });
+
+  it('runs the scheduled probe only when the user set one and no reading is newer', () => {
+    expect(quotaProbeDue({ now: NOW, quotas: [] }, undefined)).toBe(false);
+    expect(quotaProbeDue({ now: NOW, quotas: [], quotaProbeMinutes: 60 }, undefined)).toBe(true);
+    expect(quotaProbeDue({ now: NOW, quotas: [quota(20)], quotaProbeMinutes: 60 }, undefined)).toBe(
+      false,
+    );
+    expect(quotaProbeDue({ now: NOW, quotas: [quota(90)], quotaProbeMinutes: 60 }, undefined)).toBe(
+      true,
+    );
+    const tried = new Date(Date.parse(NOW) - 10 * 60_000).toISOString();
+    expect(quotaProbeDue({ now: NOW, quotas: [], quotaProbeMinutes: 60 }, tried)).toBe(false);
   });
 });
