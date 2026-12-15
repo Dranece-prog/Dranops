@@ -235,6 +235,16 @@ export const en = {
   'agents.reason-role': 'a role: reads and proposes, never changes a file',
   'launch.under-master': 'Starts as a child of the master of “{name}”.',
   'service.unknown': 'This service is not defined any more.',
+  'service.waited-port-closed':
+    '{name} started without waiting any more: port {port} did not open within a minute.',
+  'service.waited-pattern-not-seen':
+    '{name} started without waiting any more: “{pattern}” did not show within a minute.',
+  'health.exited': 'it ended with code {code}',
+  'health.port-closed': 'port {port} does not answer',
+  'health.pattern-not-seen': '“{pattern}” has not shown in its output',
+  'health.command-failed': 'its check ended with code {code}',
+  'health.port-taken-service': 'Port {port} is taken by the service {name}.',
+  'health.port-taken': 'Port {port} is taken by {process} (pid {pid}, {side}).',
   'service.invalid': 'This is not a service definition Dranops can read.',
   'service.running': 'The service {name} runs already.',
   'service.project-missing': 'The project of this service is gone.',
@@ -614,6 +624,16 @@ export const fr: Record<MessageKey, string> = {
   'agents.reason-role': 'un rôle : lit et propose, ne modifie jamais un fichier',
   'launch.under-master': 'Démarre comme enfant du master de « {name} ».',
   'service.unknown': 'Ce service n’est plus défini.',
+  'service.waited-port-closed':
+    '{name} a démarré sans attendre plus : le port {port} ne s’est pas ouvert en une minute.',
+  'service.waited-pattern-not-seen':
+    '{name} a démarré sans attendre plus : « {pattern} » n’est pas apparu en une minute.',
+  'health.exited': 'il s’est arrêté avec le code {code}',
+  'health.port-closed': 'le port {port} ne répond pas',
+  'health.pattern-not-seen': '« {pattern} » n’est pas apparu dans sa sortie',
+  'health.command-failed': 'sa vérification s’est terminée avec le code {code}',
+  'health.port-taken-service': 'Le port {port} est pris par le service {name}.',
+  'health.port-taken': 'Le port {port} est pris par {process} (pid {pid}, {side}).',
   'service.invalid': 'Ce n’est pas une définition de service que Dranops sait lire.',
   'service.running': 'Le service {name} tourne déjà.',
   'service.project-missing': 'Le projet de ce service n’existe plus.',
