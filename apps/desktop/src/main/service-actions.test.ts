@@ -6,7 +6,13 @@ import { servicesSpec, type SecretStore, type Service } from '@dranops/core';
 import { FileStore } from '@dranops/node';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { removeService, saveService, type ServiceActionContext } from './service-actions.js';
+import {
+  draftFromView,
+  problemViews,
+  removeService,
+  saveService,
+  type ServiceActionContext,
+} from './service-actions.js';
 
 const NOW = '2026-01-01T10:00:00.000Z';
 const SECRET = 'fabricated-token-7f3a';
@@ -158,5 +164,34 @@ describe('removeService', () => {
     expect(await removeService(t.ctx, 'svc-1')).toEqual({ ok: true });
     expect(await t.ctx.services()).toEqual([]);
     expect(t.kept.size).toBe(0);
+  });
+});
+
+describe('draftFromView', () => {
+  it('finds the project by its key, and keeps one it does not know for the check to name', () => {
+    const projects = [{ id: 'p1', key: 'WEB' }];
+    expect(draftFromView({ name: 'x', projectKey: 'web' }, projects)).toEqual({
+      name: 'x',
+      projectId: 'p1',
+    });
+    expect(draftFromView({ name: 'x', projectKey: 'NOPE' }, projects)).toEqual({
+      name: 'x',
+      projectId: 'NOPE',
+    });
+    expect(draftFromView({ name: 'x' }, projects)).toEqual({ name: 'x' });
+  });
+});
+
+describe('problemViews', () => {
+  it('turns each problem into a message of the window, by field', () => {
+    expect(
+      problemViews([
+        { field: 'name', code: 'name-taken', params: { name: 'Tunnel' } },
+        { field: 'wait', code: 'wait-service-unknown' },
+      ]),
+    ).toEqual([
+      { field: 'name', message: { key: 'service.problem-name-taken', params: { name: 'Tunnel' } } },
+      { field: 'wait', message: { key: 'service.problem-wait-service-unknown' } },
+    ]);
   });
 });
