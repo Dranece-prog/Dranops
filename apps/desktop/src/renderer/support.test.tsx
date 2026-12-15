@@ -161,6 +161,8 @@ describe('SupportRuns', () => {
     expect(markup).toContain('Sent, exit code 1.');
     expect(markup).toContain('password, line 2');
     expect(markup).toContain('token, line 7');
+    // Copied or read aloud, the tags stay apart.
+    expect(markup.replace(/<[^>]+>/g, '')).toContain('password, line 2 token, line 7');
     expect(markup).toContain('Nothing was masked.');
     expect(markup).toContain('Mask secrets before sending');
     expect(markup).not.toContain('The filter is off');
