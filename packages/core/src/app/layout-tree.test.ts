@@ -99,9 +99,8 @@ describe('resizeSplit', () => {
 
   it('reaches a nested split by its path, and ignores a path that leads nowhere', () => {
     const nested = dropPane(three, 'b', 'd', 'bottom');
-    expect(
-      sizes((resizeSplit(nested, [1], 0, 0.2) as { children: LayoutNode[] }).children[1]),
-    ).toEqual([0.7, 0.3]);
+    const resized = resizeSplit(nested, [1], 0, 0.2);
+    expect(sizes(resized.kind === 'split' ? resized.children[1] : undefined)).toEqual([0.7, 0.3]);
     expect(resizeSplit(nested, [0], 0, 0.2)).toBe(nested);
     expect(resizeSplit(nested, [], 5, 0.2)).toBe(nested);
   });
