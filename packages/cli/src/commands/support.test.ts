@@ -146,7 +146,14 @@ describe('the support template', () => {
     const ctx = testContext({
       folders: ['/work', '/work/kb', '/work/kb/docs', TEMPLATE_SEEN],
       repos,
+      distros: ['Ubuntu'],
     });
+    // A stopped distribution is not started to look at the folder.
+    ctx.setDistros([]);
+    expect(
+      await refused(ctx, 'config', 'support-template', TEMPLATE, '--environment', 'wsl:Ubuntu'),
+    ).toBe('The WSL distribution "Ubuntu" is not running. Start it (wsl -d Ubuntu) and try again.');
+    ctx.setDistros(['Ubuntu']);
     expect(
       await ok(
         ctx,
@@ -246,6 +253,28 @@ describe('the support template', () => {
     await ok(ctx, 'archive', 'id-1');
     await ok(ctx, 'forget', 'id-1');
     expect(await supports(ctx)).toEqual([]);
+  });
+
+  it('is not made again from a template that moved to another distribution', async () => {
+    const other = String.raw`\\wsl.localhost\Debian\home\user\support-kb`;
+    const ctx = testContext({
+      folders: ['/work', TEMPLATE_SEEN, other],
+      repos: { ...repos, [`wsl:Debian ${TEMPLATE}`]: TEMPLATE },
+      distros: ['Ubuntu', 'Debian'],
+      wslAgents: {
+        Ubuntu: { agent: '/home/user/bin/claude', node: '/usr/bin/node', nodeMajor: 22 },
+      },
+    });
+    await ok(ctx, 'config', 'support-template', TEMPLATE, '--environment', 'wsl:Ubuntu');
+    await ok(ctx, 'support', 'start', ...REQUEST);
+    const [s] = await supports(ctx);
+    await ok(ctx, 'archive', s?.id ?? '');
+    await ok(ctx, 'config', 'support-template', TEMPLATE, '--environment', 'wsl:Debian');
+    ctx.gitCalls.length = 0;
+    expect(await refused(ctx, 'resume', s?.id ?? '')).toBe(
+      `The support clone ${s?.supportClone ?? ''} is gone, and the support template is now on another side (wsl:Debian): it cannot be made again in wsl:Ubuntu.`,
+    );
+    expect(ctx.gitCalls).toEqual([]);
   });
 
   it('cannot be made again once the template setting is gone', async () => {
