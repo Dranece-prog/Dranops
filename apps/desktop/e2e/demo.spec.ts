@@ -507,8 +507,11 @@ test('a support session’s command runs on a click, and its result goes back th
   const sendSelection = terminals.getByRole('button', { name: 'Send the selection to the agent' });
   await sendSelection.click();
   await expect(page.locator('.notice')).toHaveText('Select text in the terminal first.');
-  // Dragging over the line selects it, as a user does.
-  const line = terminals.locator('.xterm-rows > div', { hasText: 'DB_PASSWORD' }).last();
+  // Typed at the prompt, the line is on screen whatever the window's height;
+  // dragging over it selects it, as a user does.
+  await terminals.locator('.xterm').click();
+  await page.keyboard.type('DB_PASSWORD=typed-only-value-18');
+  const line = terminals.locator('.xterm-rows > div', { hasText: 'typed-only-value-18' }).last();
   const box = await line.boundingBox();
   if (!box) throw new Error('the log line is not on screen');
   await page.mouse.move(box.x + 2, box.y + box.height / 2);
