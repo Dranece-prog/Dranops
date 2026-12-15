@@ -155,7 +155,7 @@ export function realSource(options: {
       }
       const rows = sessionRows(facts, projects, seen, now, rules, instances, hooks, figures);
       const shown = withWorkflows(
-        withFeatures(listedRows(rows).map(instanceView), instances, workflows),
+        withFeatures(listedRows(rows).map(instanceView), instances, workflows, now),
         workflows,
       );
       return {

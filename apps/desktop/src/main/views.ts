@@ -321,12 +321,20 @@ export type FeatureRecord = Pick<Instance, 'id' | 'state' | 'role' | 'feature' |
  * each child stands, from its session as listed and its workflow. A child
  * archived, or no longer listed, keeps its place in the master's order.
  */
+/** How long a session has ended before a step left to run counts as waiting for the user. */
+const PAUSED_AFTER_MS = 30_000;
+
 export function withFeatures(
   views: readonly InstanceView[],
   records: readonly FeatureRecord[],
   workflows: readonly Workflow[],
+  now: string,
 ): InstanceView[] {
   const byId = new Map(records.map((r) => [r.id, r]));
+  /** Ended for longer than the time one step takes to follow another. */
+  const paused = (view: InstanceView | undefined) =>
+    (view?.status ?? 'ended') === 'ended' &&
+    (view?.since === undefined || Date.parse(now) - Date.parse(view.since) >= PAUSED_AFTER_MS);
   const viewOf = new Map(views.map((v) => [v.instanceId ?? '', v]));
   return views.map((view) => {
     const record = view.instanceId !== undefined ? byId.get(view.instanceId) : undefined;
@@ -341,6 +349,7 @@ export function withFeatures(
           instanceId: id,
           state: child.state,
           status: viewOf.get(id)?.status ?? 'ended',
+          ...(paused(viewOf.get(id)) ? { paused: true } : {}),
           ...(child.ticket !== undefined ? { ticket: child.ticket.id } : {}),
           ...(workflow !== undefined ? { workflow } : {}),
         },

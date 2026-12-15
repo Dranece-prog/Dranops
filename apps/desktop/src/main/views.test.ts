@@ -310,9 +310,7 @@ describe('withFeatures', () => {
   it('counts a child as paused once its session has ended for a while with a step left to run', () => {
     const toRun: Workflow = {
       instanceId: 'c1',
-      steps: [
-        { ...(atGate.steps[0] as Workflow['steps'][number]), mode: 'auto', state: 'pending' },
-      ],
+      steps: atGate.steps.map((s) => ({ ...s, mode: 'auto' as const, state: 'pending' as const })),
       events: [],
     };
     const child = (since: string) =>

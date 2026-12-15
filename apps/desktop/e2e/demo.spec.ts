@@ -18,7 +18,7 @@ test('shows the demo overview, and the detail of the selected instance', async (
     'Demo mode: fabricated data, no agent is started.',
   );
   await expect(page.locator('nav.projects')).toContainText('WEB');
-  await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
+  await page.locator('.instances button.row[data-key="demo-0001"]').click();
   const detail = page.locator('.detail-pane');
   await expect(detail).toContainText('Branchfix/WEB-1_checkout-button');
   await expect(detail).toContainText('The button now keeps its width below 400 px');
@@ -26,11 +26,15 @@ test('shows the demo overview, and the detail of the selected instance', async (
 
 test('receives a status change from the main process', async () => {
   running = await launchDemo();
-  const row = running.page.locator('.instances button.row', { hasText: 'WEB-1' });
+  const row = running.page.locator('.instances button.row[data-key="demo-0001"]');
   await expect(row).toContainText('working');
   // The script asks for a permission 8 s in.
   await expect(row).toContainText('permission', { timeout: 20_000 });
   await expect(running.page.locator('.group-needs-you')).toContainText('WEB-1');
+  // Its master's row says so too, and names it.
+  await expect(running.page.locator('.instances button.row[data-key="demo-0007"]')).toContainText(
+    'needs you: WEB-1',
+  );
 });
 
 test('notifies with the reason when the window is not focused', async () => {
@@ -173,7 +177,7 @@ test('shows the session in a terminal, which answers what is typed', async () =>
   await running.app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]?.setSize(800, 600),
   );
-  await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
+  await page.locator('.instances button.row[data-key="demo-0001"]').click();
   const terminal = page.locator('.terminals .xterm-rows');
   await expect(terminal).toContainText('The layout test passes.');
   await page.locator('.terminals .xterm').click();
@@ -215,7 +219,7 @@ test('copies and pastes text with accents through the clipboard, and searches', 
   // The user's clipboard is put back as it was.
   const saved = await app.evaluate(({ clipboard }) => clipboard.readText());
   try {
-    await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
+    await page.locator('.instances button.row[data-key="demo-0001"]').click();
     const panel = page.locator('.terminals');
     await panel.locator('.xterm').click();
     await page.keyboard.type('café déjà');
@@ -507,7 +511,7 @@ test('the docked orchestrator leaves the instance its terminal and its actions, 
   await running.app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]?.setSize(800, 600),
   );
-  await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
+  await page.locator('.instances button.row[data-key="demo-0001"]').click();
   await expect(page.locator('.terminals .xterm-rows')).toContainText('The layout test passes.');
   // Clickable: nothing lies over it.
   await page.locator('.terminals .tab-actions .action', { hasText: 'Stop the session' }).click();

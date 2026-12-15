@@ -14,14 +14,20 @@ export interface ChildState {
   readonly state: InstanceState;
   readonly status: SessionStatus;
   readonly workflow?: Workflow;
+  /**
+   * No session has run for it for a while: a step left to run is not about
+   * to start by itself, as it is between two steps.
+   */
+  readonly paused?: boolean;
 }
 
 /**
  * Why a child needs the user: its session asks (a permission, a question, an
- * interrupted turn, a failure), its workflow waits at a gate, or a step failed
- * for good.
+ * interrupted turn, a failure), its workflow waits at a gate, a step failed
+ * for good, or nothing runs the step that comes next.
  */
-export type ChildNeed = 'permission' | 'question' | 'interrupted' | 'blocked' | 'gate' | 'stopped';
+export type ChildNeed =
+  'permission' | 'question' | 'interrupted' | 'blocked' | 'gate' | 'stopped' | 'paused';
 
 export type ChildStanding = 'needs-you' | 'working' | 'idle' | 'done' | 'archived';
 
@@ -66,7 +72,9 @@ function standing(child: ChildState): Omit<ChildRollup, 'instanceId' | 'ticket'>
           ? { standing: 'needs-you', why: 'gate', step: next.step.id }
           : { standing: 'working' };
       case 'run':
-        return { standing: 'working' };
+        return child.paused === true
+          ? { standing: 'needs-you', why: 'paused', step: next.step.id }
+          : { standing: 'working' };
       case 'finished':
         return { standing: 'done' };
     }

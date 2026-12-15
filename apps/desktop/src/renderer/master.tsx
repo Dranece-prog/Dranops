@@ -33,6 +33,7 @@ const WHY: Readonly<Record<string, MessageKey>> = {
   blocked: 'master.why-blocked',
   gate: 'master.why-gate',
   stopped: 'master.why-stopped',
+  paused: 'master.why-paused',
 };
 
 /** One line for a child: where it stands, and why it needs the user when it does. */

@@ -618,7 +618,10 @@ export function demoSource(clock: () => number = Date.now): Source {
           ...(view.lastAnswer !== undefined ? { lastAnswerAt: iso(since) } : {}),
         };
       });
-      const instances = withWorkflows(withFeatures(listed, RECORDS, workflows), workflows);
+      const instances = withWorkflows(
+        withFeatures(listed, RECORDS, workflows, iso(nowMs)),
+        workflows,
+      );
       const tickets = withTicketStages(TICKETS, instances);
       instances.sort(
         (a, b) =>

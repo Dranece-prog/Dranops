@@ -82,6 +82,22 @@ export function InstanceRow({
               <span className="tag">{t(`role.${instance.role}`)}</span>
             </>
           )}
+          {/* A master needs the user when a child does: its row names them. */}
+          {instance.feature?.status === 'needs-you' && (
+            <>
+              {' '}
+              <span className="tag needs-you">
+                <Data>
+                  {t('master.row-needs-you', {
+                    children: instance.feature.children
+                      .filter((c) => c.standing === 'needs-you')
+                      .map((c) => c.ticketId ?? c.key.slice(0, 8))
+                      .join(', '),
+                  })}
+                </Data>
+              </span>
+            </>
+          )}
           {/* One of Dranops' instances with no project: a free session. */}
           {instance.instanceId !== undefined &&
             instance.projectKey === undefined &&
