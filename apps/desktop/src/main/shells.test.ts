@@ -1,7 +1,7 @@
 import { HOST, wsl } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
-import { cwdFromOutput, launchArgs, serviceProgram, shellProgram } from './shells.js';
+import { cwdFromOutput, launchArgs, serviceProgram, shellProgram, sshProgram } from './shells.js';
 
 describe('shellProgram', () => {
   it('runs PowerShell on Windows, the newer one when installed, reporting its folder', () => {
@@ -39,6 +39,31 @@ describe('shellProgram', () => {
     expect(program.args[7]).toContain(']7;file://');
     // wsl.exe runs from a Windows folder; the shell then goes to --cd.
     expect(program.cwd).toBe('C:\\Users\\user');
+  });
+});
+
+describe('sshProgram', () => {
+  it("runs the user's OpenSSH on Windows, with the server as its one argument", () => {
+    expect(sshProgram(HOST, 'deploy@app-1', { platform: 'win32', home: 'C:\\Users\\u' })).toEqual({
+      file: 'ssh.exe',
+      args: ['deploy@app-1'],
+      cwd: 'C:\\Users\\u',
+    });
+    expect(sshProgram(HOST, 'app-1', { platform: 'linux', home: '/home/u' })).toEqual({
+      file: 'ssh',
+      args: ['app-1'],
+      cwd: '/home/u',
+    });
+  });
+
+  it("runs the distribution's ssh, with its keys and configuration, from its home", () => {
+    expect(sshProgram(wsl('Ubuntu'), 'app-1', { platform: 'win32', home: 'C:\\Users\\u' })).toEqual(
+      {
+        file: 'wsl.exe',
+        args: ['-d', 'Ubuntu', '--cd', '~', '--exec', 'ssh', 'app-1'],
+        cwd: 'C:\\Users\\u',
+      },
+    );
   });
 });
 

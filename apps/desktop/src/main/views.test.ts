@@ -284,6 +284,33 @@ describe('withFeatures', () => {
     events: [],
   };
 
+  it("shows a support session's request, its side as text", () => {
+    const support = instance('s', {
+      role: 'support',
+      projectIds: [],
+      support: {
+        channel: 'phone',
+        summary: 'Slow pages',
+        target: 'production',
+        servers: ['app-1'],
+        sshSide: { kind: 'wsl', distro: 'Ubuntu' },
+      },
+    });
+    expect(withFeatures([view('s', 'idle')], [support], [], NOW)).toEqual([
+      {
+        ...view('s', 'idle'),
+        role: 'support',
+        support: {
+          channel: 'phone',
+          summary: 'Slow pages',
+          target: 'production',
+          servers: ['app-1'],
+          sshSide: 'wsl:Ubuntu',
+        },
+      },
+    ]);
+  });
+
   it("shows a master's feature, naming the children that need the user and why", () => {
     const shown = withFeatures(
       [view('m', 'idle'), view('c1', 'working'), view('c2', 'ended'), view('o', 'idle')],

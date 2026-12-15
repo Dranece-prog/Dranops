@@ -103,6 +103,7 @@ function setup(
               program: { file: 'node', args: [launch.kind, launch.id], cwd: 'C:\\home' },
             },
       shell: (environment, cwd) => ({ file: 'pwsh', args: [environment], cwd }),
+      ssh: (environment, server) => ({ file: 'ssh', args: [environment, server], cwd: 'C:\\home' }),
     },
     runCli: (args) => {
       cliCalls.push(args);
@@ -532,5 +533,93 @@ describe('Workspace', () => {
     t.flush();
     expect(t.stored()[0]?.shells[0]?.tail).toBe('100: PS C:\\work> git status');
     expect(t.last()?.instances.a?.shells[0]?.previous).toBeUndefined();
+  });
+
+  describe('support sessions', () => {
+    const support = (extra: Partial<InstanceView> = {}) =>
+      view('id-1', {
+        role: 'support',
+        support: {
+          channel: 'email',
+          summary: 'Orders pending',
+          target: 'production',
+          servers: ['app-1', 'deploy@db-1'],
+          sshSide: 'wsl:Ubuntu',
+        },
+        ...extra,
+      });
+
+    it('opens an SSH terminal per server once the launch is listed, the first beside the session', async () => {
+      const t = setup();
+      await t.workspace.init([]);
+      await t.workspace.launch({ role: 'support' });
+      t.workspace.overview([support()]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(t.terminals.opened.get('shell-id-2')).toMatchObject({
+        file: 'ssh',
+        args: ['wsl:Ubuntu', 'app-1'],
+      });
+      expect(t.terminals.opened.get('shell-id-3')).toMatchObject({
+        file: 'ssh',
+        args: ['wsl:Ubuntu', 'deploy@db-1'],
+      });
+      const terminals = t.last()?.instances['id-1'];
+      expect(terminals?.shells.map((s) => [s.name, s.ssh])).toEqual([
+        ['app-1', 'app-1'],
+        ['deploy@db-1', 'deploy@db-1'],
+      ]);
+      expect(terminals?.pinned).toBe('id-2');
+      t.flush();
+      expect(t.stored()[0]?.shells[0]).toMatchObject({
+        name: 'app-1',
+        ssh: 'app-1',
+        environment: { kind: 'wsl', distro: 'Ubuntu' },
+      });
+    });
+
+    it('opens an SSH terminal again on request, to a server of the request only', async () => {
+      const t = setup();
+      await t.workspace.init([support()]);
+      expect(await t.workspace.openSsh('id-1', 'app-1')).toEqual({
+        ok: true,
+        terminalId: 'shell-id-1',
+      });
+      expect(await t.workspace.openSsh('id-1', 'other')).toEqual({
+        ok: false,
+        error: { key: 'error.gone' },
+      });
+      expect(await t.workspace.openSsh('id-1', '-oProxyCommand=x')).toEqual({
+        ok: false,
+        error: { key: 'error.gone' },
+      });
+      expect([...t.terminals.opened.keys()]).toEqual(['shell-id-1']);
+    });
+
+    it('does not follow a folder an SSH terminal reports: it is the server’s', async () => {
+      const t = setup();
+      await t.workspace.init([support()]);
+      await t.workspace.openSsh('id-1', 'app-1');
+      t.event({ type: 'data', id: 'shell-id-1', data: '\x1b]7;file://app-1/var/log\x07', seq: 1 });
+      t.flush();
+      expect(t.stored()[0]?.shells[0]?.cwd).toBe('~');
+    });
+
+    it('after a restart: connects its SSH terminals again', async () => {
+      const stored: TerminalLayout[] = [
+        addShell(emptyLayout('id-1'), {
+          id: 'sh',
+          name: 'app-1',
+          ssh: 'app-1',
+          cwd: '~',
+          environment: { kind: 'host' },
+        }),
+      ];
+      const t = setup({ stored });
+      await t.workspace.init([support()]);
+      expect(t.terminals.opened.get('shell-sh')).toMatchObject({
+        file: 'ssh',
+        args: ['host', 'app-1'],
+      });
+    });
   });
 });
