@@ -62,6 +62,7 @@ export * from './agent/launch.js';
 export * from './app/instances.js';
 export * from './app/layout-tree.js';
 export * from './app/layouts.js';
+export * from './app/windows.js';
 export * from './agent/events.js';
 export * from './domain/settings.js';
 export * from './app/prompts.js';

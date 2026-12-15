@@ -19,6 +19,7 @@ import {
 import type { SeenMark } from '../app/sessions.js';
 import { TABS_PANE, type TerminalLayout } from '../app/layouts.js';
 import { paneIds, parseLayoutTree } from '../app/layout-tree.js';
+import type { ScreenLayout } from '../app/windows.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
 import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
@@ -284,6 +285,35 @@ export const layoutsSpec: CollectionSpec<TerminalLayout> = {
         sessionOpen: isBoolean,
       },
       ['tree'],
+    ),
+  ),
+};
+
+const isFiniteNumber: Check = (v) =>
+  typeof v === 'number' && Number.isFinite(v) ? undefined : 'expected a number';
+
+const isBounds = object({
+  x: isFiniteNumber,
+  y: isFiniteNumber,
+  width: isFiniteNumber,
+  height: isFiniteNumber,
+});
+
+/** The desktop app's windows, per set of screens. */
+export const windowsSpec: CollectionSpec<ScreenLayout> = {
+  name: 'windows',
+  version: 1,
+  migrations: {},
+  validate: validator<ScreenLayout>(
+    object(
+      {
+        screens: isNonEmptyString,
+        main: isBounds,
+        detached: arrayOf(
+          object({ instanceId: isNonEmptyString, pane: isNonEmptyString, bounds: isBounds }),
+        ),
+      },
+      ['main'],
     ),
   ),
 };
