@@ -235,6 +235,22 @@ export const en = {
   'agents.reason-role': 'a role: reads and proposes, never changes a file',
   'launch.under-master': 'Starts as a child of the master of “{name}”.',
   'service.unknown': 'This service is not defined any more.',
+  'service-problem.name-missing': 'Give the service a name.',
+  'service-problem.name-taken': 'A service is already named {name}.',
+  'service-problem.command-missing': 'Give the command to run.',
+  'service-problem.port-invalid': 'A port is a number from 1 to 65535.',
+  'service-problem.health-needs-port': 'A port check needs the service’s port.',
+  'service-problem.health-pattern-missing': 'Give the text to look for in the output.',
+  'service-problem.health-pattern-invalid': '“{pattern}” is not a pattern Dranops can read.',
+  'service-problem.health-command-missing': 'Give the check command.',
+  'service-problem.wait-port-invalid': 'A port is a number from 1 to 65535.',
+  'service-problem.wait-service-unknown': 'Choose another service to wait for.',
+  'service-problem.wait-pattern-invalid': '“{pattern}” is not a pattern Dranops can read.',
+  'service-problem.variable-name-invalid':
+    '{name} is not a variable name: letters, digits and _, not starting with a digit.',
+  'service-problem.variable-repeated': 'The variable {name} is given twice.',
+  'service-problem.project-unknown': 'There is no such project.',
+  'service.failing': '{name} fails: {reason}.',
   'service.waited-port-closed':
     '{name} started without waiting any more: port {port} did not open within a minute.',
   'service.waited-pattern-not-seen':
@@ -624,6 +640,23 @@ export const fr: Record<MessageKey, string> = {
   'agents.reason-role': 'un rôle : lit et propose, ne modifie jamais un fichier',
   'launch.under-master': 'Démarre comme enfant du master de « {name} ».',
   'service.unknown': 'Ce service n’est plus défini.',
+  'service-problem.name-missing': 'Donnez un nom au service.',
+  'service-problem.name-taken': 'Un service s’appelle déjà {name}.',
+  'service-problem.command-missing': 'Donnez la commande à lancer.',
+  'service-problem.port-invalid': 'Un port est un nombre de 1 à 65535.',
+  'service-problem.health-needs-port': 'Une vérification par port a besoin du port du service.',
+  'service-problem.health-pattern-missing': 'Donnez le texte à chercher dans la sortie.',
+  'service-problem.health-pattern-invalid':
+    '« {pattern} » n’est pas un motif que Dranops sait lire.',
+  'service-problem.health-command-missing': 'Donnez la commande de vérification.',
+  'service-problem.wait-port-invalid': 'Un port est un nombre de 1 à 65535.',
+  'service-problem.wait-service-unknown': 'Choisissez un autre service à attendre.',
+  'service-problem.wait-pattern-invalid': '« {pattern} » n’est pas un motif que Dranops sait lire.',
+  'service-problem.variable-name-invalid':
+    '{name} n’est pas un nom de variable : lettres, chiffres et _, sans chiffre au début.',
+  'service-problem.variable-repeated': 'La variable {name} est donnée deux fois.',
+  'service-problem.project-unknown': 'Ce projet n’existe pas.',
+  'service.failing': '{name} est en panne : {reason}.',
   'service.waited-port-closed':
     '{name} a démarré sans attendre plus : le port {port} ne s’est pas ouvert en une minute.',
   'service.waited-pattern-not-seen':

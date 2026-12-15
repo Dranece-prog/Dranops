@@ -16,7 +16,7 @@ import {
   type ServiceProblem,
 } from '@dranops/core';
 
-import type { Message, Outcome } from '../shared/contract.js';
+import type { Message, Outcome, ServiceProblemView } from '../shared/contract.js';
 
 export interface ServiceActionContext {
   readonly services: () => Promise<readonly Service[]>;
@@ -132,4 +132,26 @@ export async function removeService(ctx: ServiceActionContext, id: string): Prom
     .remove(service.variables.filter((v) => v.secret === true).map((v) => secretKey(id, v.name)))
     .catch(() => undefined);
   return { ok: true };
+}
+
+/** The editor's draft with its project found by key; a key not found is kept, for the check to name. */
+export function draftFromView<T extends object>(
+  view: T & { readonly projectKey?: string },
+  projects: readonly { readonly id: string; readonly key: string }[],
+): Omit<T, 'projectKey'> & { projectId?: string } {
+  const { projectKey, ...rest } = view;
+  if (projectKey === undefined || projectKey === '') return rest;
+  const found = projects.find((p) => p.key.toLowerCase() === projectKey.toLowerCase());
+  return { ...rest, projectId: found?.id ?? projectKey };
+}
+
+/** Each problem as a message of the window, by field. */
+export function problemViews(problems: readonly ServiceProblem[]): ServiceProblemView[] {
+  return problems.map((p) => ({
+    field: p.field,
+    message: {
+      key: `service-problem.${p.code}`,
+      ...(p.params !== undefined ? { params: p.params } : {}),
+    },
+  }));
 }

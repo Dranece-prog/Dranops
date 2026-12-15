@@ -49,7 +49,9 @@ export interface ServiceRunnerDeps {
   readonly terminals: Terminals;
   readonly services: () => Promise<readonly Service[]>;
   /** The side and folder a service runs in; undefined when its project is gone. */
-  readonly place: (service: Service) => ServicePlace | undefined;
+  readonly place: (
+    service: Service,
+  ) => ServicePlace | undefined | Promise<ServicePlace | undefined>;
   readonly program: (run: {
     readonly command: string;
     readonly place: ServicePlace;
@@ -63,7 +65,11 @@ export interface ServiceRunnerDeps {
   /** Every process listening on a port, on Windows and in the distributions that run. */
   readonly listeners: () => Promise<readonly Listener[]>;
   /** Runs a service's check command on its side; its exit code. */
-  readonly runCheck: (service: Service, place: ServicePlace) => Promise<{ code: number }>;
+  readonly runCheck: (
+    service: Service,
+    place: ServicePlace,
+    env: Readonly<Record<string, string>>,
+  ) => Promise<{ code: number }>;
   /** Tells the user a service started failing, once per failure. */
   readonly notify: (service: Service, reason: HealthReason) => void;
   readonly notice: (message: Message) => void;
@@ -131,7 +137,7 @@ export class ServiceRunner {
     if (current === 'running' || current === 'waiting') {
       return { ok: false, error: { key: 'service.running', params: { name: service.name } } };
     }
-    const place = this.deps.place(service);
+    const place = await this.deps.place(service);
     if (!place) return { ok: false, error: { key: 'service.project-missing' } };
     if (service.port !== undefined) {
       const conflict = portConflict(service, {
@@ -200,7 +206,7 @@ export class ServiceRunner {
         }
         if (service.health.kind === 'command') {
           entry.command = await this.deps
-            .runCheck(service, entry.place)
+            .runCheck(service, entry.place, entry.env)
             .catch(() => ({ code: -1 }));
         }
       }),

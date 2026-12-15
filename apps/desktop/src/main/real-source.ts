@@ -26,6 +26,7 @@ import {
   markDelivered,
   workflowsSpec,
   templatesSpec,
+  servicesSpec,
   parseTicketFilter,
   rememberFilter,
   type CollectionSpec,
@@ -51,6 +52,7 @@ import { createArgs, editArgs, parseAgents } from './agent-drafts.js';
 import { parsePreview, startArgs } from './launch-choice.js';
 import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 import type { Snapshot, Source } from './source.js';
+import { serviceViews } from './service-views.js';
 import { openInTerminal, type TerminalAccess } from './terminal.js';
 import {
   cardViews,
@@ -132,6 +134,7 @@ export function realSource(options: {
         cards,
         workflows,
         templates,
+        services,
       ] = await Promise.all([
         load(projectsSpec),
         load(ticketsSpec),
@@ -144,6 +147,7 @@ export function realSource(options: {
         load(cardsSpec),
         load(workflowsSpec),
         load(templatesSpec),
+        load(servicesSpec),
       ]);
       const hooks = new Map<string, HookState>();
       const figures = new Map<string, StatusFile>();
@@ -172,7 +176,20 @@ export function realSource(options: {
         templates: templateViews(templates),
         models: [...MODELS],
         notes: stoppedDistroNotes(projects, running),
+        services: serviceViews(services, projects),
       };
+    },
+
+    async services() {
+      return load(servicesSpec);
+    },
+
+    async writeServices(apply) {
+      return stored(await store.update(servicesSpec, (items) => apply(items)));
+    },
+
+    async serviceProjects() {
+      return load(projectsSpec);
     },
 
     async markSeen(sessionIds) {

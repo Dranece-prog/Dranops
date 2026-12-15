@@ -190,8 +190,8 @@ describe('problemViews', () => {
         { field: 'wait', code: 'wait-service-unknown' },
       ]),
     ).toEqual([
-      { field: 'name', message: { key: 'service.problem-name-taken', params: { name: 'Tunnel' } } },
-      { field: 'wait', message: { key: 'service.problem-wait-service-unknown' } },
+      { field: 'name', message: { key: 'service-problem.name-taken', params: { name: 'Tunnel' } } },
+      { field: 'wait', message: { key: 'service-problem.wait-service-unknown' } },
     ]);
   });
 });

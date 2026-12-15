@@ -251,6 +251,8 @@ export interface Overview {
   readonly models: readonly string[];
   /** Things the user should know about the overview itself (a stopped distribution). */
   readonly notes: readonly Message[];
+  /** The user's services, global ones first. */
+  readonly services: readonly ServiceView[];
   /** Set when the last pass failed: the figures shown are the previous ones. */
   readonly error?: Message;
 }
@@ -439,6 +441,71 @@ export type Outcome =
       readonly force?: true;
     };
 
+/** A service's definition as the window shows it: secret variables by name only. */
+export interface ServiceView {
+  readonly id: string;
+  readonly name: string;
+  readonly command: string;
+  readonly cwd?: string;
+  readonly start: 'startup' | 'manual';
+  readonly health:
+    | { readonly kind: 'process' }
+    | { readonly kind: 'port' }
+    | { readonly kind: 'output'; readonly pattern: string }
+    | { readonly kind: 'command'; readonly command: string };
+  readonly port?: number;
+  readonly waitFor?:
+    | { readonly kind: 'port'; readonly port: number }
+    | { readonly kind: 'output'; readonly service: string; readonly pattern: string };
+  readonly projectKey?: string;
+  /** Where it runs: `host` or `wsl:<distro>`. */
+  readonly side: string;
+  readonly variables: readonly {
+    readonly name: string;
+    readonly value?: string;
+    readonly secret?: true;
+  }[];
+  /** Its project was removed: it cannot start. */
+  readonly projectMissing?: true;
+}
+
+/** Where a service stands now, and how healthy it is. */
+export interface ServiceRunView {
+  readonly id: string;
+  readonly state: 'waiting' | 'running' | 'stopped' | 'exited';
+  /** The terminal of its last run, to read its output. */
+  readonly terminalId?: string;
+  /** Since when it waits, or runs, or ended. */
+  readonly since?: string;
+  readonly health: 'stopped' | 'starting' | 'healthy' | 'failing';
+  /** Why it fails. */
+  readonly reason?: Message;
+}
+
+/** A definition from the editor: a secret's value only when it is given or changed. */
+export interface ServiceDraftView {
+  readonly id?: string;
+  readonly name: string;
+  readonly command: string;
+  readonly cwd?: string;
+  readonly start: 'startup' | 'manual';
+  readonly health: ServiceView['health'];
+  readonly port?: number;
+  readonly waitFor?: ServiceView['waitFor'];
+  readonly projectKey?: string;
+  readonly variables: readonly {
+    readonly name: string;
+    readonly value?: string;
+    readonly secret?: boolean;
+  }[];
+}
+
+/** What is wrong with a draft, by field. */
+export interface ServiceProblemView {
+  readonly field: string;
+  readonly message: Message;
+}
+
 /** Calls from the window, answered by the main process. */
 export interface Invokes {
   'overview:get': { args: []; result: Overview };
@@ -529,6 +596,22 @@ export interface Invokes {
   'launch:dismiss': { args: [instanceId: string]; result: undefined };
   /** What a terminal printed so far; undefined when it is not open. */
   'terminal:attach': { args: [id: string]; result: TerminalReplay | undefined };
+  /** Where each service stands now. */
+  'services:get': { args: []; result: readonly ServiceRunView[] };
+  'service:start': { args: [id: string]; result: Outcome };
+  /** Stops a service, or its wait. */
+  'service:stop': { args: [id: string]; result: undefined };
+  'service:restart': { args: [id: string]; result: Outcome };
+  /** Saves a definition from the editor: a new one, or the one with its id. */
+  'service:save': {
+    args: [draft: ServiceDraftView];
+    result:
+      | { readonly ok: true; readonly id: string }
+      | { readonly ok: false; readonly problems: readonly ServiceProblemView[] }
+      | { readonly ok: false; readonly error: Message };
+  };
+  /** Stops a service if it runs, then removes it and its secrets. */
+  'service:remove': { args: [id: string]; result: Outcome };
   /** Keys and pasted text, as the terminal encodes them. */
   'terminal:write': { args: [id: string, data: string]; result: undefined };
   'terminal:resize': { args: [id: string, cols: number, rows: number]; result: undefined };
@@ -544,6 +627,7 @@ export interface Events {
   'workspace:update': WorkspaceView;
   /** Something the user should know about their terminals (a session that never got ready). */
   'workspace:notice': Message;
+  'services:update': readonly ServiceRunView[];
 }
 
 export type InvokeChannel = keyof Invokes;
@@ -588,6 +672,12 @@ export const INVOKE_CHANNELS = [
   'layout:pin',
   'launch:dismiss',
   'launch:preview',
+  'services:get',
+  'service:start',
+  'service:stop',
+  'service:restart',
+  'service:save',
+  'service:remove',
 ] as const satisfies readonly InvokeChannel[];
 
 export const EVENT_CHANNELS = [
@@ -597,6 +687,7 @@ export const EVENT_CHANNELS = [
   'terminal:exit',
   'workspace:update',
   'workspace:notice',
+  'services:update',
 ] as const satisfies readonly EventChannel[];
 
 /** What the preload script exposes to the window as `window.dranops`. */

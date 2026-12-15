@@ -8,10 +8,13 @@ import {
   isJobScope,
   readsOnly,
   decideCard,
+  HOST,
+  parseEnvironment,
   STATUS_ORDER,
   type Card,
   type Language,
   type Note,
+  type Service,
   type SessionStatus,
   type Workflow,
   type WorkflowStep,
@@ -33,6 +36,7 @@ import type {
   TicketView,
 } from '../shared/contract.js';
 import type { Snapshot, Source } from './source.js';
+import { serviceViews } from './service-views.js';
 import { cardViews, withFeatures, type FeatureRecord } from './views.js';
 import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 
@@ -62,6 +66,56 @@ const PROJECTS: readonly ProjectView[] = [
     path: '/home/user/docs',
   },
 ];
+
+/** The demo's services: a tunnel at startup, a development server that waits for it. */
+export const DEMO_SERVICES: readonly Service[] = [
+  {
+    id: 'svc-tunnel',
+    name: 'Database tunnel',
+    command: 'ssh -N -L 5433:db.example.com:5432 bastion',
+    variables: [],
+    start: 'startup',
+    health: { kind: 'process' },
+    port: 5433,
+    createdAt: '2026-01-01T08:00:00.000Z',
+  },
+  {
+    id: 'svc-web',
+    name: 'Web dev server',
+    command: 'npm run dev',
+    variables: [{ name: 'NODE_ENV', value: 'development' }],
+    start: 'startup',
+    health: { kind: 'output', pattern: 'ready in' },
+    port: 5173,
+    waitFor: { kind: 'port', port: 5433 },
+    projectId: 'p-web',
+    createdAt: '2026-01-01T08:00:00.000Z',
+  },
+  {
+    id: 'svc-docs',
+    name: 'Docs preview',
+    command: 'mkdocs serve',
+    variables: [{ name: 'API_TOKEN', secret: true }],
+    start: 'manual',
+    health: { kind: 'port' },
+    port: 8000,
+    projectId: 'p-docs',
+    createdAt: '2026-01-01T08:00:00.000Z',
+  },
+];
+
+/** What the demo's service terminals print when they open. */
+export const DEMO_SERVICE_SCREENS: Readonly<Record<string, string>> = {
+  'service-svc-tunnel-1': 'Tunnel to db.example.com:5432 on localhost:5433.\r\n',
+  'service-svc-web-1': '\r\n  VITE v5.4.2  ready in 312 ms\r\n\r\n  ➜  Local:   http://localhost:5173/\r\n',
+};
+
+const serviceProject = (p: ProjectView) => ({
+  id: p.id,
+  key: p.key,
+  path: p.path,
+  environment: parseEnvironment(p.environment) ?? HOST,
+});
 
 const local = (
   id: string,
@@ -590,6 +644,7 @@ export function demoSource(clock: () => number = Date.now): Source {
   const notes: Note[] = [];
   let workflows: Workflow[] = [demoWorkflow(new Date(started - 900_000).toISOString())];
   let templates: WorkflowTemplate[] = [];
+  let services: Service[] = [...DEMO_SERVICES];
 
   return {
     demo: true,
@@ -664,6 +719,7 @@ export function demoSource(clock: () => number = Date.now): Source {
           },
         ],
         notes: [],
+        services: serviceViews(services, PROJECTS.map(serviceProject)),
       });
     },
 
@@ -835,6 +891,19 @@ export function demoSource(clock: () => number = Date.now): Source {
 
     templates() {
       return Promise.resolve([...templates]);
+    },
+
+    services() {
+      return Promise.resolve([...services]);
+    },
+
+    writeServices(apply) {
+      services = apply(services);
+      return Promise.resolve({ ok: true });
+    },
+
+    serviceProjects() {
+      return Promise.resolve(PROJECTS.map(serviceProject));
     },
 
     saveTemplate(template) {
