@@ -82,6 +82,8 @@ describe('missingAgents', () => {
     const support = (language: 'en' | 'fr') =>
       missingAgents([], [], language).find((p) => p.definition.name === 'support')?.definition;
     expect(support('en')?.prompt).toContain('propose_remote_command');
+    expect(support('en')?.prompt).toContain('read_result');
+    expect(support('fr')?.prompt).toContain('read_result');
     expect(support('en')?.prompt).toContain('You never run a command yourself.');
     expect(support('fr')?.prompt).toContain('Tu ne lances jamais de commande toi-même.');
     expect(support('fr')?.description).toBe(support('en')?.description);

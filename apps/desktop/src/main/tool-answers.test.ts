@@ -436,7 +436,7 @@ describe('the tools of a support session', () => {
       ['list_children', {}],
     ] as const) {
       expect(await ask(name, args, 'demo-0009')).toEqual({
-        text: 'A support session has the support tools only: propose_remote_command, propose_local_command, card_status, add_note and list_notes.',
+        text: 'A support session has the support tools only: propose_remote_command, propose_local_command, card_status, read_result, add_note and list_notes.',
         isError: true,
       });
     }

@@ -116,6 +116,7 @@ describe('the support tools', () => {
       'propose_remote_command',
       'propose_local_command',
       'card_status',
+      'read_result',
       'add_note',
       'list_notes',
     ]);

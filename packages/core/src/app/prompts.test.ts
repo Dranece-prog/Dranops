@@ -7,6 +7,7 @@ import { STEP_KINDS } from '../domain/workflow.js';
 import {
   masterNoteLine,
   MAX_TICKET_BODY,
+  resultLine,
   reviewStep,
   stepPrompt,
   supportPrompt,
@@ -284,6 +285,23 @@ describe('stepPrompt', () => {
   it("puts the ticket first on the job's first step", () => {
     expect(stepPrompt(plan, { ticket: 'Work on ticket APP-1' }).split('\n\n')[0]).toBe(
       'Work on ticket APP-1',
+    );
+  });
+});
+
+describe('resultLine', () => {
+  it('tells the session on one line what the user sent, and how to read it', () => {
+    expect(resultLine({ id: 'card-3', exitCode: 1 })).toBe(
+      'Dranops: the user sent the result of card-3 (exit code 1). Read it with read_result card-3.',
+    );
+    expect(resultLine({ id: 'sent-2', server: 'app-1' })).toBe(
+      'Dranops: the user sent text from the terminal of app-1. Read it with read_result sent-2.',
+    );
+    expect(resultLine({ id: 'card-3', exitCode: 0 }, 'fr')).toBe(
+      'Dranops : l’utilisateur a envoyé le résultat de card-3 (code de retour 0). Lis-le avec read_result card-3.',
+    );
+    expect(resultLine({ id: 'sent-2', server: 'app-1' }, 'fr')).toBe(
+      'Dranops : l’utilisateur a envoyé du texte du terminal de app-1. Lis-le avec read_result sent-2.',
     );
   });
 });

@@ -303,6 +303,16 @@ describe('the tool catalog', () => {
             "reason",
           ],
         },
+        {
+          "kind": "read",
+          "name": "read_result",
+          "properties": {
+            "result": "string",
+          },
+          "required": [
+            "result",
+          ],
+        },
       ]
     `);
   });
@@ -405,5 +415,12 @@ describe('the support tools', () => {
     expect(remote?.description).toContain('with a click');
     expect(remote?.description).toContain('output and exit code');
     expect(local?.description).toContain('own machine');
+  });
+
+  it('read what the user sent, by the id Dranops gives in the session', () => {
+    const read = findTool('read_result');
+    expect(read?.kind).toBe('read');
+    expect(read?.inputSchema.required).toEqual(['result']);
+    expect(read?.description).toContain('secrets masked');
   });
 });
