@@ -12,6 +12,7 @@ import {
   readSessionEvents,
   readSessionStatus,
   removeOldSessionFiles,
+  writeStatusFile,
 } from './session-files.js';
 
 let data: string;
@@ -127,5 +128,19 @@ describe('localDay', () => {
   it("names the day of this machine's time zone, late in the evening included", () => {
     expect(localDay(new Date(2026, 11, 14, 23, 30).toISOString())).toBe('2026-12-14');
     expect(localDay(new Date(2026, 0, 2, 0, 5).toISOString())).toBe('2026-01-02');
+  });
+});
+
+describe('writeStatusFile', () => {
+  it('keeps figures where the status line keeps them, read back the same', async () => {
+    const file = { session: 'probe-1', ts: '2026-12-15T10:00:00.000Z', fiveHour: { used: 12 } };
+    await writeStatusFile(data, file);
+    expect(await readSessionStatus(data, 'probe-1')).toEqual(file);
+  });
+
+  it('refuses a session id that is not a file name', async () => {
+    await expect(
+      writeStatusFile(data, { session: '../x', ts: '2026-12-15T10:00:00.000Z' }),
+    ).rejects.toThrow();
   });
 });
