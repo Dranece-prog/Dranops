@@ -615,6 +615,31 @@ describe('Workspace', () => {
       expect(await t.workspace.sshTerminal('id-1', 'other')).toBeUndefined();
     });
 
+    it('finds a running terminal in the session’s folder for a local command, or opens one', async () => {
+      const t = setup();
+      await t.workspace.init([
+        support({ place: { environment: 'wsl:Ubuntu', path: '/home/u/kb' } }),
+      ]);
+      // An SSH terminal is no local one.
+      await t.workspace.openSsh('id-1', 'app-1');
+      expect(await t.workspace.localTerminal('id-1')).toEqual({
+        terminalId: 'shell-id-2',
+        opened: true,
+        environment: 'wsl:Ubuntu',
+      });
+      expect(t.terminals.opened.get('shell-id-2')).toMatchObject({
+        file: 'pwsh',
+        args: ['wsl:Ubuntu'],
+        cwd: '/home/u/kb',
+      });
+      expect(await t.workspace.localTerminal('id-1')).toEqual({
+        terminalId: 'shell-id-2',
+        opened: false,
+        environment: 'wsl:Ubuntu',
+      });
+      expect(await t.workspace.localTerminal('nobody')).toBeUndefined();
+    });
+
     it('does not follow a folder an SSH terminal reports: it is the server’s', async () => {
       const t = setup();
       await t.workspace.init([support()]);

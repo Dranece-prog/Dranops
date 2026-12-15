@@ -1,7 +1,14 @@
 import { HOST, wsl } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
-import { cwdFromOutput, launchArgs, serviceProgram, shellProgram, sshProgram } from './shells.js';
+import {
+  captureShell,
+  cwdFromOutput,
+  launchArgs,
+  serviceProgram,
+  shellProgram,
+  sshProgram,
+} from './shells.js';
 
 describe('shellProgram', () => {
   it('runs PowerShell on Windows, the newer one when installed, reporting its folder', () => {
@@ -200,5 +207,14 @@ describe('serviceProgram', () => {
     });
     // The values stay in the environment: none is on the command line.
     expect(program.args.join(' ')).not.toContain('fabricated-token');
+  });
+});
+
+describe('captureShell', () => {
+  it('names the shell a local terminal runs: bash in a distribution, PowerShell on Windows', () => {
+    expect(captureShell('wsl:Ubuntu', 'win32')).toBe('posix');
+    expect(captureShell('host', 'win32')).toBe('powershell');
+    expect(captureShell('host', 'linux')).toBe('posix');
+    expect(captureShell('host', 'darwin')).toBe('posix');
   });
 });

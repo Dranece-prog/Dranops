@@ -14,7 +14,7 @@ const card = (over: Partial<Card> = {}): Card => ({
   ...over,
 });
 
-function setup(options: { opened?: boolean } = {}) {
+function setup(options: { opened?: boolean; shell?: 'posix' | 'powershell' } = {}) {
   const typed: [string, string][] = [];
   const screens = new Map<string, string[]>();
   let ids = 0;
@@ -24,6 +24,16 @@ function setup(options: { opened?: boolean } = {}) {
         server === 'app-1'
           ? { terminalId: `${key}-ssh`, opened: options.opened === true }
           : undefined,
+      ),
+    localTerminal: (key) =>
+      Promise.resolve(
+        key === 'gone'
+          ? undefined
+          : {
+              terminalId: `${key}-local`,
+              opened: options.opened === true,
+              shell: options.shell ?? 'posix',
+            },
       ),
     write: (terminalId, data) => {
       typed.push([terminalId, data]);
@@ -66,10 +76,39 @@ describe('CommandRuns', () => {
     expect(
       await runs.run(card({ proposal: { server: 'db-9', command: 'ls' } }), 'k'),
     ).toMatchObject({ ok: false, error: { key: 'support.no-terminal' } });
-    expect(await runs.run(card({ proposal: { command: 'ls' } }), 'k')).toMatchObject({
+    expect(await runs.run(card({ proposal: { command: 'ls' } }), 'gone')).toMatchObject({
       ok: false,
-      error: { key: 'support.local-later' },
+      error: { key: 'error.gone' },
     });
+  });
+
+  it('types a local command in the session’s own terminal, in the language of its shell', async () => {
+    const { runs, typed, screens } = setup({ shell: 'powershell' });
+    const local = card({ proposal: { command: 'git log -1', class: 'read' } });
+    expect(await runs.run(local, 'session-1')).toEqual({ ok: true });
+    expect(typed).toEqual([
+      ['session-1-local', `${captureLine('git log -1', 'c1', 'powershell')}\r`],
+    ]);
+    expect(runs.views('inst-1')).toEqual([
+      { card: 'card-1', command: 'git log -1', writes: false },
+    ]);
+    screens.set('session-1-local', ['=DRANOPS-BEGIN=c1=', 'abc1234 fix', '=DRANOPS-END=c1=0=']);
+    await runs.send('card-1', true);
+    expect(runs.read('card-1', 'inst-1')).toBe(
+      'In the session’s folder, exit code 0:\n$ git log -1\nabc1234 fix',
+    );
+    expect(runs.due(() => true)).toEqual([
+      { instanceId: 'inst-1', sent: { id: 'card-1', exitCode: 0 } },
+    ]);
+  });
+
+  it('types nothing in a local terminal it had to open: its prompt is not there yet', async () => {
+    const { runs, typed } = setup({ opened: true });
+    expect(await runs.run(card({ proposal: { command: 'ls' } }), 'k')).toEqual({
+      ok: false,
+      error: { key: 'support.local-opened' },
+    });
+    expect(typed).toEqual([]);
   });
 
   it('sends the output and exit code, filtered, and says what it masked', async () => {
