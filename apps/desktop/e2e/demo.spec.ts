@@ -206,17 +206,58 @@ test('shows the session in a terminal, which answers what is typed', async () =>
   expect(refused).toEqual([]);
 });
 
-test('opens a shell in the instance folder, pins it, and closes it', async () => {
+test('opens a shell in the instance folder, places it beside the tabs, and closes it', async () => {
   running = await launchDemo();
   const { page } = running;
   await page.locator('.instances button.row', { hasText: 'API-1' }).click();
   const panel = page.locator('.terminals');
   await panel.getByRole('button', { name: 'New shell' }).click();
   await expect(panel.getByRole('tab', { name: 'api' })).toHaveAttribute('aria-selected', 'true');
-  await panel.getByRole('button', { name: 'Pin beside the session' }).click();
-  await expect(panel.locator('.terminal-body.split .xterm')).toHaveCount(2);
+  await panel.getByRole('button', { name: 'Show beside the tabs' }).click();
+  await expect(panel.locator('.layout-split.split-row .xterm')).toHaveCount(2);
   await panel.getByRole('button', { name: 'Close this shell' }).click();
   await expect(panel.getByRole('tab')).toHaveCount(1);
+  await expect(panel.locator('.layout-split')).toHaveCount(0);
+});
+
+test('arranges terminals in a tree: drop another instance on an edge, resize, put back', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.instances button.row', { hasText: 'API-1' }).click();
+  const panel = page.locator('.terminals');
+  await panel.getByRole('button', { name: 'New shell' }).click();
+  await panel.getByRole('button', { name: 'Show beside the tabs' }).click();
+  const shellPane = panel.locator('.layout-pane').nth(1);
+  // WEB-1's session, dragged from the list onto the bottom edge of the shell.
+  const box = await shellPane.boundingBox();
+  if (box === null) throw new Error('no pane');
+  await page
+    .locator('.instances button.row', { hasText: 'WEB-1' })
+    .dragTo(shellPane, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
+  await expect(panel.locator('.layout-split.split-column .xterm')).toHaveCount(2);
+  await expect(panel.locator('.layout-split.split-column .xterm-rows').last()).toContainText(
+    'The layout test passes.',
+  );
+  // The handle between the tabs and the column moves.
+  const cells = panel.locator('.layout-split.split-row > .layout-cell');
+  const before = (await cells.first().boundingBox())?.width ?? 0;
+  const handle = panel.locator('.layout-split.split-row > .layout-handle');
+  const at = await handle.boundingBox();
+  if (at === null) throw new Error('no handle');
+  await page.mouse.move(at.x + 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 82, at.y + at.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await cells.first().boundingBox())?.width ?? 0)
+    .toBeGreaterThan(before + 40);
+  // Put back: the instance's pane goes, the shell stays beside the tabs.
+  await panel
+    .locator('.pane-bar', { hasText: 'WEB-1' })
+    .getByRole('button', { name: 'Put back' })
+    .click();
+  await expect(panel.locator('.layout-split.split-column')).toHaveCount(0);
+  await expect(panel.locator('.layout-split.split-row .xterm')).toHaveCount(2);
 });
 
 test('stops a session after asking, and resumes it', async () => {
@@ -706,7 +747,8 @@ test("opens a project's launch terminals together, each typing its command in tu
   await expect(tabs).toContainText('api');
   await expect(tabs).toContainText('web');
   // The api terminal waits for port 5433, which the demo's tunnel serves, then types.
-  await page.locator('.terminals .tab', { hasText: 'api' }).first().click();
+  // The tab itself, not the middle of its box, where its tools are on a small screen.
+  await page.locator('.terminals').getByRole('tab', { name: 'api' }).click();
   await expect(page.locator('.terminals [data-terminal^="shell-"] .xterm-rows')).toContainText(
     'npm run api',
     {

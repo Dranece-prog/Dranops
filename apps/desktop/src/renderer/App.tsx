@@ -295,8 +295,17 @@ export function App({ api }: { readonly api: DesktopApi }) {
       show: (key, tab) => {
         void api.invoke('layout:show', key, tab);
       },
-      pin: (key, shellId) => {
-        void api.invoke('layout:pin', key, shellId);
+      place: (key, pane, target, edge) => {
+        void api.invoke('layout:place', key, pane, target, edge);
+      },
+      unplace: (key, pane) => {
+        void api.invoke('layout:unplace', key, pane);
+      },
+      resize: (key, path, index, delta) => {
+        void api.invoke('layout:resize', key, path, index, delta);
+      },
+      open: (key) => {
+        selectInstance(key);
       },
       sendSelection: (key, server, text) => {
         void api
@@ -874,6 +883,8 @@ export function App({ api }: { readonly api: DesktopApi }) {
               launchSet={
                 overview.projects.find((p) => p.key === current.projectKey)?.terminals !== undefined
               }
+              others={overview.instances}
+              allTerminals={workspace.instances}
             />
           )}
         </section>

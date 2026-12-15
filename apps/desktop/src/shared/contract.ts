@@ -1,7 +1,7 @@
 // The one contract between the main process and the window. Both sides import
 // these types; the preload script only forwards the channels listed here.
 
-import type { Language, SecretKind, SessionStatus } from '@dranops/core';
+import type { DropEdge, Language, LayoutNode, SecretKind, SessionStatus } from '@dranops/core';
 
 import type { MessageKey } from './i18n.js';
 
@@ -380,8 +380,11 @@ export interface InstanceTerminals {
   }[];
   /** `session` or a shell's id. */
   readonly active: string;
-  /** The shell shown beside the session. */
-  readonly pinned?: string;
+  /**
+   * Terminals shown beside the tabs: panes "tabs", shell ids, and
+   * "instance:<id>" for another instance's session. Absent when the tabs are alone.
+   */
+  readonly tree?: LayoutNode;
 }
 
 /** A session started from the window that is not an instance yet (or failed before). */
@@ -746,8 +749,18 @@ export interface Invokes {
   'command:runs': { args: [key: string]; result: readonly RunView[] };
   /** Shows a tab: `session` or a shell's id. */
   'layout:show': { args: [key: string, tab: string]; result: undefined };
-  /** Pins a shell beside the session; undefined unpins. */
-  'layout:pin': { args: [key: string, shellId: string | undefined]; result: undefined };
+  /** Shows a terminal (a shell's id, or "instance:<id>") on an edge of a pane. */
+  'layout:place': {
+    args: [key: string, pane: string, target: string, edge: DropEdge];
+    result: undefined;
+  };
+  /** Puts a placed terminal back among the tabs, or out of view. */
+  'layout:unplace': { args: [key: string, pane: string]; result: undefined };
+  /** Moves a handle of the tree: the split at `path`, between child `index` and the next. */
+  'layout:resize': {
+    args: [key: string, path: number[], index: number, delta: number];
+    result: undefined;
+  };
   'launch:dismiss': { args: [instanceId: string]; result: undefined };
   /** What a terminal printed so far; undefined when it is not open. */
   'terminal:attach': { args: [id: string]; result: TerminalReplay | undefined };
@@ -847,7 +860,9 @@ export const INVOKE_CHANNELS = [
   'command:send-text',
   'command:runs',
   'layout:show',
-  'layout:pin',
+  'layout:place',
+  'layout:unplace',
+  'layout:resize',
   'launch:dismiss',
   'launch:preview',
   'services:get',

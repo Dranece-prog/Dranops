@@ -11,6 +11,7 @@ import os from 'node:os';
 import {
   addEntry,
   DAY_PATTERN,
+  DROP_EDGES,
   JOURNAL_ENTRY_KINDS,
   LANGUAGES,
   instancesSpec,
@@ -826,8 +827,31 @@ function start(): void {
       workspace.show(key, tab);
       return undefined;
     },
-    'layout:pin': (key, shellId) => {
-      workspace.pin(key, typeof shellId === 'string' ? shellId : undefined);
+    // What the window sends is checked: it is not trusted.
+    'layout:place': (key, pane, target, edge) => {
+      if (typeof key !== 'string' || typeof pane !== 'string' || typeof target !== 'string') {
+        return undefined;
+      }
+      if (!(DROP_EDGES as readonly string[]).includes(edge)) return undefined;
+      workspace.place(key, pane, target, edge);
+      return undefined;
+    },
+    'layout:unplace': (key, pane) => {
+      if (typeof key === 'string' && typeof pane === 'string') workspace.unplace(key, pane);
+      return undefined;
+    },
+    'layout:resize': (key, path, index, delta) => {
+      const steps: unknown = path;
+      if (
+        typeof key !== 'string' ||
+        !Array.isArray(steps) ||
+        !steps.every((n) => Number.isInteger(n) && (n as number) >= 0) ||
+        !Number.isInteger(index) ||
+        !Number.isFinite(delta)
+      ) {
+        return undefined;
+      }
+      workspace.resize(key, steps as number[], index, delta);
       return undefined;
     },
     'launch:dismiss': (instanceId) => {

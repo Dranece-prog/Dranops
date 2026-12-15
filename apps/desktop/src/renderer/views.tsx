@@ -1,6 +1,7 @@
 // What the window displays, as pure components: given the overview and a
 // translator they render the same text every time, so tests read that text.
 
+import { instancePane } from '@dranops/core';
 import type { ReactNode } from 'react';
 
 import type { InstanceView, Message, Overview, QuotaView } from '../shared/contract.js';
@@ -16,6 +17,7 @@ import {
   STATUS_KEY,
 } from '../shared/format.js';
 import type { Translate } from '../shared/i18n.js';
+import { PANE_DRAG_TYPE } from './layout-view.js';
 
 /** Text that comes from the user's data, not from the translation files. */
 export function Data({ children }: { readonly children: ReactNode }) {
@@ -63,6 +65,13 @@ export function InstanceRow({
         className={selected ? 'row selected' : 'row'}
         data-key={instance.key}
         aria-current={selected ? 'true' : undefined}
+        // Dropped on an edge of a pane, it shows this instance's session there.
+        draggable={instance.instanceId !== undefined}
+        onDragStart={(event) => {
+          if (instance.instanceId === undefined) return;
+          event.dataTransfer.setData(PANE_DRAG_TYPE, instancePane(instance.instanceId));
+          event.dataTransfer.effectAllowed = 'move';
+        }}
         onClick={() => {
           onSelect(instance.key);
         }}

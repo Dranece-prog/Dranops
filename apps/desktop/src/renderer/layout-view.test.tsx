@@ -49,8 +49,8 @@ describe('LayoutView', () => {
         onResize={() => undefined}
       />,
     );
-    expect(markup).toContain('class="layout-split row"');
-    expect(markup).toContain('class="layout-split column"');
+    expect(markup).toContain('class="layout-split split-row"');
+    expect(markup).toContain('class="layout-split split-column"');
     expect(markup).toContain('flex-grow:0.6');
     expect(markup).toContain('flex-grow:0.4');
     expect(markup.match(/role="separator"/g)).toHaveLength(2);

@@ -441,9 +441,96 @@ button {
   min-height: 0;
 }
 
-.terminal-body.split {
+/* The tree of panes: each split fills its cell, each cell takes its share. */
+.layout-split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.layout-split.split-row {
   flex-direction: row;
-  gap: 4px;
+}
+
+.layout-split.split-column {
+  flex-direction: column;
+}
+
+.layout-cell {
+  display: flex;
+  flex-basis: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.layout-pane {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.layout-handle {
+  flex: 0 0 5px;
+  background: var(--line);
+  touch-action: none;
+}
+
+.layout-split.split-row > .layout-handle {
+  cursor: col-resize;
+}
+
+.layout-split.split-column > .layout-handle {
+  cursor: row-resize;
+}
+
+.layout-handle:hover {
+  background: var(--accent);
+}
+
+/* Where a dragged terminal will go: the half of the pane on that edge. */
+.drop-hint {
+  position: absolute;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  border: 2px solid var(--accent);
+}
+
+.drop-hint.left {
+  inset: 0 50% 0 0;
+}
+
+.drop-hint.right {
+  inset: 0 0 0 50%;
+}
+
+.drop-hint.top {
+  inset: 0 0 50% 0;
+}
+
+.drop-hint.bottom {
+  inset: 50% 0 0 0;
+}
+
+.pane-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--line);
+  cursor: grab;
+}
+
+.pane-bar .pane-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .terminal-column {
