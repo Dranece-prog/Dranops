@@ -2,7 +2,7 @@
 // session's request with its servers, each of which opens an SSH terminal.
 
 import { checkSupportRequest, SUPPORT_CHANNELS, type SupportProblem } from '@dranops/core';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 
 import type {
   InstanceView,
@@ -465,12 +465,15 @@ export function SupportRuns({
                       <p>
                         {t('support.masked')}{' '}
                         {run.sent.masked.map((m, i) => (
-                          <span key={`${m.kind}-${String(m.line)}-${String(i)}`} className="tag">
-                            {t('support.masked-line', {
-                              kind: t(`secret.${m.kind}`),
-                              line: m.line,
-                            })}
-                          </span>
+                          <Fragment key={`${m.kind}-${String(m.line)}-${String(i)}`}>
+                            {i > 0 && ' '}
+                            <span className="tag">
+                              {t('support.masked-line', {
+                                kind: t(`secret.${m.kind}`),
+                                line: m.line,
+                              })}
+                            </span>
+                          </Fragment>
                         ))}
                       </p>
                     )}
