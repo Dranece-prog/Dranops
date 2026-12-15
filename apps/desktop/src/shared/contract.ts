@@ -385,6 +385,8 @@ export interface InstanceTerminals {
    * "instance:<id>" for another instance's session. Absent when the tabs are alone.
    */
   readonly tree?: LayoutNode;
+  /** Its terminals shown in windows of their own: `session`, or shells by id. */
+  readonly detached?: readonly string[];
 }
 
 /** A session started from the window that is not an instance yet (or failed before). */
@@ -754,6 +756,10 @@ export interface Invokes {
     args: [key: string, pane: string, target: string, edge: DropEdge];
     result: undefined;
   };
+  /** Shows a terminal of an instance (`session` or a shell's id) in a window of its own. */
+  'window:detach': { args: [key: string, pane: string]; result: undefined };
+  /** Closes that window: the terminal is shown in the main window again. */
+  'window:bring-back': { args: [key: string, pane: string]; result: undefined };
   /** Puts a placed terminal back among the tabs, or out of view. */
   'layout:unplace': { args: [key: string, pane: string]; result: undefined };
   /** Moves a handle of the tree: the split at `path`, between child `index` and the next. */
@@ -863,6 +869,8 @@ export const INVOKE_CHANNELS = [
   'layout:place',
   'layout:unplace',
   'layout:resize',
+  'window:detach',
+  'window:bring-back',
   'launch:dismiss',
   'launch:preview',
   'services:get',

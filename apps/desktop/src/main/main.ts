@@ -17,6 +17,7 @@ import {
   instancesSpec,
   tickEntry,
   layoutsSpec,
+  windowsSpec,
   parseEnvironment,
   resultLine,
   type AlertMemory,
@@ -30,9 +31,23 @@ import {
   runningDistros,
   toolEndpoint,
 } from '@dranops/node';
-import { app, BrowserWindow, clipboard, Menu, Notification, utilityProcess } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  Menu,
+  Notification,
+  screen,
+  utilityProcess,
+} from 'electron';
 
-import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
+import type {
+  InstanceTerminals,
+  InstanceView,
+  Outcome,
+  Overview,
+  WorkspaceView,
+} from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
 import { runCli, runCliOutput } from './cli-runner.js';
@@ -78,6 +93,7 @@ import { runViews } from './service-views.js';
 import { ServiceRunner } from './services.js';
 import { demoTerminals, type Terminals } from './terminals.js';
 import { Workspace, type WorkspaceDeps } from './workspace.js';
+import { DetachedWindows } from './detached-windows.js';
 import { journalView } from './journal-view.js';
 import { failedOverview, longestWait, quotaProbeDue } from './views.js';
 
@@ -146,6 +162,24 @@ function start(): void {
       });
 
   let win: BrowserWindow | undefined;
+  /** What every window of the app sees: terminals' output, the workspace, the overview. */
+  const pushAll = <K extends Parameters<typeof push>[1]>(
+    channel: K,
+    payload: Parameters<typeof push<K>>[2],
+  ): void => {
+    for (const w of BrowserWindow.getAllWindows()) push(w.webContents, channel, payload);
+  };
+  // Set once the main window exists; the workspace's view shows what it put aside.
+  let detached: DetachedWindows | undefined;
+  const withDetached = (view: WorkspaceView): WorkspaceView => {
+    if (!detached) return view;
+    const instances: Record<string, InstanceTerminals> = {};
+    for (const [key, terminals] of Object.entries(view.instances)) {
+      const panes = detached.panes(key);
+      instances[key] = panes.length > 0 ? { ...terminals, detached: panes } : terminals;
+    }
+    return { ...view, instances };
+  };
   const scripted = demo
     ? demoTerminals((event) => {
         terminalEvent(event);
@@ -243,7 +277,7 @@ function start(): void {
     newId: () => randomUUID(),
     timers,
     push: (view) => {
-      push(win?.webContents, 'workspace:update', view);
+      pushAll('workspace:update', withDetached(view));
     },
     notice: (message) => {
       push(win?.webContents, 'workspace:notice', message);
@@ -292,7 +326,7 @@ function start(): void {
     services: () => source.services(),
     now: () => new Date().toISOString(),
     push: (runs) => {
-      push(win?.webContents, 'services:update', runViews(runs));
+      pushAll('services:update', runViews(runs));
     },
     notify: (service, reason) => {
       if (!Notification.isSupported()) return;
@@ -325,17 +359,17 @@ function start(): void {
   function terminalEvent(event: HostEvent): void {
     if (services.terminalEvent(event)) {
       if (event.type === 'data') {
-        push(win?.webContents, 'terminal:data', { id: event.id, data: event.data, seq: event.seq });
+        pushAll('terminal:data', { id: event.id, data: event.data, seq: event.seq });
       } else {
-        push(win?.webContents, 'terminal:exit', { id: event.id, code: event.code });
+        pushAll('terminal:exit', { id: event.id, code: event.code });
       }
       return;
     }
     workspace.terminalEvent(event);
     if (event.type === 'data') {
-      push(win?.webContents, 'terminal:data', { id: event.id, data: event.data, seq: event.seq });
+      pushAll('terminal:data', { id: event.id, data: event.data, seq: event.seq });
     } else {
-      push(win?.webContents, 'terminal:exit', { id: event.id, code: event.code });
+      pushAll('terminal:exit', { id: event.id, code: event.code });
     }
   }
   let latest: Overview | undefined;
@@ -398,11 +432,11 @@ function start(): void {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       latest = failedOverview(latest, reason, { now: new Date().toISOString(), demo, pseudo });
-      push(win?.webContents, 'overview:update', latest);
+      pushAll('overview:update', latest);
       firstPass?.();
       return;
     }
-    push(win?.webContents, 'overview:update', latest);
+    pushAll('overview:update', latest);
     firstPass?.();
     if (!demo && quotaProbeDue(latest, lastProbe)) {
       lastProbe = latest.now;
@@ -656,7 +690,7 @@ function start(): void {
     'workspace:get': async () => {
       await ready;
       await workspaceReady;
-      return workspace.view();
+      return withDetached(workspace.view());
     },
     'instance:launch': (choice) => workspace.launch(cleanChoice(choice)),
     'launch:preview': (choice) => source.previewStart(cleanChoice(choice)),
@@ -836,6 +870,14 @@ function start(): void {
       workspace.place(key, pane, target, edge);
       return undefined;
     },
+    'window:detach': (key, pane) => {
+      if (typeof key === 'string' && typeof pane === 'string') detached?.detach(key, pane);
+      return undefined;
+    },
+    'window:bring-back': (key, pane) => {
+      if (typeof key === 'string' && typeof pane === 'string') detached?.bringBack(key, pane);
+      return undefined;
+    },
     'layout:unplace': (key, pane) => {
       if (typeof key === 'string' && typeof pane === 'string') workspace.unplace(key, pane);
       return undefined;
@@ -920,7 +962,7 @@ function start(): void {
       if (outcome.ok && latest) {
         latest = { ...latest, language: next };
         buildMenu();
-        push(win?.webContents, 'overview:update', latest);
+        pushAll('overview:update', latest);
       }
       scheduler.trigger();
       return outcome;
@@ -940,6 +982,8 @@ function start(): void {
     if (leaving) return;
     event.preventDefault();
     leaving = true;
+    // The windows still open are kept for the next start, not brought back.
+    detached?.leave();
     clearInterval(tails);
     scheduler.stop();
     services.stopChecks();
@@ -956,6 +1000,35 @@ function start(): void {
       });
   });
 
+  const webPreferences = {
+    preload: path.join(here, '..', 'preload', 'preload.cjs'),
+    contextIsolation: true,
+    sandbox: true,
+    nodeIntegration: false,
+  };
+  const page = path.join(here, '..', 'renderer', 'index.html');
+  /** Every window shows Dranops' own page only. */
+  const ownPageOnly = (w: BrowserWindow) => {
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.webContents.on('will-navigate', (event) => {
+      event.preventDefault();
+    });
+  };
+  const handle = (w: BrowserWindow) => ({
+    bounds: () => w.getBounds(),
+    setBounds: (bounds: Electron.Rectangle) => {
+      w.setBounds(bounds);
+    },
+    focus: () => {
+      if (w.isMinimized()) w.restore();
+      w.focus();
+    },
+    close: () => {
+      if (!w.isDestroyed()) w.close();
+    },
+  });
+  let windowLayouts: import('@dranops/core').ScreenLayout[] = [];
+
   void app.whenReady().then(() => {
     win = new BrowserWindow({
       width: 1280,
@@ -964,23 +1037,66 @@ function start(): void {
       minHeight: 560,
       show: false,
       title: 'Dranops',
-      webPreferences: {
-        preload: path.join(here, '..', 'preload', 'preload.cjs'),
-        contextIsolation: true,
-        sandbox: true,
-        nodeIntegration: false,
+      webPreferences,
+    });
+    ownPageOnly(win);
+    const main = win;
+    detached = new DetachedWindows({
+      open: (target, bounds, events) => {
+        const w = new BrowserWindow({
+          ...(bounds ?? { width: 900, height: 600 }),
+          minWidth: 360,
+          minHeight: 200,
+          title: 'Dranops',
+          webPreferences,
+        });
+        ownPageOnly(w);
+        w.on('moved', () => {
+          events.moved();
+        });
+        w.on('resized', () => {
+          events.moved();
+        });
+        w.on('closed', () => {
+          events.closed();
+        });
+        void w.loadFile(page, { query: { detached: target.key, pane: target.pane } });
+        return handle(w);
+      },
+      screens: () => screen.getAllDisplays().map((d) => d.workArea),
+      main: () => (main.isDestroyed() ? undefined : handle(main)),
+      read: async () => {
+        if (demo) return windowLayouts;
+        const result = await layoutStore.load(windowsSpec);
+        return result.ok ? result.value : [];
+      },
+      write: (layouts) => {
+        windowLayouts = layouts;
+        if (!demo) void layoutStore.update(windowsSpec, () => layouts).catch(() => undefined);
+      },
+      changed: () => {
+        pushAll('workspace:update', withDetached(workspace.view()));
       },
     });
-    // The window shows Dranops' own page only.
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    win.webContents.on('will-navigate', (event) => {
-      event.preventDefault();
+    main.on('moved', () => detached?.moved());
+    main.on('resized', () => detached?.moved());
+    // Closing the main window quits, its detached terminals with it: they come back next time.
+    main.on('close', () => {
+      if (!leaving) app.quit();
     });
+    const screensChanged = () => detached?.screensChanged();
+    screen.on('display-added', screensChanged);
+    screen.on('display-removed', screensChanged);
+    screen.on('display-metrics-changed', screensChanged);
+    // The detached terminals of last time, once the workspace knows the instances.
+    void ready
+      .then(() => workspaceReady)
+      .then(() => detached?.start((key) => key in workspace.view().instances));
     win.on('focus', () => {
       scheduler.trigger();
     });
     win.once('ready-to-show', () => win?.show());
-    void win.loadFile(path.join(here, '..', 'renderer', 'index.html'));
+    void win.loadFile(page);
     buildMenu();
     watchFolders();
     scheduler.start();

@@ -1105,3 +1105,14 @@ pre.command {
   flex: 1;
   min-width: 200px;
 }
+
+/* A terminal in a window of its own: the whole window. */
+.detached {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.terminal-column.elsewhere {
+  padding: 8px;
+}

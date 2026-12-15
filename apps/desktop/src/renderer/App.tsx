@@ -307,6 +307,12 @@ export function App({ api }: { readonly api: DesktopApi }) {
       open: (key) => {
         selectInstance(key);
       },
+      detach: (key, pane) => {
+        void api.invoke('window:detach', key, pane);
+      },
+      bringBack: (key, pane) => {
+        void api.invoke('window:bring-back', key, pane);
+      },
       sendSelection: (key, server, text) => {
         void api
           .invoke('command:send-text', key, server, text, !unfiltered.has(key))

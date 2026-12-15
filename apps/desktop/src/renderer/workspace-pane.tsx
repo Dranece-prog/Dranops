@@ -37,6 +37,10 @@ export interface TerminalActions {
   resize(key: string, path: number[], index: number, delta: number): void;
   /** Selects another instance. */
   open(key: string): void;
+  /** Shows a terminal (`session` or a shell's id) in a window of its own. */
+  detach(key: string, pane: string): void;
+  /** Closes that window: the terminal comes back here. */
+  bringBack(key: string, pane: string): void;
   /** Sends text selected in a support session's SSH terminal to the session. */
   /** No server: the selection comes from a local terminal of the session. */
   sendSelection(key: string, server: string | undefined, text: string): void;
@@ -154,6 +158,39 @@ export function TerminalsPanel({
   };
   if (tree) collect(tree);
   const shown = shells.find((s) => s.id === active && !placed.has(s.id));
+  const away = new Set(terminals?.detached ?? []);
+  /** In place of a terminal shown in a window of its own. */
+  const elsewhere = (pane: string) => (
+    <div className="terminal-column elsewhere">
+      <p className="muted terminal-note">{t('layout.detached')}</p>
+      <p>
+        <button
+          type="button"
+          className="action"
+          onClick={() => {
+            act.bringBack(key, pane);
+          }}
+        >
+          {t('layout.bring-back')}
+        </button>
+      </p>
+    </div>
+  );
+  /** The tool that puts a terminal in a window of its own. */
+  const detachTool = (pane: string) =>
+    away.has(pane) ? null : (
+      <button
+        type="button"
+        className="tab-tool"
+        title={t('layout.detach')}
+        aria-label={t('layout.detach')}
+        onClick={() => {
+          act.detach(key, pane);
+        }}
+      >
+        ⧉
+      </button>
+    );
   /** A support session's terminals, its servers' and its local ones, send what the user selects. */
   const sendsSelection = (ssh: string | undefined) =>
     instance.role === 'support'
@@ -168,7 +205,11 @@ export function TerminalsPanel({
 
   /** The tabs' pane: the shell shown, or the session. */
   const tabsPane = (): ReactNode =>
-    shown ? (
+    shown && away.has(shown.id) ? (
+      elsewhere(shown.id)
+    ) : !shown && session && away.has('session') ? (
+      elsewhere('session')
+    ) : shown ? (
       <div className="terminal-column">
         {!shown.running && <p className="muted terminal-note">{t('shell.ended')}</p>}
         <Previous text={shown.previous} t={t} />
@@ -257,6 +298,14 @@ export function TerminalsPanel({
     }
     const shell = shells.find((s) => s.id === pane);
     if (shell === undefined) return null;
+    if (away.has(pane)) {
+      return (
+        <div className="terminal-column">
+          {bar(pane, <Data>{shell.name ?? folderName(shell.cwd)}</Data>)}
+          {elsewhere(pane)}
+        </div>
+      );
+    }
     return (
       <div className="terminal-column">
         {bar(pane, <Data>{shell.name ?? folderName(shell.cwd)}</Data>)}
@@ -288,6 +337,7 @@ export function TerminalsPanel({
         >
           {t('tab.session')}
         </button>
+        {session && detachTool('session')}
         {shells.map((shell) => (
           <span
             key={shell.id}
@@ -324,6 +374,7 @@ export function TerminalsPanel({
             >
               ⇹
             </button>
+            {detachTool(shell.id)}
             <button
               type="button"
               className="tab-tool"
