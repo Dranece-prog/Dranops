@@ -10,6 +10,7 @@ import {
   resumeCommand,
   startCommand,
 } from './commands/instances.js';
+import { journalCommand, JOURNAL_USAGE } from './commands/journal.js';
 import { fetchCommand, projectCommand, PROJECT_USAGE } from './commands/project.js';
 import { masterCommand, orchestratorCommand, ROLE_USAGE } from './commands/roles.js';
 import { supportCommand, SUPPORT_USAGE } from './commands/support.js';
@@ -42,6 +43,7 @@ const HELP = [
   ...CONFIG_USAGE.map((l) => `  ${l}`),
   ...DOCTOR_USAGE.map((l) => `  ${l}`),
   ...USAGE_USAGE.map((l) => `  ${l}`),
+  ...JOURNAL_USAGE.map((l) => `  ${l}`),
   '',
   'Options:',
   '  -v, --version  Print the version',
@@ -115,6 +117,9 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
         return 0;
       case 'usage':
         await usageCommand(rest, ctx);
+        return 0;
+      case 'journal':
+        await journalCommand(rest, ctx);
         return 0;
       case 'doctor':
         await doctorCommand(rest, ctx);
