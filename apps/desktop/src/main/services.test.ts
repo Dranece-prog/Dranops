@@ -441,6 +441,39 @@ describe('ServiceRunner', () => {
     expect(t.last()[0]?.health).toEqual({ state: 'healthy' });
   });
 
+  it('stays healthy when the pattern has left the output that is kept', async () => {
+    const t = setup([service('web', { health: { kind: 'output', pattern: 'ready in' } })]);
+    await t.runner.start('web');
+    t.data('service-web-1', 'ready in 312 ms\n');
+    for (let i = 0; i < 8; i += 1) t.data('service-web-1', 'request served\n'.repeat(1000));
+    await t.later(120);
+    await t.runner.checkHealth();
+    expect(t.last()[0]?.health).toEqual({ state: 'healthy' });
+    expect(t.notified).toEqual([]);
+  });
+
+  it('fails at once when the port of a healthy service closes in its first minute', async () => {
+    const t = setup([service('tunnel', { port: 5433, health: { kind: 'port' } })], {}, undefined, {
+      probes: { 5433: ['open', 'closed'] },
+    });
+    await t.runner.start('tunnel');
+    await t.runner.checkHealth();
+    expect(t.last()[0]?.health).toEqual({ state: 'healthy' });
+    await t.runner.checkHealth();
+    expect(t.last()[0]?.health).toMatchObject({
+      state: 'failing',
+      reason: { code: 'port-closed' },
+    });
+    expect(t.notified).toEqual(['tunnel: port-closed']);
+  });
+
+  it('starts a service once when it is asked twice at the same time', async () => {
+    const t = setup([service('api')]);
+    const [first, second] = await Promise.all([t.runner.start('api'), t.runner.start('api')]);
+    expect([first.ok, second.ok]).toEqual([true, false]);
+    expect([...t.terminals.opened.keys()]).toEqual(['service-api-1']);
+  });
+
   it('reads what a service prints while its terminal opens', async () => {
     const t = setup([service('web', { health: { kind: 'output', pattern: 'ready in' } })]);
     t.terminals.onOpen = (id) => {

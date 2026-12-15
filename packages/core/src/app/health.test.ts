@@ -57,6 +57,24 @@ describe('serviceHealth', () => {
     ).toEqual({ state: 'failing', reason: { code: 'exited', params: { code: '255' } } });
   });
 
+  it('stays healthy once its pattern was seen, whatever its output shows since', () => {
+    // Only the end of a service's output is kept: the pattern leaves it in time.
+    const web = service({ health: { kind: 'output', pattern: 'ready in' } });
+    expect(
+      serviceHealth(web, running({ output: 'noise', now: at(300), wasHealthy: true })),
+    ).toEqual({ state: 'healthy' });
+  });
+
+  it('fails at once when a port that answered closes, even in its first minute', () => {
+    const tunnel = service({ port: 5433, health: { kind: 'port' } });
+    expect(serviceHealth(tunnel, running({ port: 'closed', now: at(30) }))).toEqual({
+      state: 'starting',
+    });
+    expect(
+      serviceHealth(tunnel, running({ port: 'closed', now: at(30), wasHealthy: true })),
+    ).toEqual({ state: 'failing', reason: { code: 'port-closed', params: { port: '5433' } } });
+  });
+
   it('is healthy while its process is alive, for a process check', () => {
     expect(serviceHealth(service(), running())).toEqual({ state: 'healthy' });
   });
