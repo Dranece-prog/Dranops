@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   readAllStatus,
+  localDay,
   readCostLedgers,
   removeOldCostLedgers,
   readSessionEvents,
@@ -119,5 +120,12 @@ describe('cost ledgers', () => {
     }
     await removeOldCostLedgers(data, now, 90 * 86_400_000);
     expect(readdirSync(path.join(data, 'costs'))).toEqual(['new.json']);
+  });
+});
+
+describe('localDay', () => {
+  it("names the day of this machine's time zone, late in the evening included", () => {
+    expect(localDay(new Date(2026, 11, 14, 23, 30).toISOString())).toBe('2026-12-14');
+    expect(localDay(new Date(2026, 0, 2, 0, 5).toISOString())).toBe('2026-01-02');
   });
 });

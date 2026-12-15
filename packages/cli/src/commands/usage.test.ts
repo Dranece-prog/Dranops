@@ -180,8 +180,8 @@ describe('usage costs', () => {
       ],
     });
     await ctx.store.update(instancesSpec, () => [
-      instance('dev', { ticket: { source: 'local', id: 'P-7' } }),
-      instance('other', { ticket: { source: 'github', id: 'R-12' } }),
+      instance('dev', { ticket: { source: 'local', id: 'WEB-7' } }),
+      instance('other', { ticket: { source: 'github', id: 'API-12' } }),
       instance('master', {
         role: 'master',
         feature: { name: 'Export', tickets: [], children: ['dev'] },
@@ -189,8 +189,8 @@ describe('usage costs', () => {
     ]);
     expect(await ok(ctx, 'usage', '--tickets')).toEqual([
       'Cost per ticket, at API prices:',
-      '  P-7   $1.25',
-      '  R-12  $2.00',
+      '  WEB-7   $1.25',
+      '  API-12  $2.00',
       'Cost per feature, its master and its instances together:',
       '  Export  $1.50',
     ]);

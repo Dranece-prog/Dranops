@@ -110,9 +110,9 @@ describe('ticketCosts', () => {
 
   it("adds a ticket's instances, and gives a master its own cost and its children's", () => {
     const instances = [
-      instance('dev', { ticket: { source: 'local', id: 'P-7' } }),
-      instance('review', { ticket: { source: 'local', id: 'P-7' } }),
-      instance('other', { ticket: { source: 'github', id: 'R-7' } }),
+      instance('dev', { ticket: { source: 'local', id: 'WEB-7' } }),
+      instance('review', { ticket: { source: 'local', id: 'WEB-7' } }),
+      instance('other', { ticket: { source: 'github', id: 'API-7' } }),
       instance('master', {
         role: 'master',
         feature: { name: 'Export', tickets: [], children: ['dev', 'other', 'gone'] },
@@ -128,8 +128,8 @@ describe('ticketCosts', () => {
     ]);
     expect(ticketCosts(instances, costs)).toEqual({
       tickets: [
-        { ticket: { source: 'local', id: 'P-7' }, costUsd: 1.5 },
-        { ticket: { source: 'github', id: 'R-7' }, costUsd: 2 },
+        { ticket: { source: 'local', id: 'WEB-7' }, costUsd: 1.5 },
+        { ticket: { source: 'github', id: 'API-7' }, costUsd: 2 },
       ],
       features: [{ master: 'master', costUsd: 3.25 }],
     });
