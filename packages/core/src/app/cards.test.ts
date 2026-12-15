@@ -36,6 +36,15 @@ describe('proposalCard', () => {
       'agent',
     );
     expect(proposalCard('propose_ticket_sync', { reason: 'r' }, {}, 'c', NOW)?.kind).toBe('sync');
+    expect(
+      proposalCard(
+        'propose_service',
+        { name: 'Tunnel', command: 'ssh -N x', reason: 'r' },
+        {},
+        'c',
+        NOW,
+      )?.kind,
+    ).toBe('service');
     expect(proposalCard('list_projects', {}, {}, 'c', NOW)).toBeUndefined();
   });
 });

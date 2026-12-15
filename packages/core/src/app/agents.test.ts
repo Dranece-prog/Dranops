@@ -127,6 +127,15 @@ describe('roleDefinition', () => {
     );
   });
 
+  it("names the orchestrator's service tools, which propose and never start", () => {
+    expect(roleDefinition('orchestrator', 'en').prompt).toContain(
+      'For a command the user keeps running beside their work, such as a tunnel or a development server, list_services says which services exist and propose_service proposes a new one: the user reviews it in the service editor before it is saved.',
+    );
+    expect(roleDefinition('orchestrator', 'fr').prompt).toContain(
+      'Pour une commande que l’utilisateur garde lancée à côté de son travail, comme un tunnel ou un serveur de développement, list_services dit quels services existent et propose_service en propose un nouveau : l’utilisateur le relit dans l’éditeur de services avant qu’il soit enregistré.',
+    );
+  });
+
   it('tells the roles to read again before they say where things stand', () => {
     expect(roleDefinition('master', 'en').prompt).toContain(
       'Your children move without telling you: read list_children again before you say where one stands, rather than answer from what you read earlier.',

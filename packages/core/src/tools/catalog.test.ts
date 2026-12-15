@@ -319,3 +319,20 @@ describe('checkToolArguments', () => {
     expect(checkToolArguments(dispatch, 'all')).toBe('The arguments must be an object.');
   });
 });
+
+describe('the service tools', () => {
+  it('propose a service on a card, and list the services, never a secret', () => {
+    const propose = findTool('propose_service');
+    expect(propose?.kind).toBe('propose');
+    expect(propose?.inputSchema.required).toEqual(['name', 'command', 'reason']);
+    expect(propose?.inputSchema.properties.health?.enum).toEqual([
+      'process',
+      'port',
+      'output',
+      'command',
+    ]);
+    expect(propose?.inputSchema.properties.start?.enum).toEqual(['manual', 'startup']);
+    expect(propose?.inputSchema.properties.secret_variables?.description).toContain('names only');
+    expect(findTool('list_services')?.kind).toBe('read');
+  });
+});
