@@ -561,7 +561,10 @@ function start(): void {
         : Promise.resolve({ ok: false, error: { key: 'error.gone' } } as const),
     'terminal:attach': (id) => terminals.replay(id),
     'terminal:write': (id, data) => {
-      if (typeof data === 'string') workspace.input(id, data);
+      if (typeof data !== 'string') return undefined;
+      // A service's terminal takes what is typed, as a shell's does: a passphrase, a key.
+      if (id.startsWith('service-')) terminals.write(id, data);
+      else workspace.input(id, data);
       return undefined;
     },
     'clipboard:read': () => clipboard.readText(),

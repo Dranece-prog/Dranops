@@ -12,6 +12,9 @@ import type {
   Message,
   Outcome,
   Overview,
+  ServiceDraftView,
+  ServiceProblemView,
+  ServiceRunView,
   TicketDetail,
   WorkspaceView,
 } from '../shared/contract.js';
@@ -34,6 +37,8 @@ import {
   type TerminalActions,
 } from './workspace-pane.js';
 import { staleTerminals } from './workspace-state.js';
+import { ServiceDetail, ServiceEditor, ServiceList, type ServiceActions } from './services.js';
+import { TerminalPane } from './terminal-pane.js';
 
 const DONE = {
   sleep: 'action.done-sleep',
@@ -94,6 +99,25 @@ export function App({ api }: { readonly api: DesktopApi }) {
     },
     [api, readAgents, reviewing, decide],
   );
+  /** Where each service stands, pushed by the main process. */
+  const [runs, setRuns] = useState<readonly ServiceRunView[]>([]);
+  /** The service shown in the detail pane, in place of an instance or a ticket. */
+  const [serviceId, setServiceId] = useState<string | undefined>();
+  /** The service editor: a new service, or the one with this id. */
+  const [editingService, setEditingService] = useState<
+    { id?: string; problems: readonly ServiceProblemView[]; error?: Message } | undefined
+  >();
+  useEffect(() => {
+    let live = true;
+    void api.invoke('services:get').then((first) => {
+      if (live) setRuns(first);
+    });
+    const stop = api.on('services:update', setRuns);
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [api]);
   /** The ticket shown in the detail pane, in place of an instance. */
   const [ticketId, setTicketId] = useState<string | undefined>();
   const [ticketDetail, setTicketDetail] = useState<
@@ -307,7 +331,56 @@ export function App({ api }: { readonly api: DesktopApi }) {
   };
   const selectInstance = (key: string | undefined) => {
     setTicketId(undefined);
+    setServiceId(undefined);
     setSelected(key);
+  };
+  const shownService = overview.services.find((s) => s.id === serviceId);
+  const serviceRun = runs.find((r) => r.id === serviceId);
+  const serviceActs: ServiceActions = {
+    start: (id) => {
+      void api.invoke('service:start', id).then((outcome) => {
+        report(outcome, undefined);
+      });
+    },
+    stop: (id) => {
+      void api.invoke('service:stop', id);
+    },
+    restart: (id) => {
+      void api.invoke('service:restart', id).then((outcome) => {
+        report(outcome, undefined);
+      });
+    },
+    edit: (id) => {
+      setEditingService({ id, problems: [] });
+    },
+    remove: (id) => {
+      void api.invoke('service:remove', id).then((outcome) => {
+        report(outcome, { key: 'services.removed' });
+        if (outcome.ok) setServiceId(undefined);
+      });
+    },
+  };
+  const saveService = (draft: ServiceDraftView) => {
+    void api.invoke('service:save', draft).then((result) => {
+      if (result.ok) {
+        setEditingService(undefined);
+        setNotice({ key: 'services.saved' });
+        setTicketId(undefined);
+        setSelected(undefined);
+        setServiceId(result.id);
+      } else if ('problems' in result) {
+        setEditingService({
+          ...(draft.id !== undefined ? { id: draft.id } : {}),
+          problems: result.problems,
+        });
+      } else {
+        setEditingService({
+          ...(draft.id !== undefined ? { id: draft.id } : {}),
+          problems: [],
+          error: result.error,
+        });
+      }
+    });
   };
 
   return (
@@ -493,6 +566,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
             t={t}
             onSelect={(id) => {
               setSelected(undefined);
+              setServiceId(undefined);
               setTicketId(id);
             }}
             onStart={startTicket}
@@ -504,6 +578,20 @@ export function App({ api }: { readonly api: DesktopApi }) {
             onSync={async (key) => {
               const outcome = await api.invoke('tickets:sync', key);
               setNotice(outcome.ok ? { key: 'tickets.synced-now' } : outcome.error);
+            }}
+          />
+          <ServiceList
+            services={overview.services}
+            runs={runs}
+            selected={serviceId}
+            t={t}
+            onSelect={(id) => {
+              setSelected(undefined);
+              setTicketId(undefined);
+              setServiceId(id);
+            }}
+            onNew={() => {
+              setEditingService({ problems: [] });
             }}
           />
         </nav>
@@ -530,7 +618,32 @@ export function App({ api }: { readonly api: DesktopApi }) {
           )}
         </section>
         <section className="detail-pane">
-          {launch && (
+          {shownService && (
+            <ServiceDetail
+              key={shownService.id}
+              service={shownService}
+              run={serviceRun}
+              t={t}
+              actions={serviceActs}
+              logs={
+                serviceRun?.terminalId !== undefined ? (
+                  <div className="terminal-body service-logs" aria-label={t('service.logs')}>
+                    <TerminalPane
+                      key={serviceRun.terminalId}
+                      id={serviceRun.terminalId}
+                      views={views}
+                      api={api}
+                      wsl={shownService.side.startsWith('wsl:')}
+                      t={t}
+                    />
+                  </div>
+                ) : (
+                  <p className="muted">{t('service.no-logs')}</p>
+                )
+              }
+            />
+          )}
+          {!shownService && launch && (
             <LaunchPanel
               launch={launch}
               views={views}
@@ -546,7 +659,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
               }}
             />
           )}
-          {shownTicket ? (
+          {shownService ? null : shownTicket ? (
             <TicketDetailView
               ticket={shownTicket}
               detail={ticketDetail?.id === shownTicket.id ? ticketDetail.detail : undefined}
@@ -574,10 +687,10 @@ export function App({ api }: { readonly api: DesktopApi }) {
               }}
             />
           )}
-          {!shownTicket && current?.feature !== undefined && (
+          {!shownService && !shownTicket && current?.feature !== undefined && (
             <FeaturePanel instance={current} t={t} onSelect={selectInstance} />
           )}
-          {!shownTicket && current?.workflow !== undefined && (
+          {!shownService && !shownTicket && current?.workflow !== undefined && (
             <WorkflowPanel
               key={current.key}
               instance={current}
@@ -587,7 +700,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
               actions={flow(current.key)}
             />
           )}
-          {!shownTicket && current?.instanceId !== undefined && (
+          {!shownService && !shownTicket && current?.instanceId !== undefined && (
             <TerminalsPanel
               instance={current}
               terminals={workspace.instances[current.key]}
@@ -668,6 +781,20 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onCancel={() => {
             setNewMaster(false);
+          }}
+        />
+      )}
+      {editingService && (
+        <ServiceEditor
+          services={overview.services}
+          projects={overview.projects.map((p) => p.key)}
+          editing={overview.services.find((s) => s.id === editingService.id)}
+          t={t}
+          problems={editingService.problems}
+          {...(editingService.error !== undefined ? { error: editingService.error } : {})}
+          onSave={saveService}
+          onClose={() => {
+            setEditingService(undefined);
           }}
         />
       )}
