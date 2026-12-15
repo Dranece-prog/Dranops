@@ -203,6 +203,19 @@ describe('secrets that are masked', () => {
       kind: 'high-entropy',
     },
     {
+      // A terminal can drop the start of a long line: what is left still goes.
+      name: 'a JWT cut before its header ends',
+      secret: join(random(4, 60), '.', 'ey', 'J', random(18, 61), '.', random(19, 62)),
+      line: (s) => `10:02 job 42 failed       ${s}`,
+      kind: 'high-entropy',
+    },
+    {
+      name: 'the last two parts of a JWT',
+      secret: join(random(15, 63), '.', random(20, 64)),
+      line: (s) => s,
+      kind: 'high-entropy',
+    },
+    {
       name: 'a base64 blob',
       secret: join(random(30, 22), '+/', random(12, 23), '=='),
       line: (s) => `payload ${s}`,
@@ -286,6 +299,11 @@ describe('look-alikes that are kept', () => {
       text: 'at com.example.service.OrderProcessingServiceImpl.process',
     },
     { name: 'a camel case name', text: 'AbstractSingletonProxyFactoryBean failed' },
+    {
+      name: 'a logger name with dots',
+      text: 'INFO org.example.boot.ExampleApplication.StartupInfoLogger started',
+    },
+    { name: 'a host name with dots', text: 'resolved orders-worker-7.prod.eu-west-1.example.com' },
     { name: 'a class name with a digit', text: 'class ProductionDeploymentV2ServiceImpl' },
     { name: 'a hyphenated name with digits', text: 'MyService-Production-2024-Deployment started' },
     { name: 'a pod name', text: 'pod api-7d9f8b6c4-x2k9p Running' },
