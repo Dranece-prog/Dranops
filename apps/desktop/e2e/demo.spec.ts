@@ -628,7 +628,10 @@ test('the orchestrator is docked, out of the list, and its terminal hides', asyn
 test('the docked orchestrator leaves the instance its terminal and its actions, on a small screen', async () => {
   running = await launchDemo();
   const { page } = running;
-  // The dock is there, its session in it; then the window gets small.
+  // The dock is there, its session in it, even in a short window; then the window gets small.
+  await running.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setSize(1280, 680),
+  );
   const dock = page.locator('.dock');
   await expect(dock.locator('.xterm-rows')).toContainText('Three projects; WEB-2 waits');
   await running.app.evaluate(({ BrowserWindow }) =>
