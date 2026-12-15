@@ -1,7 +1,7 @@
 import { HOST, wsl } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
-import { cwdFromOutput, launchArgs, shellProgram } from './shells.js';
+import { cwdFromOutput, launchArgs, serviceProgram, shellProgram } from './shells.js';
 
 describe('shellProgram', () => {
   it('runs PowerShell on Windows, the newer one when installed, reporting its folder', () => {
@@ -117,5 +117,63 @@ describe('launchArgs', () => {
 
   it("runs an instance's workflow from where it is", () => {
     expect(launchArgs(cli, { kind: 'step', id: 'abc' })).toEqual([cli, 'step', 'abc']);
+  });
+});
+
+describe('serviceProgram', () => {
+  const env = { API_TOKEN: 'fabricated-token', MODE: 'dev' };
+
+  it('runs the command with PowerShell on Windows, its variables in the environment', () => {
+    const program = serviceProgram(
+      {
+        command: 'ssh -N -L 5433:db:5432 bastion',
+        place: { environment: HOST, cwd: 'C:\\work' },
+        env,
+      },
+      { platform: 'win32', pwsh: 'C:\\pwsh\\pwsh.exe' },
+    );
+    expect(program).toEqual({
+      file: 'C:\\pwsh\\pwsh.exe',
+      args: ['-NoLogo', '-Command', 'ssh -N -L 5433:db:5432 bastion'],
+      cwd: 'C:\\work',
+      env,
+    });
+  });
+
+  it("runs the command with the user's shell elsewhere", () => {
+    expect(
+      serviceProgram(
+        { command: 'npm run dev', place: { environment: HOST, cwd: '/work' }, env: {} },
+        { platform: 'linux', shell: '/bin/zsh' },
+      ),
+    ).toEqual({ file: '/bin/zsh', args: ['-lc', 'npm run dev'], cwd: '/work', env: {} });
+  });
+
+  it('runs a WSL service in its distribution, its variables passed through WSLENV', () => {
+    const program = serviceProgram(
+      {
+        command: 'npm run dev',
+        place: { environment: wsl('Ubuntu-22.04'), cwd: '/home/user/web' },
+        env,
+      },
+      { platform: 'win32', home: 'C:\\Users\\user', wslenv: 'USERPROFILE/p' },
+    );
+    expect(program).toEqual({
+      file: 'wsl.exe',
+      args: [
+        '-d',
+        'Ubuntu-22.04',
+        '--cd',
+        '/home/user/web',
+        '--exec',
+        'bash',
+        '-lc',
+        'npm run dev',
+      ],
+      cwd: 'C:\\Users\\user',
+      env: { ...env, WSLENV: 'USERPROFILE/p:API_TOKEN:MODE' },
+    });
+    // The values stay in the environment: none is on the command line.
+    expect(program.args.join(' ')).not.toContain('fabricated-token');
   });
 });

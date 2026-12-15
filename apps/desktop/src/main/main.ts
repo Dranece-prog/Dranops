@@ -33,7 +33,7 @@ import { cleanDraft } from './agent-drafts.js';
 import { cleanChoice } from './launch-choice.js';
 import { notesToType } from './note-delivery.js';
 import { screenText } from './screen-text.js';
-import { DEMO_SCREENS, demoSource } from './demo-source.js';
+import { DEMO_SCREENS, DEMO_SERVICE_SCREENS, demoSource } from './demo-source.js';
 import { appUserModelId } from './identity.js';
 import { handleAll, push } from './ipc.js';
 import { ptyClient, type HostPort } from './pty-client.js';
@@ -54,6 +54,12 @@ import { serveTools, type ToolServer } from './tool-server.js';
 import { passScheduler } from './scheduler.js';
 import type { Source } from './source.js';
 import { launchArgs, shellProgram } from './shells.js';
+import { draftFromView, problemViews, removeService, saveService } from './service-actions.js';
+import { serviceMachine } from './service-host.js';
+import { saveLaunchSet } from './launch-set-actions.js';
+import { startLaunchTerminals } from './launch-terminals.js';
+import { runViews } from './service-views.js';
+import { ServiceRunner } from './services.js';
 import { demoTerminals, type Terminals } from './terminals.js';
 import { Workspace, type WorkspaceDeps } from './workspace.js';
 import { failedOverview, longestWait } from './views.js';
@@ -134,7 +140,8 @@ function start(): void {
       terminalEvent(event);
     });
   if (scripted)
-    for (const [id, screen] of Object.entries(DEMO_SCREENS)) scripted.script(id, screen);
+    for (const [id, screen] of Object.entries({ ...DEMO_SCREENS, ...DEMO_SERVICE_SCREENS }))
+      scripted.script(id, screen);
 
   // Found once the app is ready: Node.js runs the command line, PowerShell 7 the shells.
   const found: { node?: string | undefined; pwsh?: string | undefined } = {};
@@ -222,7 +229,62 @@ function start(): void {
   };
   const workspace = new Workspace(workspaceDeps);
   let workspaceReady: Promise<void> | undefined;
+  const machine = serviceMachine({
+    demo,
+    projects: () => source.serviceProjects(),
+    host: () => ({
+      platform: process.platform,
+      ...(found.pwsh !== undefined ? { pwsh: found.pwsh } : {}),
+      ...(process.env.SHELL !== undefined ? { shell: process.env.SHELL } : {}),
+      ...(process.env.WSLENV !== undefined ? { wslenv: process.env.WSLENV } : {}),
+      home: os.homedir(),
+    }),
+  });
+  const services = new ServiceRunner({
+    ...machine,
+    terminals,
+    services: () => source.services(),
+    now: () => new Date().toISOString(),
+    push: (runs) => {
+      push(win?.webContents, 'services:update', runViews(runs));
+    },
+    notify: (service, reason) => {
+      if (!Notification.isSupported()) return;
+      const tr = t();
+      const notification = new Notification({
+        title: 'Dranops',
+        body: tr('service.failing', {
+          name: service.name,
+          reason: tr(`health.${reason.code}`, reason.params),
+        }),
+      });
+      shown.add(notification);
+      notification.on('click', showWindow);
+      notification.on('close', () => shown.delete(notification));
+      notification.show();
+    },
+    notice: (message) => {
+      push(win?.webContents, 'workspace:notice', message);
+    },
+    timers,
+  });
+  const serviceContext = {
+    services: () => source.services(),
+    write: (apply: Parameters<Source['writeServices']>[0]) => source.writeServices(apply),
+    projectIds: async () => (await source.serviceProjects()).map((p) => p.id),
+    secrets: machine.secrets,
+    newId: () => `svc-${randomUUID().slice(0, 8)}`,
+    now: () => new Date().toISOString(),
+  };
   function terminalEvent(event: HostEvent): void {
+    if (services.terminalEvent(event)) {
+      if (event.type === 'data') {
+        push(win?.webContents, 'terminal:data', { id: event.id, data: event.data, seq: event.seq });
+      } else {
+        push(win?.webContents, 'terminal:exit', { id: event.id, code: event.code });
+      }
+      return;
+    }
     workspace.terminalEvent(event);
     if (event.type === 'data') {
       push(win?.webContents, 'terminal:data', { id: event.id, data: event.data, seq: event.seq });
@@ -501,7 +563,10 @@ function start(): void {
         : Promise.resolve({ ok: false, error: { key: 'error.gone' } } as const),
     'terminal:attach': (id) => terminals.replay(id),
     'terminal:write': (id, data) => {
-      if (typeof data === 'string') workspace.input(id, data);
+      if (typeof data !== 'string') return undefined;
+      // A service's terminal takes what is typed, as a shell's does: a passphrase, a key.
+      if (id.startsWith('service-')) terminals.write(id, data);
+      else workspace.input(id, data);
       return undefined;
     },
     'clipboard:read': () => clipboard.readText(),
@@ -516,6 +581,62 @@ function start(): void {
     },
     'instance:launch': (choice) => workspace.launch(cleanChoice(choice)),
     'launch:preview': (choice) => source.previewStart(cleanChoice(choice)),
+    'services:get': () => runViews(services.states()),
+    'service:start': (id) => services.start(id),
+    'service:stop': (id) => {
+      services.stop(id);
+      return undefined;
+    },
+    'service:restart': (id) => services.restart(id),
+    'service:save': async (draft) => {
+      const saved = await saveService(
+        serviceContext,
+        draftFromView(draft, await source.serviceProjects()),
+      );
+      if (saved.ok) scheduler.trigger();
+      if (!saved.ok && 'problems' in saved) {
+        return { ok: false, problems: problemViews(saved.problems) };
+      }
+      return saved;
+    },
+    'project:terminals': async (projectKey, list) => {
+      const saved = await saveLaunchSet(
+        {
+          projects: () => source.serviceProjects(),
+          write: (apply) => source.writeLaunchSets(apply),
+          now: () => new Date().toISOString(),
+        },
+        projectKey,
+        list,
+      );
+      if (saved.ok) scheduler.trigger();
+      return saved;
+    },
+    'instance:launch-terminals': async (key) => {
+      if (!known(key)) return unknown();
+      const instance = latest?.instances.find((i) => i.key === key);
+      const project = latest?.projects.find((p) => p.key === instance?.projectKey);
+      if (project?.terminals === undefined) return { ok: false, error: { key: 'launch-set.none' } };
+      return startLaunchTerminals(project.terminals, {
+        open: (name) => workspace.openShell(key, name),
+        write: (id, data) => {
+          terminals.write(id, data);
+        },
+        output: async (id) => (await terminals.replay(id))?.text ?? '',
+        probe: machine.probe,
+        timers,
+        now: () => new Date().toISOString(),
+        notice: (message) => {
+          push(win?.webContents, 'workspace:notice', message);
+        },
+      });
+    },
+    'service:remove': async (id) => {
+      services.stop(id);
+      const removed = await removeService(serviceContext, id);
+      if (removed.ok) scheduler.trigger();
+      return removed;
+    },
     'instance:resume': (key) => (known(key) ? workspace.resume(key) : unknown()),
     'workflow:run': (key) => (known(key) ? workspace.runStep(key) : unknown()),
     'workflow:gate': async (key, stepId, decision, comment) => {
@@ -617,6 +738,8 @@ function start(): void {
     leaving = true;
     clearInterval(tails);
     scheduler.stop();
+    services.stopChecks();
+    for (const run of services.states()) services.stop(run.id);
     void workspace
       .saveTails()
       .then(() => workspace.flush())
@@ -658,5 +781,12 @@ function start(): void {
     watchFolders();
     scheduler.start();
     void ready.then(buildMenu);
+    // The services that start with the app, once PowerShell is found.
+    void ready
+      .then(() => workspaceReady)
+      .then(() => services.startAll())
+      .then(() => {
+        services.startChecks();
+      });
   });
 }

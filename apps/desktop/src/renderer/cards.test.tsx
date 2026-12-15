@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CardView } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
-import { cardChoice, cardDraft, CardsStrip } from './cards.js';
+import { cardChoice, cardDraft, cardService, CardsStrip } from './cards.js';
 
 const en = translator('en');
 const noop = () => undefined;
@@ -115,5 +115,50 @@ describe('the origin of a card', () => {
       />,
     );
     expect(markup).toContain('orchestrateur');
+  });
+});
+
+describe('cardService', () => {
+  const SERVICE: CardView = {
+    id: 'card-7',
+    kind: 'service',
+    createdAt: '2026-01-01T10:00:00.000Z',
+    fromRole: 'orchestrator',
+    reason: 'The tests of API-2 need the queue.',
+    proposal: {
+      name: 'Queue',
+      command: 'docker compose up queue',
+      project: 'API',
+      port: '5672',
+      health: 'port',
+      wait_port: '5432',
+      variables: ['MODE=test', 'not a variable'],
+      secret_variables: ['QUEUE_PASSWORD'],
+    },
+  };
+
+  it("fills the service editor from the proposal, a secret's value left to the user", () => {
+    expect(cardService(SERVICE)).toMatchObject({
+      name: 'Queue',
+      command: 'docker compose up queue',
+      projectKey: 'API',
+      port: '5672',
+      health: 'port',
+      wait: 'port',
+      waitPort: '5432',
+      start: 'manual',
+      variables: [
+        { name: 'MODE', value: 'test', secret: false, kept: false },
+        { name: 'QUEUE_PASSWORD', value: '', secret: true, kept: false },
+      ],
+    });
+  });
+
+  it('is listed as a service, proposed by the orchestrator', () => {
+    const markup = renderToStaticMarkup(
+      <CardsStrip cards={[SERVICE]} t={en} onReview={noop} onReject={noop} />,
+    );
+    expect(markup).toContain('Service');
+    expect(markup).toContain('orchestrator');
   });
 });

@@ -16,12 +16,14 @@ import {
   findTool,
   notesFor,
   proposalCard,
+  validPort,
   type Card,
 } from '@dranops/core';
 
 import type { InstanceView, LaunchChoice, Message } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import type { Source } from './source.js';
+import { serviceViews } from './service-views.js';
 
 export interface ToolCaller {
   /** The instance whose session called, when the bridge said it. */
@@ -165,12 +167,31 @@ export async function answerTool(
       return agent ? data(agent) : refused(`No agent ${String(wanted)} there.`);
     }
 
+    case 'list_services': {
+      const project = await projectOf(str(args, 'project'));
+      if (!project.ok) return { text: `No project ${String(str(args, 'project'))}.` };
+      const projects = await source.serviceProjects();
+      const shown = serviceViews(await source.services(), projects).filter(
+        (s) => project.key === undefined || s.projectKey === project.key,
+      );
+      return data(shown);
+    }
+
     case 'propose_dispatch':
     case 'propose_agent':
+    case 'propose_service':
     case 'propose_ticket_sync': {
       if (tool.name === 'propose_agent') {
         const bad = checkAgentName(str(args, 'name') ?? '');
         if (bad !== undefined) return refused(bad);
+      }
+      if (tool.name === 'propose_service') {
+        for (const name of ['port', 'wait_port']) {
+          const port = str(args, name);
+          if (port !== undefined && !validPort(Number(port))) {
+            return refused('The port must be a number from 1 to 65535.');
+          }
+        }
       }
       const card = proposalCard(tool.name, args, caller, ctx.newId('card'), ctx.now());
       if (!card) return refused(`Dranops has no tool ${name}.`);

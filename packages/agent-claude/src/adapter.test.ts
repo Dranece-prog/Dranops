@@ -203,6 +203,8 @@ describe('ClaudeAdapter', () => {
     ]);
     const facts = await adapter.snapshot();
     expect(facts.map((f) => [f.sessionId, f.alive])).toEqual([[ID_LIVE, true]]);
+    // Its live process, whose children may serve a port.
+    expect(facts[0]?.pids).toEqual([11]);
   });
 
   it('adds recently ended sessions only when asked', async () => {

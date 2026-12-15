@@ -260,6 +260,7 @@ export function failedOverview(
     ...base,
     language: 'en',
     projects: [],
+    services: [],
     tickets: [],
     ticketSyncs: [],
     ticketFilters: {},

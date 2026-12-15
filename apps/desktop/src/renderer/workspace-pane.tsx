@@ -21,6 +21,10 @@ export interface TerminalActions {
   stopSession(key: string): void;
   lifecycle(key: string, action: LifecycleAction, force?: boolean): void;
   openShell(key: string): void;
+  /** Opens the launch terminals of the instance's project. */
+  launchTerminals(key: string): void;
+  /** Edits the launch terminals of a project. */
+  editLaunchTerminals(projectKey: string): void;
   closeShell(key: string, shellId: string): void;
   show(key: string, tab: string): void;
   pin(key: string, shellId: string | undefined): void;
@@ -107,6 +111,7 @@ export function TerminalsPanel({
   api,
   t,
   act,
+  launchSet,
 }: {
   readonly instance: InstanceView;
   readonly terminals: InstanceTerminals | undefined;
@@ -114,6 +119,8 @@ export function TerminalsPanel({
   readonly api: DesktopApi;
   readonly t: Translate;
   readonly act: TerminalActions;
+  /** The instance's project has launch terminals. */
+  readonly launchSet?: boolean;
 }) {
   const shellWsl = instance.place?.environment.startsWith('wsl:') === true;
   const sessionWsl = instance.environment.startsWith('wsl:');
@@ -152,7 +159,7 @@ export function TerminalsPanel({
                 act.show(key, shell.id);
               }}
             >
-              <Data>{folderName(shell.cwd)}</Data>
+              <Data>{shell.name ?? folderName(shell.cwd)}</Data>
             </button>
             <button
               type="button"
@@ -191,6 +198,34 @@ export function TerminalsPanel({
           >
             +
           </button>
+        )}
+        {instance.place !== undefined && instance.projectKey !== undefined && (
+          <>
+            {launchSet && (
+              <button
+                type="button"
+                className="tab tab-new"
+                title={t('launch-set.start')}
+                aria-label={t('launch-set.start')}
+                onClick={() => {
+                  act.launchTerminals(key);
+                }}
+              >
+                ▶
+              </button>
+            )}
+            <button
+              type="button"
+              className="tab tab-new"
+              title={t('launch-set.edit')}
+              aria-label={t('launch-set.edit')}
+              onClick={() => {
+                if (instance.projectKey !== undefined) act.editLaunchTerminals(instance.projectKey);
+              }}
+            >
+              ⋯
+            </button>
+          </>
         )}
         <span className="tab-actions">
           {running ? (

@@ -31,6 +31,7 @@ function overview(instances: InstanceView[]): Overview {
     demo: false,
     pseudo: false,
     projects: [],
+    services: [],
     tickets: [],
     ticketSyncs: [],
     ticketFilters: {},
@@ -201,6 +202,20 @@ describe('instance detail', () => {
     expect(shown).toContain('Context 31%');
     expect(shown).toContain('Last answer I need to run the tests.');
     expect(shown).toContain('Open in terminal');
+  });
+
+  it('shows the ports its background tasks serve', () => {
+    const shown = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={view('i1', 'idle', { detail: '1 background task', ports: [5173, 8080] })}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+        />,
+      ),
+    );
+    expect(shown).toContain('Serves ports 5173, 8080');
   });
 
   it('asks to choose an instance when none is selected', () => {

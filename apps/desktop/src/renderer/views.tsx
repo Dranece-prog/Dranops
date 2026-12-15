@@ -210,6 +210,11 @@ export function InstanceDetail({
         <Field label={t('detail.environment')}>
           <Data>{instance.environment}</Data>
         </Field>
+        {instance.ports !== undefined && instance.ports.length > 0 && (
+          <Field label={t('detail.ports')}>
+            <Data>{instance.ports.join(', ')}</Data>
+          </Field>
+        )}
         <Field label={t('detail.folder')}>
           {instance.cwd !== undefined ? <Data>{instance.cwd}</Data> : none}
         </Field>

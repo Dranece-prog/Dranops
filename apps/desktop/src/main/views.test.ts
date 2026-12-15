@@ -202,6 +202,7 @@ describe('failedOverview', () => {
       ...flags,
       now: '2026-01-01T09:59:58.000Z',
       language: 'fr',
+      services: [],
       projects: [{ id: 'p1', key: 'WEB', name: 'web', environment: 'host', path: 'C:\\work\\web' }],
       tickets: [],
       ticketSyncs: [],
@@ -224,6 +225,7 @@ describe('failedOverview', () => {
     expect(failedOverview(undefined, 'the store is locked', flags)).toEqual({
       ...flags,
       language: 'en',
+      services: [],
       projects: [],
       tickets: [],
       ticketSyncs: [],

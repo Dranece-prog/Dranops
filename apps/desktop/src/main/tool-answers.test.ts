@@ -329,4 +329,37 @@ describe('the tools of a master', () => {
       },
     ]);
   });
+
+  it('proposes a service on a card, and lists the services with secrets by name only', async () => {
+    const { ask, source } = setup();
+    const answer = await ask('propose_service', {
+      name: 'Queue',
+      command: 'docker compose up queue',
+      project: 'API',
+      port: '5672',
+      health: 'port',
+      secret_variables: ['QUEUE_PASSWORD'],
+      reason: 'The tests of API-2 need the queue.',
+    });
+    expect(answer.text).toMatch(/^Proposed as card card-\d+\./);
+    const card = (await source.cards()).find((c) => c.kind === 'service');
+    expect(card?.proposal).toMatchObject({ name: 'Queue', port: '5672', health: 'port' });
+    const listed = json((await ask('list_services', {})).text) as {
+      name: string;
+      variables: { name: string; value?: string; secret?: boolean }[];
+    }[];
+    expect(listed.map((s) => s.name)).toEqual([
+      'Database tunnel',
+      'Web dev server',
+      'Docs preview',
+    ]);
+    expect(listed[2]?.variables).toEqual([{ name: 'API_TOKEN', secret: true }]);
+  });
+
+  it('refuses a proposed service whose port is not a number', async () => {
+    const { ask } = setup();
+    expect(
+      await ask('propose_service', { name: 'Queue', command: 'run', port: 'many', reason: 'r' }),
+    ).toEqual({ text: 'The port must be a number from 1 to 65535.', isError: true });
+  });
 });

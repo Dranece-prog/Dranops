@@ -21,6 +21,8 @@ import type { TerminalLayout } from '../app/layouts.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
 import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
+import { HEALTH_KINDS, SERVICE_START_MODES, type Service } from '../domain/service.js';
+import type { LaunchSet } from '../domain/launch-set.js';
 import { COORDINATOR_ROLES } from '../domain/role.js';
 import { JOB_SCOPES } from '../domain/scope.js';
 import {
@@ -223,11 +225,12 @@ export const layoutsSpec: CollectionSpec<TerminalLayout> = {
           object(
             {
               id: isNonEmptyString,
+              name: isNonEmptyString,
               cwd: isNonEmptyString,
               environment: isEnvironment,
               tail: isString,
             },
-            ['tail'],
+            ['tail', 'name'],
           ),
         ),
         active: isNonEmptyString,
@@ -412,5 +415,84 @@ export const workflowsSpec: CollectionSpec<Workflow> = {
       },
       ['template', 'suggestions', 'scope', 'effort', 'loggedAt'],
     ),
+  ),
+};
+
+const isPort: Check = (v) =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 65535
+    ? undefined
+    : 'expected a port';
+
+const isHealthCheck: Check = (v) => {
+  const kind = (v as { kind?: unknown } | null)?.kind;
+  if (typeof kind !== 'string' || !(HEALTH_KINDS as readonly string[]).includes(kind)) {
+    return `kind: expected one of ${HEALTH_KINDS.join(', ')}`;
+  }
+  if (kind === 'output') return object({ kind: isString, pattern: isNonEmptyString })(v);
+  if (kind === 'command') return object({ kind: isString, command: isNonEmptyString })(v);
+  return undefined;
+};
+
+/** A variable; a secret one holds no value: its value is in the credential store. */
+const isServiceVariable: Check = (v) => {
+  const problem = object({ name: isNonEmptyString, value: isString, secret: isBoolean }, [
+    'value',
+    'secret',
+  ])(v);
+  if (problem !== undefined) return problem;
+  const variable = v as { secret?: boolean; value?: string };
+  return variable.secret === true && variable.value !== undefined
+    ? 'a secret variable keeps no value here'
+    : undefined;
+};
+
+const isWaitCondition: Check = (v) => {
+  const kind = (v as { kind?: unknown } | null)?.kind;
+  if (kind === 'port') return object({ kind: isString, port: isPort })(v);
+  if (kind === 'output') {
+    return object({ kind: isString, service: isNonEmptyString, pattern: isNonEmptyString })(v);
+  }
+  return 'kind: expected port or output';
+};
+
+export const servicesSpec: CollectionSpec<Service> = {
+  name: 'services',
+  version: 1,
+  migrations: {},
+  validate: validator<Service>(
+    object(
+      {
+        id: isNonEmptyString,
+        name: isNonEmptyString,
+        command: isNonEmptyString,
+        cwd: isNonEmptyString,
+        variables: arrayOf(isServiceVariable),
+        start: isOneOf([...SERVICE_START_MODES]),
+        health: isHealthCheck,
+        port: isPort,
+        waitFor: isWaitCondition,
+        projectId: isNonEmptyString,
+        createdAt: isNonEmptyString,
+      },
+      ['cwd', 'port', 'waitFor', 'projectId'],
+    ),
+  ),
+};
+
+const isLaunchTerminal: Check = object(
+  { name: isNonEmptyString, command: isNonEmptyString, waitFor: isWaitCondition },
+  ['waitFor'],
+);
+
+export const launchSetsSpec: CollectionSpec<LaunchSet> = {
+  name: 'launch-sets',
+  version: 1,
+  migrations: {},
+  validate: validator<LaunchSet>(
+    object({
+      projectId: isNonEmptyString,
+      terminals: arrayOf(isLaunchTerminal),
+      updatedAt: isNonEmptyString,
+    }),
   ),
 };

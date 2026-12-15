@@ -26,6 +26,8 @@ import {
   markDelivered,
   workflowsSpec,
   templatesSpec,
+  servicesSpec,
+  launchSetsSpec,
   parseTicketFilter,
   rememberFilter,
   type CollectionSpec,
@@ -36,8 +38,11 @@ import {
   type Workflow,
 } from '@dranops/core';
 import {
+  distroTable,
   FileStore,
   hostProcesses,
+  hostTable,
+  probePort,
   readAllStatus,
   readSessionEvents,
   readSessionStatus,
@@ -51,6 +56,17 @@ import { createArgs, editArgs, parseAgents } from './agent-drafts.js';
 import { parsePreview, startArgs } from './launch-choice.js';
 import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 import type { Snapshot, Source } from './source.js';
+import { serviceViews, withLaunchSets } from './service-views.js';
+import { servedPorts, type PortReaders } from './session-ports.js';
+
+/** Windows, or a running distribution, as the port probe reads it; nothing elsewhere yet. */
+const PORT_READERS: PortReaders = {
+  table: (side) => {
+    if (process.platform !== 'win32') return Promise.reject(new Error('Windows only.'));
+    return side === 'host' ? hostTable() : distroTable(side.slice('wsl:'.length));
+  },
+  probe: (port) => probePort(port),
+};
 import { openInTerminal, type TerminalAccess } from './terminal.js';
 import {
   cardViews,
@@ -132,6 +148,8 @@ export function realSource(options: {
         cards,
         workflows,
         templates,
+        services,
+        launchSets,
       ] = await Promise.all([
         load(projectsSpec),
         load(ticketsSpec),
@@ -144,6 +162,8 @@ export function realSource(options: {
         load(cardsSpec),
         load(workflowsSpec),
         load(templatesSpec),
+        load(servicesSpec),
+        load(launchSetsSpec),
       ]);
       const hooks = new Map<string, HookState>();
       const figures = new Map<string, StatusFile>();
@@ -154,14 +174,31 @@ export function realSource(options: {
         if (status) figures.set(f.sessionId, status);
       }
       const rows = sessionRows(facts, projects, seen, now, rules, instances, hooks, figures);
+      // The ports a session's background tasks serve: read only when one runs.
+      const serving = facts.flatMap((f) =>
+        (hooks.get(f.sessionId)?.background ?? 0) > 0 && f.pids !== undefined && f.alive === true
+          ? [{ sessionId: f.sessionId, environment: f.environment, pids: f.pids }]
+          : [],
+      );
+      const ports = await servedPorts(serving, PORT_READERS);
       const shown = withWorkflows(
-        withFeatures(listedRows(rows).map(instanceView), instances, workflows, now),
+        withFeatures(
+          listedRows(rows)
+            .map(instanceView)
+            .map((v) => {
+              const served = ports.get(v.sessionId);
+              return served !== undefined ? { ...v, ports: served } : v;
+            }),
+          instances,
+          workflows,
+          now,
+        ),
         workflows,
       );
       return {
         now,
         language: (settings[0] ?? DEFAULT_SETTINGS).language,
-        projects: projectViews(projects),
+        projects: withLaunchSets(projectViews(projects), launchSets),
         tickets: withTicketStages(ticketViews(tickets, projects), shown),
         ticketSyncs: ticketSyncViews(projects, syncs),
         ticketFilters: ticketFilterViews(projects, filters),
@@ -172,7 +209,24 @@ export function realSource(options: {
         templates: templateViews(templates),
         models: [...MODELS],
         notes: stoppedDistroNotes(projects, running),
+        services: serviceViews(services, projects),
       };
+    },
+
+    async services() {
+      return load(servicesSpec);
+    },
+
+    async writeLaunchSets(apply) {
+      return stored(await store.update(launchSetsSpec, (items) => apply(items)));
+    },
+
+    async writeServices(apply) {
+      return stored(await store.update(servicesSpec, (items) => apply(items)));
+    },
+
+    async serviceProjects() {
+      return load(projectsSpec);
     },
 
     async markSeen(sessionIds) {

@@ -8,6 +8,8 @@ import type { Instance } from '../domain/instance.js';
 
 export interface ShellTab {
   readonly id: string;
+  /** A launch terminal's name, shown on its tab instead of its folder. */
+  readonly name?: string;
   /** The folder the shell was last seen in, as its own side writes it. */
   readonly cwd: string;
   readonly environment: Environment;

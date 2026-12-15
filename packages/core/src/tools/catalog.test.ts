@@ -120,6 +120,38 @@ describe('the tool catalog', () => {
           ],
         },
         {
+          "kind": "read",
+          "name": "list_services",
+          "properties": {
+            "project": "string",
+          },
+          "required": [],
+        },
+        {
+          "kind": "propose",
+          "name": "propose_service",
+          "properties": {
+            "check": "string",
+            "command": "string",
+            "cwd": "string",
+            "health": "process|port|output|command",
+            "name": "string",
+            "pattern": "string",
+            "port": "string",
+            "project": "string",
+            "reason": "string",
+            "secret_variables": "string[]",
+            "start": "manual|startup",
+            "variables": "string[]",
+            "wait_port": "string",
+          },
+          "required": [
+            "name",
+            "command",
+            "reason",
+          ],
+        },
+        {
           "kind": "propose",
           "name": "propose_agent",
           "properties": {
@@ -317,5 +349,22 @@ describe('checkToolArguments', () => {
       '"launch_now" is not an argument of propose_dispatch.',
     );
     expect(checkToolArguments(dispatch, 'all')).toBe('The arguments must be an object.');
+  });
+});
+
+describe('the service tools', () => {
+  it('propose a service on a card, and list the services, never a secret', () => {
+    const propose = findTool('propose_service');
+    expect(propose?.kind).toBe('propose');
+    expect(propose?.inputSchema.required).toEqual(['name', 'command', 'reason']);
+    expect(propose?.inputSchema.properties.health?.enum).toEqual([
+      'process',
+      'port',
+      'output',
+      'command',
+    ]);
+    expect(propose?.inputSchema.properties.start?.enum).toEqual(['manual', 'startup']);
+    expect(propose?.inputSchema.properties.secret_variables?.description).toContain('names only');
+    expect(findTool('list_services')?.kind).toBe('read');
   });
 });

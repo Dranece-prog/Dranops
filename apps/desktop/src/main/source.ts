@@ -4,8 +4,10 @@ import type {
   Card,
   CardState,
   Language,
+  LaunchSet,
   Note,
   Result,
+  Service,
   Workflow,
   WorkflowTemplate,
 } from '@dranops/core';
@@ -21,6 +23,7 @@ import type {
   StartPreviewView,
   TicketDetail,
 } from '../shared/contract.js';
+import type { ServiceProject } from './service-views.js';
 
 /** One pass of the overview, before the window-only fields are added. */
 export type Snapshot = Omit<Overview, 'demo' | 'pseudo' | 'error'>;
@@ -66,6 +69,14 @@ export interface Source {
   workflows(): Promise<readonly Workflow[]>;
   /** The user's workflow templates. */
   templates(): Promise<readonly WorkflowTemplate[]>;
+  /** The user's service definitions. */
+  services(): Promise<readonly Service[]>;
+  /** Changes the stored service definitions in one write. */
+  writeServices(apply: (items: readonly Service[]) => Service[]): Promise<Outcome>;
+  /** Changes the projects' launch terminals in one write. */
+  writeLaunchSets(apply: (items: readonly LaunchSet[]) => LaunchSet[]): Promise<Outcome>;
+  /** The projects services may belong to. */
+  serviceProjects(): Promise<readonly ServiceProject[]>;
   /** Adds a template, or replaces the one with its id. */
   saveTemplate(template: WorkflowTemplate): Promise<Outcome>;
   /** Changes an instance's workflow as stored now; the engine's refusal as is. */

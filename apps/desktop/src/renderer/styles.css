@@ -510,6 +510,9 @@ button {
   flex-direction: column;
   gap: 10px;
   width: min(520px, 90vw);
+  /* A dialog taller than the window scrolls: its buttons stay within reach. */
+  max-height: 92vh;
+  overflow: auto;
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -835,4 +838,74 @@ button {
 
 .feature ul {
   margin: 6px 0;
+}
+
+/* Services: an indicator per service, red with its reason when it fails. */
+.services ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.indicator {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--aside);
+}
+
+.indicator.health-healthy {
+  background: var(--quiet);
+}
+
+.indicator.health-starting {
+  background: var(--working);
+}
+
+.indicator.health-failing {
+  background: var(--needs);
+}
+
+.service-reason {
+  display: block;
+  color: var(--needs);
+  font-size: 0.85em;
+}
+
+.service-detail {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.service-detail dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0 0 8px;
+}
+
+.service-detail dd {
+  margin: 0;
+}
+
+.service-detail .service-summary {
+  flex: 0 1 auto;
+  max-height: 35%;
+  overflow-y: auto;
+}
+
+/* The logs take what the summary leaves, and stay in view. */
+.service-logs {
+  flex: 1;
+  min-height: 0;
+}
+
+.service-editor .variable-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 4px;
 }

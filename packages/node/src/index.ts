@@ -14,3 +14,5 @@ export * from './tools.js';
 export * from './github.js';
 export * from './agent-files.js';
 export * from './tool-endpoint.js';
+export * from './secrets.js';
+export * from './ports.js';
