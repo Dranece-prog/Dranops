@@ -315,8 +315,16 @@ describe('Workspace', () => {
       active: 'id-1',
       shells: [{ id: 'id-1', terminalId: 'shell-id-1', cwd: 'C:\\work\\api\\src', running: true }],
     });
-    t.workspace.pin('a', 'id-1');
-    expect(t.last()?.instances.a).toMatchObject({ pinned: 'id-1', active: 'session' });
+    t.workspace.place('a', 'id-1', 'tabs', 'right');
+    expect(t.last()?.instances.a).toMatchObject({
+      active: 'session',
+      tree: { kind: 'split', axis: 'row', children: [{ id: 'tabs' }, { id: 'id-1' }] },
+    });
+    t.workspace.resize('a', [], 0, 0.1);
+    expect(t.last()?.instances.a?.tree).toMatchObject({ sizes: [0.6, 0.4] });
+    t.workspace.unplace('a', 'id-1');
+    expect(t.last()?.instances.a?.tree).toBeUndefined();
+    t.workspace.place('a', 'id-1', 'tabs', 'bottom');
     t.workspace.closeShell('a', 'id-1');
     expect(t.terminals.closed).toEqual(['shell-id-1']);
     t.flush();
@@ -571,7 +579,7 @@ describe('Workspace', () => {
         ['app-1', 'app-1'],
         ['deploy@db-1', 'deploy@db-1'],
       ]);
-      expect(terminals?.pinned).toBe('id-2');
+      expect(terminals?.tree).toMatchObject({ children: [{ id: 'tabs' }, { id: 'id-2' }] });
       t.flush();
       expect(t.stored()[0]?.shells[0]).toMatchObject({
         name: 'app-1',
