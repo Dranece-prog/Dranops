@@ -1,0 +1,201 @@
+import { screenSignature, type ScreenLayout, type WindowBounds } from '@dranops/core';
+import { describe, expect, it } from 'vitest';
+
+import { DetachedWindows, type WindowHandle } from './detached-windows.js';
+
+const wide = { x: 0, y: 0, width: 2560, height: 1440 };
+const laptop = { x: 2560, y: 400, width: 1920, height: 1080 };
+
+interface FakeWindow extends WindowHandle {
+  readonly key?: string;
+  readonly pane?: string;
+  current: WindowBounds;
+  closed: boolean;
+  focused: number;
+  /** The user closes it. */
+  userClose(): void;
+  /** The user moves it. */
+  userMove(bounds: WindowBounds): void;
+}
+
+function setup(stored: ScreenLayout[] = [], screens: WindowBounds[] = [wide]) {
+  const opened: FakeWindow[] = [];
+  const written: ScreenLayout[][] = [];
+  let changes = 0;
+  let screenList = screens;
+  const make = (
+    bounds: WindowBounds,
+    events?: { moved(): void; closed(): void },
+    target?: { key: string; pane: string },
+  ): FakeWindow => {
+    const w: FakeWindow = {
+      ...target,
+      current: bounds,
+      closed: false,
+      focused: 0,
+      bounds: () => w.current,
+      setBounds: (b) => {
+        w.current = b;
+      },
+      focus: () => {
+        w.focused += 1;
+      },
+      close: () => {
+        if (w.closed) return;
+        w.closed = true;
+        events?.closed();
+      },
+      userClose: () => {
+        w.close();
+      },
+      userMove: (b) => {
+        w.current = b;
+        events?.moved();
+      },
+    };
+    return w;
+  };
+  const main = make({ x: 100, y: 100, width: 1280, height: 820 });
+  const windows = new DetachedWindows({
+    open: (target, bounds, events) => {
+      const w = make(bounds ?? { x: 0, y: 0, width: 900, height: 600 }, events, target);
+      opened.push(w);
+      return w;
+    },
+    screens: () => screenList,
+    main: () => main,
+    read: () => Promise.resolve(stored),
+    write: (layouts) => {
+      written.push(layouts);
+    },
+    changed: () => {
+      changes += 1;
+    },
+  });
+  return {
+    windows,
+    opened,
+    main,
+    last: () => written.at(-1) ?? [],
+    changes: () => changes,
+    setScreens: (s: WindowBounds[]) => {
+      screenList = s;
+    },
+  };
+}
+
+const office = screenSignature([wide, laptop]);
+
+describe('DetachedWindows', () => {
+  it('opens a terminal in a window of its own once, and lists it for the main window', async () => {
+    const t = setup();
+    await t.windows.start(() => true);
+    t.windows.detach('i1', 'session');
+    t.windows.detach('i1', 'session');
+    expect(t.opened).toHaveLength(1);
+    expect(t.opened[0]?.focused).toBe(1);
+    expect(t.windows.panes('i1')).toEqual(['session']);
+    expect(t.windows.panes('i2')).toEqual([]);
+    expect(t.last()[0]?.detached).toEqual([
+      { instanceId: 'i1', pane: 'session', bounds: { x: 0, y: 0, width: 900, height: 600 } },
+    ]);
+    expect(t.changes()).toBe(1);
+  });
+
+  it('brings a terminal back when its window is closed, by the user or from the main window', async () => {
+    const t = setup();
+    await t.windows.start(() => true);
+    t.windows.detach('i1', 'session');
+    t.windows.detach('i1', 'shell-a');
+    t.opened[0]?.userClose();
+    expect(t.windows.panes('i1')).toEqual(['shell-a']);
+    t.windows.bringBack('i1', 'shell-a');
+    expect(t.opened[1]?.closed).toBe(true);
+    expect(t.windows.panes('i1')).toEqual([]);
+    expect(t.last()[0]?.detached).toEqual([]);
+  });
+
+  it('remembers where a window was moved, and where the main window is', async () => {
+    const t = setup();
+    await t.windows.start(() => true);
+    t.windows.detach('i1', 'session');
+    t.opened[0]?.userMove({ x: 50, y: 60, width: 700, height: 500 });
+    t.main.current = { x: 5, y: 5, width: 1300, height: 900 };
+    t.windows.moved();
+    expect(t.last()[0]).toMatchObject({
+      main: { x: 5, y: 5, width: 1300, height: 900 },
+      detached: [{ bounds: { x: 50, y: 60, width: 700, height: 500 } }],
+    });
+  });
+
+  it('opens again, at their place, the windows of the screens there are, for instances that still exist', async () => {
+    const stored: ScreenLayout[] = [
+      {
+        screens: office,
+        main: { x: 2600, y: 420, width: 1200, height: 800 },
+        detached: [
+          {
+            instanceId: 'i1',
+            pane: 'session',
+            bounds: { x: 2700, y: 500, width: 900, height: 600 },
+          },
+          {
+            instanceId: 'gone',
+            pane: 'session',
+            bounds: { x: 10, y: 10, width: 900, height: 600 },
+          },
+        ],
+      },
+    ];
+    const t = setup(stored, [wide, laptop]);
+    await t.windows.start((key) => key !== 'gone');
+    expect(t.opened.map((w) => [w.key, w.pane, w.current.x])).toEqual([['i1', 'session', 2700]]);
+    expect(t.main.current.x).toBe(2600);
+  });
+
+  it('keeps the main window where it is when its place is on a screen that is gone', async () => {
+    const stored: ScreenLayout[] = [
+      {
+        screens: screenSignature([wide]),
+        main: { x: 3000, y: 500, width: 1200, height: 800 },
+        detached: [],
+      },
+    ];
+    const t = setup(stored, [wide]);
+    await t.windows.start(() => true);
+    expect(t.main.current.x).toBe(100);
+  });
+
+  it('when the screens change: keeps the old arrangement, puts back the new one, brings lost windows onto a screen', async () => {
+    const t = setup([], [wide, laptop]);
+    await t.windows.start(() => true);
+    t.windows.detach('i1', 'session');
+    t.opened[0]?.userMove({ x: 3000, y: 600, width: 900, height: 600 });
+    // The laptop leaves its desk: only its own screen is left.
+    t.setScreens([{ x: 0, y: 0, width: 1920, height: 1080 }]);
+    t.windows.screensChanged();
+    const away = t.opened[0]?.current;
+    expect(away?.x).toBeGreaterThanOrEqual(0);
+    expect((away?.x ?? 0) + (away?.width ?? 0)).toBeLessThanOrEqual(1920);
+    t.opened[0]?.userMove({ x: 20, y: 20, width: 900, height: 600 });
+    // Back on its desk: the office arrangement comes back.
+    t.setScreens([wide, laptop]);
+    t.windows.screensChanged();
+    expect(t.opened[0]?.current.x).toBe(3000);
+    expect(
+      t
+        .last()
+        .map((l) => l.screens)
+        .sort(),
+    ).toEqual([office, screenSignature([{ x: 0, y: 0, width: 1920, height: 1080 }])].sort());
+  });
+
+  it('keeps the windows open at quit for the next start', async () => {
+    const t = setup();
+    await t.windows.start(() => true);
+    t.windows.detach('i1', 'session');
+    t.windows.leave();
+    t.opened[0]?.userClose();
+    expect(t.last()[0]?.detached).toHaveLength(1);
+  });
+});
