@@ -5,15 +5,16 @@ import {
   costByInstance,
   instancesSpec,
   isFresh,
+  probeStatus,
   quotaReadings,
   ticketCosts,
   type QuotaReading,
 } from '@dranops/core';
 
-import type { Context } from '../context.js';
+import { CommandError, type Context } from '../context.js';
 import { formatAge } from './sessions.js';
 
-export const USAGE_USAGE = ['dranops usage [--tickets]'];
+export const USAGE_USAGE = ['dranops usage [--tickets | --probe]'];
 
 /** 45m, 3h, 3h 20m, 2d, 2d 3h: the two largest units, the second left out when zero. */
 export function formatDuration(ms: number): string {
@@ -95,16 +96,32 @@ async function costPerTicket(ctx: Context): Promise<void> {
   }
 }
 
+/** Reads the quotas with one short run of the agent CLI, kept as a session's would be. */
+async function probe(ctx: Context): Promise<void> {
+  ctx.io.out(
+    'Reading the quotas: one short non-interactive run of the agent CLI (one model call).',
+  );
+  const printed = await ctx.probeQuotas();
+  if (!printed.ok) throw new CommandError(printed.error);
+  const status = probeStatus(printed.value, ctx.now());
+  if (!status) throw new CommandError('The agent CLI did not report the quotas.');
+  await ctx.hooks.writeStatus(status);
+}
+
 export async function usageCommand(args: readonly string[], ctx: Context): Promise<void> {
   const { values } = parseArgs({
     args: [...args],
-    options: { tickets: { type: 'boolean', default: false } },
+    options: {
+      tickets: { type: 'boolean', default: false },
+      probe: { type: 'boolean', default: false },
+    },
     strict: true,
   });
   if (values.tickets) {
     await costPerTicket(ctx);
     return;
   }
+  if (values.probe) await probe(ctx);
   const now = ctx.now();
   const readings = quotaReadings(await ctx.hooks.allStatus(), now);
   if (readings.length === 0) {

@@ -87,6 +87,8 @@ export interface Context {
   /** Names of the running WSL distributions; empty where WSL does not exist. */
   readonly runningDistros: () => Promise<readonly string[]>;
   readonly now: () => string;
+  /** Runs the quota probe, a short non-interactive run of the agent CLI; what it printed. */
+  readonly probeQuotas: () => Promise<Result<string>>;
   /** The day a time falls in, `YYYY-MM-DD`, in the user's time zone. */
   readonly dayOf: (iso: string) => string;
   readonly newId: () => string;
@@ -144,6 +146,8 @@ export interface Context {
     readonly status: (sessionId: string) => Promise<StatusFile | undefined>;
     /** The figures of every session that left some. */
     readonly allStatus: () => Promise<readonly StatusFile[]>;
+    /** Keeps figures as the status line does: the quota probe's. */
+    readonly writeStatus: (file: StatusFile) => Promise<void>;
     /** What each session cost over time, as the status line kept it. */
     readonly costs: () => Promise<readonly CostLedger[]>;
     /** Removes the files of sessions silent for a day. */

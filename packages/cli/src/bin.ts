@@ -30,6 +30,7 @@ import {
   readSessionEvents,
   removeOldCostLedgers,
   removeOldSessionFiles,
+  writeStatusFile,
   resolveDataDir,
   runInTerminal,
   shellCommand,
@@ -44,7 +45,7 @@ import {
 } from '@dranops/node';
 
 import { run } from './index.js';
-import { hostLaunch } from './launch.js';
+import { hostLaunch, probeQuotas } from './launch.js';
 
 const cwd = process.cwd();
 const dataDir = resolveDataDir();
@@ -69,6 +70,7 @@ process.exitCode = await run(process.argv.slice(2), {
   runningDistros: distros,
   now: () => new Date().toISOString(),
   dayOf: localDay,
+  probeQuotas,
   newId: () => randomUUID(),
   cwd,
   // Windows and default macOS file systems ignore letter case.
@@ -133,6 +135,7 @@ process.exitCode = await run(process.argv.slice(2), {
     status: (id) => readSessionStatus(dataDir, id),
     allStatus: () => readAllStatus(dataDir),
     costs: () => readCostLedgers(dataDir),
+    writeStatus: (file) => writeStatusFile(dataDir, file),
     cleanup: async () => {
       await removeOldSessionFiles(dataDir, Date.now(), 24 * 3600 * 1000);
       await removeOldCostLedgers(dataDir, Date.now(), 90 * 24 * 3600 * 1000);

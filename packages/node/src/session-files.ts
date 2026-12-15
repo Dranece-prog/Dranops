@@ -1,6 +1,8 @@
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 
+import { writeFileAtomic } from './atomic-write.js';
+
 import {
   parseCostLedger,
   parseEvents,
@@ -30,6 +32,14 @@ export async function readSessionStatus(
     .readFile(path.join(dataDir, 'status', `${sessionId}.json`), 'utf8')
     .catch(() => '');
   return parseStatusFile(text);
+}
+
+/** Keeps figures where the status line keeps them: the quota probe's. */
+export async function writeStatusFile(dataDir: string, file: StatusFile): Promise<void> {
+  if (!SAFE_ID.test(file.session)) throw new Error(`Not a session id: ${file.session}`);
+  const folder = path.join(dataDir, 'status');
+  await fsp.mkdir(folder, { recursive: true });
+  await writeFileAtomic(path.join(folder, `${file.session}.json`), JSON.stringify(file));
 }
 
 /** The figures of every session that left a readable status file. */

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   agentArguments,
+  PROBE_ARGUMENTS,
   sessionSettings,
   toolServerConfig,
   userStatusLine,
@@ -17,10 +18,13 @@ import {
   toMntPath,
   toWslUnc,
   type LaunchRequest,
+  type Result,
   TOOLS,
 } from '@dranops/core';
 import {
+  execRunner,
   hostAgentProgram,
+  hostScratchFolder,
   runInTerminal,
   toolEndpoint,
   wslAgentCommand,
@@ -251,4 +255,34 @@ export function hostLaunch(dataFolder: string): Context['launch'] {
       return fail(`Could not start the agent CLI: ${(error as Error).message}`);
     }
   };
+}
+
+/**
+ * The quota probe: one short non-interactive run of the agent CLI on this
+ * machine, in a throw-away folder; what it printed. A disposable process,
+ * killed after two minutes.
+ */
+export async function probeQuotas(): Promise<Result<string>> {
+  const program = await hostAgentProgram();
+  if (program === undefined) {
+    return fail('The agent CLI "claude" is not on the PATH (or set DRANOPS_AGENT_PATH).');
+  }
+  const scratch = await hostScratchFolder();
+  try {
+    let stderr = '';
+    const out = await execRunner(program, PROBE_ARGUMENTS, {
+      cwd: scratch.path,
+      env: agentEnvironment(process.env),
+      timeoutMs: 120_000,
+      onError: (text) => {
+        stderr = text.trim().split('\n')[0] ?? '';
+      },
+    });
+    if (out === undefined) {
+      return fail(`The quota probe failed${stderr !== '' ? `: ${stderr}` : '.'}`);
+    }
+    return ok(out);
+  } finally {
+    await scratch.remove();
+  }
 }
