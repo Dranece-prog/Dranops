@@ -1,4 +1,12 @@
-import { HOST, instancesSpec, notesSpec, workflowsSpec, type Instance } from '@dranops/core';
+import {
+  HOST,
+  instancesSpec,
+  notesSpec,
+  workflowsSpec,
+  type Instance,
+  type Note,
+  type Workflow,
+} from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
 import { run } from '../index.js';
@@ -45,7 +53,7 @@ async function withYesterday(): Promise<TestContext> {
   await ctx.store.update(instancesSpec, () => [
     instance('dev', { ticket: { source: 'local', id: 'WEB-1' } }),
   ]);
-  await ctx.store.update(workflowsSpec, () => [
+  await ctx.store.update(workflowsSpec, (): Workflow[] => [
     {
       instanceId: 'dev',
       steps: [
@@ -71,7 +79,7 @@ async function withYesterday(): Promise<TestContext> {
       ],
     },
   ]);
-  await ctx.store.update(notesSpec, () => [
+  await ctx.store.update(notesSpec, (): Note[] => [
     {
       id: 'n1',
       createdAt: `${YESTERDAY}T14:30:00.000Z`,
