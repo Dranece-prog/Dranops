@@ -6,7 +6,14 @@ import type { Project } from '../domain/project.js';
 import { instancesSpec } from '../store/collections.js';
 import { decodeCollection, encodeCollection } from '../store/collection.js';
 import { preflight, type GitState } from './preflight.js';
-import { mainFolderHolder, worktreeRefusal, worktreeSegments } from './worktrees.js';
+import {
+  cloneRefusal,
+  mainFolderHolder,
+  supportClonePlace,
+  underRoot,
+  worktreeRefusal,
+  worktreeSegments,
+} from './worktrees.js';
 
 const NOW = '2026-01-10T12:00:00.000Z';
 const project: Project = {
@@ -67,6 +74,31 @@ describe('mainFolderHolder', () => {
 
   it('ignores the instance asking', () => {
     expect(mainFolderHolder(project, [instance('a', { folders: [inMain] })], 'a')).toBeUndefined();
+  });
+});
+
+describe('underRoot and supportClonePlace', () => {
+  it('join under a root with its own separator, and give each support session a short folder', () => {
+    expect(underRoot('C:\\data\\worktrees\\', ['API', '0f3e9c2a'])).toBe(
+      'C:\\data\\worktrees\\API\\0f3e9c2a',
+    );
+    expect(supportClonePlace('/home/user/.dranops/worktrees', '0f3e9c2a-1111-2222')).toBe(
+      '/home/user/.dranops/worktrees/support/0f3e9c2a',
+    );
+  });
+});
+
+describe('cloneRefusal', () => {
+  it('names the uncommitted changes and the commits a support clone would lose', () => {
+    expect(cloneRefusal('/w/support/1', [], [])).toBeUndefined();
+    expect(cloneRefusal('/w/support/1', ['?? notes.md'], ['a1b2c3d Fix the query'])).toBe(
+      [
+        'The support clone /w/support/1 holds work that would be lost:',
+        '  ?? notes.md',
+        '  a1b2c3d Fix the query (commit pushed nowhere)',
+        'Copy or push it, or use --force to remove the clone anyway.',
+      ].join('\n'),
+    );
   });
 });
 
