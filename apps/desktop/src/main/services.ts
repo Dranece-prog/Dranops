@@ -321,6 +321,17 @@ export class ServiceRunner {
     const count = (this.started.get(service.id) ?? 0) + 1;
     this.started.set(service.id, count);
     const terminalId = `service-${service.id}-${String(count)}`;
+    // Running before its terminal opens: what it prints at once is read too.
+    const before = this.entries.get(service.id);
+    const waiting = entry.run;
+    entry.run = {
+      id: service.id,
+      state: 'running',
+      terminalId,
+      startedAt: this.deps.now(),
+      health: { state: 'starting' },
+    };
+    this.entries.set(service.id, entry);
     const opened = await this.deps.terminals.open(terminalId, {
       file: program.file,
       args: program.args,
@@ -330,19 +341,15 @@ export class ServiceRunner {
       rows: ROWS,
     });
     if (!opened.ok) {
+      // The last run stays as it was; a wait that ends here is the caller's to close.
+      if (before !== undefined && before !== entry) this.entries.set(service.id, before);
+      else if (before === entry) entry.run = waiting;
+      else this.entries.delete(service.id);
       return {
         ok: false,
         error: { key: 'service.cannot-start', params: { reason: opened.error } },
       };
     }
-    entry.run = {
-      id: service.id,
-      state: 'running',
-      terminalId,
-      startedAt: this.deps.now(),
-      health: { state: 'starting' },
-    };
-    this.entries.set(service.id, entry);
     this.judge(entry);
     this.publish();
     return { ok: true };
