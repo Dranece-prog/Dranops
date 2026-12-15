@@ -517,3 +517,48 @@ test('the docked orchestrator leaves the instance its terminal and its actions, 
   await page.locator('.terminals .tab-actions .action', { hasText: 'Stop the session' }).click();
   await expect(page.locator('.terminals .tab-actions')).toContainText('Stop it');
 });
+
+test('services start with the app, show their health, and their logs', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const list = page.locator('section.services');
+  // The tunnel starts with the app; the web server waits for its port, then starts.
+  await expect(list.locator('[data-service="svc-tunnel"] .indicator')).toHaveClass(
+    /health-healthy/,
+  );
+  await expect(list.locator('[data-service="svc-web"] .indicator')).toHaveClass(/health-healthy/, {
+    timeout: 15_000,
+  });
+  await expect(list.locator('[data-service="svc-docs"] .indicator')).toHaveClass(/health-stopped/);
+  await list.locator('[data-service="svc-web"]').click();
+  const detail = page.locator('.service-detail');
+  await expect(detail).toContainText('npm run dev');
+  await expect(detail.locator('.xterm-rows')).toContainText('ready in 312 ms');
+  await detail.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(detail.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  await expect(list.locator('[data-service="svc-web"] .indicator')).toHaveClass(/health-stopped/);
+  // A secret is shown by its name only.
+  await list.locator('[data-service="svc-docs"]').click();
+  await expect(detail).toContainText('API_TOKEN (secret)');
+  await expect(detail).not.toContainText('demo-secret');
+});
+
+test('the services column leaves the instance its terminal and its actions, on a small screen', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await expect(page.locator('section.services')).toContainText('Database tunnel');
+  await running.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setSize(800, 600),
+  );
+  await page.locator('.instances button.row[data-key="demo-0001"]').click();
+  await expect(page.locator('.terminals .xterm-rows')).toContainText('The layout test passes.');
+  await page.locator('.terminals .tab-actions .action', { hasText: 'Stop the session' }).click();
+  await expect(page.locator('.terminals .tab-actions')).toContainText('Stop it');
+  // A service's logs, beside the docked orchestrator, still have room to be read.
+  await page.locator('section.services [data-service="svc-tunnel"]').click();
+  const logs = page.locator('.service-detail .xterm-rows');
+  await expect(logs).toContainText('Tunnel to db.example.com');
+  const box = await page.locator('.service-logs').boundingBox();
+  // Five lines of output at least.
+  expect(box?.height ?? 0).toBeGreaterThan(90);
+});
