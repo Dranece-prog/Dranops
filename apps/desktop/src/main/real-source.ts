@@ -23,6 +23,7 @@ import {
   cardsSpec,
   decideCard,
   notesSpec,
+  markDelivered,
   workflowsSpec,
   templatesSpec,
   parseTicketFilter,
@@ -55,6 +56,7 @@ import {
   cardViews,
   instanceView,
   listedRows,
+  withFeatures,
   projectViews,
   quotaViews,
   stoppedDistroNotes,
@@ -152,7 +154,10 @@ export function realSource(options: {
         if (status) figures.set(f.sessionId, status);
       }
       const rows = sessionRows(facts, projects, seen, now, rules, instances, hooks, figures);
-      const shown = withWorkflows(listedRows(rows).map(instanceView), workflows);
+      const shown = withWorkflows(
+        withFeatures(listedRows(rows).map(instanceView), instances, workflows, now),
+        workflows,
+      );
       return {
         now,
         language: (settings[0] ?? DEFAULT_SETTINGS).language,
@@ -270,6 +275,10 @@ export function realSource(options: {
 
     async addNote(note) {
       return stored(await store.update(notesSpec, (items) => [...items, note]));
+    },
+
+    async markNotesDelivered(ids, at) {
+      return stored(await store.update(notesSpec, (items) => markDelivered(items, ids, at)));
     },
 
     workflows: () => load(workflowsSpec),

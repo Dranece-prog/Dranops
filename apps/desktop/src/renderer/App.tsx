@@ -22,6 +22,8 @@ import { Data, InstanceDetail, InstanceList, MessageText, Quotas } from './views
 import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
 import { cardChoice, cardDraft, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
+import { FeaturePanel, MasterDialog } from './master.js';
+import { dockState, notDocked, OrchestratorButton, OrchestratorDock } from './dock.js';
 import { TemplateEditor, WorkflowPanel, type WorkflowActions } from './workflow.js';
 import {
   ForceConfirm,
@@ -50,6 +52,8 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [workspace, setWorkspace] = useState<WorkspaceView>({ instances: {}, launches: [] });
   const [launching, setLaunching] = useState<LaunchChoice | undefined>();
   const [editingTemplates, setEditingTemplates] = useState(false);
+  const [newMaster, setNewMaster] = useState(false);
+  const [dockOpen, setDockOpen] = useState(true);
   /** The agents window: closed, reading, or showing what was read. */
   const [agents, setAgents] = useState<AgentsWindow | undefined>();
   /** The agent's proposal being reviewed: approved once its form succeeds. */
@@ -274,7 +278,9 @@ export function App({ api }: { readonly api: DesktopApi }) {
 
   if (!overview) return <p className="loading">{translator('en')('app.loading')}</p>;
   const t = translator(overview.language, overview.pseudo);
-  const inProject = overview.instances.filter(
+  const listed = notDocked(overview.instances, workspace.launches);
+  const dock = dockState(overview.instances, workspace);
+  const inProject = listed.instances.filter(
     (i) => project === undefined || i.projectKey === project,
   );
   const sleeping = inProject.filter((i) => i.status === 'sleeping').length;
@@ -288,6 +294,16 @@ export function App({ api }: { readonly api: DesktopApi }) {
     const ticket = overview.tickets.find((tk) => tk.id === id);
     const key = project ?? ticket?.projectKeys[0];
     setLaunching({ ticket: id, ...(key !== undefined ? { project: key } : {}) });
+  };
+  const startOrchestrator = () => {
+    setDockOpen(true);
+    void api.invoke('instance:launch', { role: 'orchestrator' }).then((outcome) => {
+      if (!outcome.ok) setNotice(outcome.error);
+    });
+  };
+  const resumeOrchestrator = (key: string) => {
+    setDockOpen(true);
+    act.resume(key);
   };
   const selectInstance = (key: string | undefined) => {
     setTicketId(undefined);
@@ -321,6 +337,21 @@ export function App({ api }: { readonly api: DesktopApi }) {
           >
             {t('agents.open')}
           </button>
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
+              setNewMaster(true);
+            }}
+          >
+            {t('master.new')}
+          </button>
+          <OrchestratorButton
+            state={dock}
+            t={t}
+            onStart={startOrchestrator}
+            onResume={resumeOrchestrator}
+          />
           <button
             type="button"
             className="action"
@@ -479,7 +510,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
         <section className="instances" aria-label={t('instances.heading')}>
           <h2>{t('instances.heading')}</h2>
           <LaunchList
-            launches={workspace.launches}
+            launches={listed.launches}
             selected={selected}
             t={t}
             onSelect={selectInstance}
@@ -543,6 +574,9 @@ export function App({ api }: { readonly api: DesktopApi }) {
               }}
             />
           )}
+          {!shownTicket && current?.feature !== undefined && (
+            <FeaturePanel instance={current} t={t} onSelect={selectInstance} />
+          )}
           {!shownTicket && current?.workflow !== undefined && (
             <WorkflowPanel
               key={current.key}
@@ -565,6 +599,18 @@ export function App({ api }: { readonly api: DesktopApi }) {
           )}
         </section>
       </main>
+      <OrchestratorDock
+        state={dock}
+        open={dockOpen}
+        views={views}
+        api={api}
+        t={t}
+        onStart={startOrchestrator}
+        onResume={resumeOrchestrator}
+        onToggle={() => {
+          setDockOpen(!dockOpen);
+        }}
+      />
       {agents && (
         <AgentsDialog
           view={agents.view}
@@ -591,6 +637,13 @@ export function App({ api }: { readonly api: DesktopApi }) {
             setEditingTemplates(true);
           }}
           initial={launching}
+          {...(launching.master !== undefined
+            ? {
+                masterName:
+                  overview.instances.find((i) => i.key === launching.master)?.feature?.name ??
+                  launching.master.slice(0, 8),
+              }
+            : {})}
           t={t}
           preview={preview}
           onStart={startLaunch}
@@ -600,6 +653,22 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onAnother={setLaunching}
           onFetch={(key) => api.invoke('project:fetch', key)}
+        />
+      )}
+      {newMaster && (
+        <MasterDialog
+          tickets={overview.tickets.filter((tk) => tk.state === 'open')}
+          t={t}
+          onStart={(choice) => {
+            setNewMaster(false);
+            void api.invoke('instance:launch', choice).then((outcome) => {
+              if (outcome.ok) selectInstance(outcome.key);
+              else setNotice(outcome.error);
+            });
+          }}
+          onCancel={() => {
+            setNewMaster(false);
+          }}
         />
       )}
       {editingTemplates && (

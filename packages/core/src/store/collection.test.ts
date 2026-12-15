@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { HOST, wsl } from '../domain/environment.js';
+import type { Instance } from '../domain/instance.js';
 import type { Project } from '../domain/project.js';
 import type { Ticket } from '../domain/ticket.js';
 import { decodeCollection, encodeCollection, type CollectionSpec } from './collection.js';
-import { instancesSpec, projectsSpec, ticketsSpec } from './collections.js';
+import { instancesSpec, notesSpec, projectsSpec, ticketsSpec } from './collections.js';
 
 const project: Project = {
   id: 'p1',
@@ -176,6 +177,45 @@ describe('instances collection', () => {
     expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [stored] });
   });
 
+  it('reads the role of an orchestrator, and refuses a role that does the work', () => {
+    const orchestrator = { ...stored, role: 'orchestrator' };
+    const text = JSON.stringify({ version: 3, items: [orchestrator] });
+    expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [orchestrator] });
+    const worker = JSON.stringify({ version: 3, items: [{ ...stored, role: 'specialist' }] });
+    expect(decodeCollection(instancesSpec, worker)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('instances: item 0: role:') as string,
+    });
+  });
+
+  it('reads a master with its feature: its name, tickets and children', () => {
+    const master = {
+      ...stored,
+      role: 'master',
+      feature: {
+        name: 'Faster checkout',
+        tickets: [{ source: 'local', id: 'SHOP-1' }],
+        children: ['i2', 'i3'],
+      },
+    };
+    const text = JSON.stringify({ version: 3, items: [master] });
+    expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [master] });
+    const unnamed = { ...master, feature: { ...master.feature, name: '' } };
+    expect(
+      decodeCollection(instancesSpec, JSON.stringify({ version: 3, items: [unnamed] })),
+    ).toMatchObject({ ok: false });
+  });
+
+  it('is refused by a build that reads instances without roles', () => {
+    const older = { ...instancesSpec, version: 2 };
+    expect(
+      decodeCollection(
+        older,
+        encodeCollection(instancesSpec, [{ ...stored, role: 'master' } as unknown as Instance]),
+      ),
+    ).toMatchObject({ ok: false });
+  });
+
   it('refuses an unknown state with its place', () => {
     const text = JSON.stringify({
       format: 'dranops/instances',
@@ -186,5 +226,28 @@ describe('instances collection', () => {
       ok: false,
       error: expect.stringContaining('instances: item 0: state:') as string,
     });
+  });
+});
+
+describe('notes collection', () => {
+  const note = {
+    id: 'n1',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    text: 'Rename the cart total.',
+    author: 'agent',
+    instanceId: 'child-1',
+    ticket: 'SHOP-2',
+  };
+
+  it('reads a note sent to an instance, delivered or not', () => {
+    const sent = { ...note, to: 'child-1', from: 'master-1' };
+    const delivered = { ...sent, deliveredAt: '2026-01-01T00:01:00.000Z' };
+    const text = JSON.stringify({ version: 2, items: [sent, delivered] });
+    expect(decodeCollection(notesSpec, text)).toEqual({ ok: true, value: [sent, delivered] });
+  });
+
+  it('reads the notes written before', () => {
+    const text = JSON.stringify({ version: 1, items: [note] });
+    expect(decodeCollection(notesSpec, text)).toEqual({ ok: true, value: [note] });
   });
 });

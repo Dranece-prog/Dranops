@@ -21,6 +21,7 @@ import type { TerminalLayout } from '../app/layouts.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
 import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
+import { COORDINATOR_ROLES } from '../domain/role.js';
 import { JOB_SCOPES } from '../domain/scope.js';
 import {
   ACCESS_LEVELS,
@@ -162,9 +163,9 @@ export const seenSpec: CollectionSpec<SeenMark> = {
 
 export const instancesSpec: CollectionSpec<Instance> = {
   name: 'instances',
-  // 2: instances on GitHub tickets.
-  version: 2,
-  migrations: { 1: unchanged },
+  // 2: instances on GitHub tickets. 3: the roles that coordinate, a master's feature.
+  version: 3,
+  migrations: { 1: unchanged, 2: unchanged },
   validate: validator<Instance>(
     object(
       {
@@ -188,8 +189,14 @@ export const instancesSpec: CollectionSpec<Instance> = {
             ['branch'],
           ),
         ),
+        role: isOneOf([...COORDINATOR_ROLES]),
+        feature: object({
+          name: isNonEmptyString,
+          tickets: arrayOf(isTicketRef),
+          children: arrayOf(isNonEmptyString),
+        }),
       },
-      ['ticket', 'folders'],
+      ['ticket', 'folders', 'role', 'feature'],
     ),
   ),
 };
@@ -276,8 +283,9 @@ export const cardsSpec: CollectionSpec<Card> = {
 /** Notes on tickets and instances, by agents and the user. */
 export const notesSpec: CollectionSpec<Note> = {
   name: 'notes',
-  version: 1,
-  migrations: {},
+  // 2: notes a master sends to a child, until they reach its session.
+  version: 2,
+  migrations: { 1: unchanged },
   validate: validator<Note>(
     object(
       {
@@ -287,8 +295,11 @@ export const notesSpec: CollectionSpec<Note> = {
         author: isOneOf(['agent', 'user']),
         instanceId: isNonEmptyString,
         ticket: isNonEmptyString,
+        to: isNonEmptyString,
+        from: isNonEmptyString,
+        deliveredAt: isNonEmptyString,
       },
-      ['instanceId', 'ticket'],
+      ['instanceId', 'ticket', 'to', 'from', 'deliveredAt'],
     ),
   ),
 };

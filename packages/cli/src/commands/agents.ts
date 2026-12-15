@@ -9,6 +9,7 @@ import {
   agentFileName,
   checkAgentName,
   parseAgentFile,
+  ROLE_MODELS,
   writeAgentFile,
   type AgentFile,
 } from '@dranops/agent-claude';
@@ -18,8 +19,11 @@ import {
   missingAgents,
   PROJECT_MANAGER,
   projectsSpec,
+  ROLE_AGENTS,
+  roleDefinition,
   toWslUnc,
   type AgentDefinition,
+  type CoordinatorRole,
   type DefinitionPlace,
   type Environment,
   type KnownAgent,
@@ -138,6 +142,25 @@ export async function sessionAgent(
       : []),
   ];
   return known.some((d) => d.name === PROJECT_MANAGER) ? PROJECT_MANAGER : undefined;
+}
+
+/**
+ * The definition a session of a coordinating role is given at launch: the
+ * role's own, unless the user has a definition of that name on the Windows
+ * side, where these sessions run. The agent CLI forgets definitions given at
+ * launch, so a resume gives it again.
+ */
+export async function roleAgents(
+  ctx: Context,
+  role: CoordinatorRole,
+): Promise<Record<string, LaunchAgent> | undefined> {
+  const name = ROLE_AGENTS[role];
+  const userFolder = await ctx.definitions.userFolder(HOST);
+  const own = userFolder !== undefined ? await definitionsIn(ctx, userFolder) : [];
+  if (own.some((d) => d.name === name)) return undefined;
+  const { language } = await loadSettings(ctx);
+  const { description, prompt, model } = roleDefinition(role, language, ROLE_MODELS[role]);
+  return { [name]: { description, prompt, ...(model !== undefined ? { model } : {}) } };
 }
 
 /** The names of the agents a session on this side, in these projects, can run as. */
@@ -335,7 +358,7 @@ async function create(ctx: Context, name: string, values: Options): Promise<void
   if (values.proposed === true) {
     const projects = await loadOrFail(ctx.store, projectsSpec);
     const { language } = await loadSettings(ctx);
-    const proposal = missingAgents(projects, await allKnown(ctx), language).find(
+    const proposal = missingAgents(projects, await allKnown(ctx), language, ROLE_MODELS).find(
       (p) => p.definition.name === name && samePlace(p.place, place.place),
     );
     if (!proposal)
@@ -413,7 +436,7 @@ async function proposals(
 ): Promise<void> {
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const { language } = await loadSettings(ctx);
-  let found = missingAgents(projects, await allKnown(ctx), language);
+  let found = missingAgents(projects, await allKnown(ctx), language, ROLE_MODELS);
   let only: Project | undefined;
   if (projectRef !== undefined) {
     only = findProject(projects, projectRef);

@@ -5,17 +5,20 @@ import {
   type Instance,
   type Project,
   type SessionFacts,
+  type Workflow,
 } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
 import type { InstanceView, Overview } from '../shared/contract.js';
 import {
+  cardViews,
   failedOverview,
   instanceView,
   listedRows,
   longestWait,
   stoppedDistroNotes,
   wantedSessions,
+  withFeatures,
 } from './views.js';
 
 const NOW = '2026-01-01T10:00:00.000Z';
@@ -234,5 +237,141 @@ describe('failedOverview', () => {
       notes: [],
       error: { key: 'error.pass', params: { reason: 'the store is locked' } },
     });
+  });
+});
+
+describe('withFeatures', () => {
+  const view = (id: string, status: InstanceView['status']): InstanceView => ({
+    key: id,
+    instanceId: id,
+    sessionId: `s-${id}`,
+    environment: 'host',
+    status,
+  });
+  const ticket = (id: string) => ({ source: 'local' as const, id });
+  const master = instance('m', {
+    role: 'master',
+    projectIds: [],
+    feature: {
+      name: 'Faster checkout',
+      tickets: [ticket('WEB-1'), ticket('WEB-2')],
+      children: ['c1', 'c2', 'c3', 'gone'],
+    },
+  });
+  const records = [
+    master,
+    instance('c1', { ticket: ticket('WEB-1') }),
+    instance('c2', { ticket: ticket('WEB-2') }),
+    instance('c3', { ticket: ticket('WEB-2'), state: 'archived' }),
+    instance('o', { role: 'orchestrator', projectIds: [] }),
+  ];
+  const atGate: Workflow = {
+    instanceId: 'c2',
+    steps: [
+      {
+        id: 'plan',
+        kind: 'plan',
+        mode: 'human',
+        state: 'waiting',
+        permissions: { access: 'read' },
+        modeBy: 'template',
+        modelBy: 'template',
+        runs: 1,
+      },
+    ],
+    events: [],
+  };
+
+  it("shows a master's feature, naming the children that need the user and why", () => {
+    const shown = withFeatures(
+      [view('m', 'idle'), view('c1', 'working'), view('c2', 'ended'), view('o', 'idle')],
+      records,
+      [atGate],
+      NOW,
+    );
+    expect(shown[0]).toEqual({
+      ...view('m', 'idle'),
+      role: 'master',
+      feature: {
+        name: 'Faster checkout',
+        tickets: ['WEB-1', 'WEB-2'],
+        status: 'needs-you',
+        children: [
+          { key: 'c1', ticketId: 'WEB-1', standing: 'working' },
+          { key: 'c2', ticketId: 'WEB-2', standing: 'needs-you', why: 'gate', step: 'plan' },
+          { key: 'c3', ticketId: 'WEB-2', standing: 'archived' },
+        ],
+      },
+    });
+    expect(shown[1]).toEqual(view('c1', 'working'));
+    expect(shown[3]).toEqual({ ...view('o', 'idle'), role: 'orchestrator' });
+  });
+
+  it('counts a child as paused once its session has ended for a while with a step left to run', () => {
+    const toRun: Workflow = {
+      instanceId: 'c1',
+      steps: atGate.steps.map((s) => ({ ...s, mode: 'auto' as const, state: 'pending' as const })),
+      events: [],
+    };
+    const child = (since: string) =>
+      withFeatures(
+        [view('m', 'idle'), { ...view('c1', 'ended'), since }],
+        records,
+        [toRun],
+        '2026-01-01T10:01:00.000Z',
+      )[0]?.feature?.children[0];
+    // Ended a moment ago: the next step is starting.
+    expect(child('2026-01-01T10:00:50.000Z')).toEqual({
+      key: 'c1',
+      ticketId: 'WEB-1',
+      standing: 'working',
+    });
+    expect(child('2026-01-01T10:00:00.000Z')).toEqual({
+      key: 'c1',
+      ticketId: 'WEB-1',
+      standing: 'needs-you',
+      why: 'paused',
+      step: 'plan',
+    });
+  });
+
+  it('says which card a master proposed, for its child to be started under it', () => {
+    const shown = withFeatures([view('m', 'idle')], records, [], NOW);
+    const card = {
+      id: 'card-1',
+      kind: 'dispatch' as const,
+      state: 'waiting' as const,
+      createdAt: NOW,
+      instanceId: 'm',
+      reason: 'WEB-2 has no child yet.',
+      proposal: { ticket: 'WEB-2' },
+    };
+    expect(cardViews([card], shown)[0]).toMatchObject({ fromKey: 'm', fromRole: 'master' });
+    expect(cardViews([{ ...card, instanceId: 'c1' }], shown)[0]?.fromRole).toBeUndefined();
+  });
+});
+
+describe('cardViews, from a session that coordinates', () => {
+  it('names its role, never its raw id, when it has no ticket or title', () => {
+    const orchestrator: InstanceView = {
+      key: 'o1',
+      instanceId: 'o1',
+      sessionId: 's-o1',
+      environment: 'host',
+      status: 'idle',
+      role: 'orchestrator',
+    };
+    const card = {
+      id: 'card-1',
+      kind: 'dispatch' as const,
+      state: 'waiting' as const,
+      createdAt: NOW,
+      instanceId: 'o1',
+      reason: 'WEB-2 waits.',
+      proposal: { ticket: 'WEB-2' },
+    };
+    const view = cardViews([card], [orchestrator])[0];
+    expect(view).toMatchObject({ fromKey: 'o1', fromRole: 'orchestrator' });
+    expect(view?.from).toBeUndefined();
   });
 });

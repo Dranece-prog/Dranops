@@ -31,6 +31,7 @@ import { dueNotifications, notificationText, seenDue } from './attention.js';
 import { runCli, runCliOutput } from './cli-runner.js';
 import { cleanDraft } from './agent-drafts.js';
 import { cleanChoice } from './launch-choice.js';
+import { notesToType } from './note-delivery.js';
 import { screenText } from './screen-text.js';
 import { DEMO_SCREENS, demoSource } from './demo-source.js';
 import { appUserModelId } from './identity.js';
@@ -304,6 +305,16 @@ function start(): void {
     })();
     await workspaceReady;
     workspace.overview(instances);
+    // A master's notes reach a child waiting in a terminal of the app.
+    for (const due of notesToType({
+      views: instances,
+      notes: await source.notes(),
+      ready: (key) => workspace.canType(key),
+      language: latest.language,
+    })) {
+      const marked = await source.markNotesDelivered(due.ids, new Date().toISOString());
+      if (marked.ok) workspace.typeLine(due.key, due.line);
+    }
     const attention = {
       focused: win?.isFocused() === true,
       ...(displayed !== undefined ? { displayed } : {}),

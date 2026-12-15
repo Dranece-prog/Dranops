@@ -76,6 +76,16 @@ describe('a card as the form it opens', () => {
     });
   });
 
+  it('starts the child of the master that proposed it, under that master', () => {
+    expect(cardChoice({ ...DISPATCH, fromKey: 'm1', fromRole: 'master' })).toEqual({
+      ticket: 'API-1',
+      scope: 'review',
+      addProjects: ['DOCS'],
+      master: 'm1',
+    });
+    expect(cardChoice({ ...DISPATCH, fromKey: 'i1' })).not.toHaveProperty('master');
+  });
+
   it('fills the agent form', () => {
     expect(cardDraft(AGENT)).toEqual({
       name: 'api-reviewer',
@@ -84,5 +94,26 @@ describe('a card as the form it opens', () => {
       prompt: 'You review.',
       tools: ['Read', 'Grep'],
     });
+  });
+});
+
+describe('the origin of a card', () => {
+  it('names the role of the session that proposed it', () => {
+    const withoutFrom: CardView = {
+      id: DISPATCH.id,
+      kind: DISPATCH.kind,
+      createdAt: DISPATCH.createdAt,
+      reason: DISPATCH.reason,
+      proposal: DISPATCH.proposal,
+    };
+    const markup = renderToStaticMarkup(
+      <CardsStrip
+        cards={[{ ...withoutFrom, fromRole: 'orchestrator' }]}
+        t={translator('fr')}
+        onReview={noop}
+        onReject={noop}
+      />,
+    );
+    expect(markup).toContain('orchestrateur');
   });
 });

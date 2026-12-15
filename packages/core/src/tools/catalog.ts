@@ -69,6 +69,7 @@ const PROJECT = text('A project key or name; absent: every project.');
 const TICKET = text('A ticket code, such as API-12.');
 const SCOPE = text('The part of the work: the full chain by default.', JOB_SCOPES);
 const REASON = text('Why, in one or two sentences, for the user who decides.');
+const CHILD = text('A child of this master: its ticket code, or the start of its instance id.');
 
 export const TOOLS: readonly ToolDefinition[] = [
   tool(
@@ -238,6 +239,25 @@ export const TOOLS: readonly ToolDefinition[] = [
     'Reads what became of a card this session proposed: waiting, approved (and what was done), or rejected.',
     { card: text('The id a propose_* tool gave.') },
     ['card'],
+  ),
+  tool(
+    'list_children',
+    'read',
+    "For the master of a feature: lists its children, the instances working on the feature's tickets, with their status, their workflow's stage and why one needs the user, those first. Their summaries only, never their transcripts.",
+  ),
+  tool(
+    'child_detail',
+    'read',
+    "For the master of a feature: reads one child, its workflow's steps with their step reports, and the notes on its ticket, newest first.",
+    { child: CHILD },
+    ['child'],
+  ),
+  tool(
+    'send_child_note',
+    'note',
+    "For the master of a feature: sends a note to one child. It is written on the child's ticket, and reaches the child's session when it is not working: typed at its prompt, or given to the next step of its workflow.",
+    { child: CHILD, text: text('The note, for the child to act on.') },
+    ['child', 'text'],
   ),
 ];
 

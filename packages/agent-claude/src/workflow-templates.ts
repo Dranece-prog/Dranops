@@ -1,4 +1,5 @@
 import type {
+  CoordinatorRole,
   JobScope,
   StepKind,
   StepMode,
@@ -94,6 +95,15 @@ export function stepPermissions(kind: StepKind, scope?: JobScope): StepPermissio
 export function defaultModel(kind: StepKind): string {
   return MODEL[kind];
 }
+
+/**
+ * The model the roles that coordinate run on: the cheapest adequate one, since
+ * they read summaries and propose, and a hierarchy multiplies sessions.
+ */
+export const ROLE_MODELS: Readonly<Record<CoordinatorRole, string>> = {
+  orchestrator: 'sonnet',
+  master: 'sonnet',
+};
 
 const step = (kind: StepKind, mode: StepMode): TemplateStep => ({
   id: kind,

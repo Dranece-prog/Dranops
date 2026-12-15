@@ -159,4 +159,23 @@ describe('DispatchCard', () => {
     expect(markup).toContain('Mind the cache.</textarea>');
     expect(markup).toContain('Checking the repositories…');
   });
+
+  it('says when the start is the child of a master, and of which feature', () => {
+    const markup = renderToStaticMarkup(
+      <DispatchCard
+        projects={[]}
+        tickets={TICKETS}
+        efforts={[]}
+        initial={{ ticket: 'API-1', master: 'm1' }}
+        masterName="Faster checkout"
+        t={en}
+        preview={() => new Promise(() => undefined)}
+        onStart={() => undefined}
+        onCancel={() => undefined}
+        onAnother={() => undefined}
+        onFetch={() => Promise.resolve({ ok: true })}
+      />,
+    );
+    expect(markup).toContain('Starts as a child of the master of “Faster checkout”.');
+  });
 });

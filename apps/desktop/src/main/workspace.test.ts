@@ -211,6 +211,22 @@ describe('Workspace', () => {
     expect(t.terminals.written).toHaveLength(1);
   });
 
+  it('types a line into a session that waits, but not over what the user typed and has not sent', async () => {
+    const t = setup();
+    await t.workspace.init([]);
+    await t.workspace.launch({});
+    expect(t.workspace.canType('id-1')).toBe(false);
+    t.workspace.overview([view('id-1', { status: 'idle' })]);
+    expect(t.workspace.canType('id-1')).toBe(true);
+    t.workspace.input('session-id-1', 'fix the');
+    expect(t.workspace.canType('id-1')).toBe(false);
+    t.workspace.input('session-id-1', ' cart\r');
+    expect(t.workspace.canType('id-1')).toBe(true);
+    t.workspace.typeLine('id-1', 'A note.');
+    t.flush();
+    expect(t.terminals.written.slice(-2)).toEqual(['session-id-1: A note.', 'session-id-1: \r']);
+  });
+
   it('lets what is typed through once the agent has drawn something and waits, before its hooks run', async () => {
     // The agent may ask a question (trust this folder?) before any hook runs.
     const t = setup();

@@ -33,7 +33,7 @@ import type {
   Outcome,
   WorkspaceView,
 } from '../shared/contract.js';
-import { InputGate } from './input-gate.js';
+import { InputGate, unsentInput } from './input-gate.js';
 import type { HostEvent, TerminalSpec } from './pty-host.js';
 import type { Timers } from './scheduler.js';
 import { cwdFromOutput, type Launch, type Program } from './shells.js';
@@ -88,6 +88,8 @@ export const AGENT_QUIET_MS = 1000;
 
 /** Layouts are written this long after the last change, not on every keystroke. */
 const SAVE_DELAY_MS = 500;
+/** Between a typed message and the key that sends it. */
+const SUBMIT_DELAY_MS = 300;
 /** Lines of a shell's output kept for after a restart, as `screenText` keeps them. */
 const TAIL_LINES = 300;
 const COLS = 120;
@@ -98,6 +100,8 @@ interface Session {
   readonly gate: InputGate;
   running: boolean;
   ready: boolean;
+  /** The user typed something at the prompt and has not sent it. */
+  unsent: boolean;
   /** The command line has marked where the agent's output starts. */
   agentStarted: boolean;
   quietTimer?: unknown;
@@ -215,6 +219,7 @@ export class Workspace {
   input(terminalId: string, data: string): void {
     for (const session of this.sessions.values()) {
       if (session.terminalId === terminalId) {
+        session.unsent = unsentInput(session.unsent, data);
         session.gate.write(data);
         return;
       }
@@ -230,7 +235,7 @@ export class Workspace {
     if (!opened.ok) return opened;
     const session = this.sessions.get(key);
     if (session) {
-      session.launchLabel = choice.ticket ?? choice.project ?? '';
+      session.launchLabel = choice.ticket ?? choice.project ?? choice.feature ?? '';
       session.launchChoice = choice;
     }
     this.publish();
@@ -446,6 +451,22 @@ export class Workspace {
     if (distro !== undefined) this.deps.notice({ key: 'wsl.starting', params: { distro } });
   }
 
+  /** Whether a line typed now reaches the agent waiting in this session's terminal. */
+  canType(key: string): boolean {
+    const session = this.sessions.get(key);
+    return session?.running === true && session.ready && !session.unsent;
+  }
+
+  /** A message typed at the agent's prompt, then sent apart, so it is not read as a paste. */
+  typeLine(key: string, line: string): void {
+    const session = this.sessions.get(key);
+    if (!session) return;
+    session.gate.write(line);
+    this.deps.timers.set(() => {
+      session.gate.write('\r');
+    }, SUBMIT_DELAY_MS);
+  }
+
   private markReady(session: Session): void {
     this.deps.timers.clear(session.quietTimer);
     delete session.quietTimer;
@@ -481,7 +502,14 @@ export class Workspace {
       },
       timers: this.deps.timers,
     });
-    this.sessions.set(key, { terminalId, gate, running: true, ready: false, agentStarted: false });
+    this.sessions.set(key, {
+      terminalId,
+      gate,
+      running: true,
+      ready: false,
+      unsent: false,
+      agentStarted: false,
+    });
     return { ok: true };
   }
 

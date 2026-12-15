@@ -4,7 +4,13 @@ import { isJobScope, JOB_SCOPES, readsOnly, type JobScope } from '../domain/scop
 import { LANGUAGES, parseLanguage } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
 import { STEP_KINDS } from '../domain/workflow.js';
-import { MAX_TICKET_BODY, reviewStep, stepPrompt, ticketPrompt } from './prompts.js';
+import {
+  masterNoteLine,
+  MAX_TICKET_BODY,
+  reviewStep,
+  stepPrompt,
+  ticketPrompt,
+} from './prompts.js';
 
 const rate: Ticket = {
   ref: { source: 'local', id: 'APP-1' },
@@ -256,9 +262,36 @@ describe('stepPrompt', () => {
     );
   });
 
+  it("gives a step the master's notes not yet delivered, after what to work from", () => {
+    const prompt = stepPrompt(
+      { id: 'implementation', kind: 'implementation' },
+      { feedback: 'Fix the test.', notes: ['SHOP-2 renamed the cart total.', 'Keep it small.'] },
+    );
+    const parts = prompt.split('\n\n');
+    expect(parts[1]).toBe('This step runs again. Work from this:\nFix the test.');
+    expect(parts[2]).toBe(
+      'The master of this feature sent these notes:\n- SHOP-2 renamed the cart total.\n- Keep it small.',
+    );
+    expect(
+      stepPrompt({ id: 'plan', kind: 'plan' }, { language: 'fr', notes: ['Attends SHOP-2.'] }),
+    ).toContain('Le master de cette fonctionnalité a envoyé ces notes :\n- Attends SHOP-2.');
+    expect(stepPrompt({ id: 'plan', kind: 'plan' }, { notes: [] })).not.toContain('master');
+  });
+
   it("puts the ticket first on the job's first step", () => {
     expect(stepPrompt(plan, { ticket: 'Work on ticket APP-1' }).split('\n\n')[0]).toBe(
       'Work on ticket APP-1',
+    );
+  });
+});
+
+describe('masterNoteLine', () => {
+  it('types the notes on one line, for a session waiting at its prompt', () => {
+    expect(masterNoteLine(['Rename it.', 'Then\nrun the tests.'])).toBe(
+      'The master of this feature sent these notes: Rename it. | Then run the tests.',
+    );
+    expect(masterNoteLine(['Renomme-le.'], 'fr')).toBe(
+      'Le master de cette fonctionnalité a envoyé ces notes : Renomme-le.',
     );
   });
 });

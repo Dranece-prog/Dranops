@@ -384,6 +384,33 @@ describe('start with a workflow', () => {
   });
 });
 
+describe("a master's notes", () => {
+  it('reach the next step of a child following a workflow, once', async () => {
+    const ctx = await setup();
+    const id = '0b6f1c2e-5d4a-4e8b-9a37-2f1e6c8d9b10';
+    const sent: Note = {
+      id: 'note-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      text: 'SHOP-2 renamed the cart total.',
+      author: 'agent',
+      instanceId: id,
+      ticket: 'API-1',
+      to: id,
+      from: 'master-1',
+    };
+    await ctx.store.update(notesSpec, (notes) => [...notes, sent]);
+    agentReports(ctx, () => done);
+    await ok(ctx, 'start', '--ticket', 'API-1', '--workflow', 'shipped-trivial', '--id', id);
+    const prompts = ctx.launches.map((l) => l.request.prompt ?? '');
+    expect(prompts[0]).toContain(
+      'The master of this feature sent these notes:\n- SHOP-2 renamed the cart total.',
+    );
+    expect(prompts.slice(1).some((p) => p.includes('SHOP-2 renamed'))).toBe(false);
+    const [stored] = await load<Note>(ctx, notesSpec);
+    expect(stored?.deliveredAt).toBe('2026-01-01T00:00:00.000Z');
+  });
+});
+
 describe('dranops workflow', () => {
   it("shows an instance's steps, and lets the user change a mode", async () => {
     const ctx = await setup();

@@ -120,4 +120,11 @@ describe('parseAgents', () => {
     expect(parseAgents('{"places": 3}', '[]')).toBeUndefined();
     expect(parseAgents(list, 'not json')).toBeUndefined();
   });
+
+  it('reads the proposal of a role, and refuses a reason it does not know', () => {
+    const list = JSON.stringify({ places: [] });
+    const role = { reason: 'role', name: 'master', description: 'd', prompt: 'p', model: 'sonnet' };
+    expect(parseAgents(list, JSON.stringify([role]))?.proposals).toEqual([role]);
+    expect(parseAgents(list, JSON.stringify([{ ...role, reason: 'boss' }]))).toBeUndefined();
+  });
 });

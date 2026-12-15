@@ -18,7 +18,7 @@ test('shows the demo overview, and the detail of the selected instance', async (
     'Demo mode: fabricated data, no agent is started.',
   );
   await expect(page.locator('nav.projects')).toContainText('WEB');
-  await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
+  await page.locator('.instances button.row[data-key="demo-0001"]').click();
   const detail = page.locator('.detail-pane');
   await expect(detail).toContainText('Branchfix/WEB-1_checkout-button');
   await expect(detail).toContainText('The button now keeps its width below 400 px');
@@ -26,11 +26,15 @@ test('shows the demo overview, and the detail of the selected instance', async (
 
 test('receives a status change from the main process', async () => {
   running = await launchDemo();
-  const row = running.page.locator('.instances button.row', { hasText: 'WEB-1' });
+  const row = running.page.locator('.instances button.row[data-key="demo-0001"]');
   await expect(row).toContainText('working');
   // The script asks for a permission 8 s in.
   await expect(row).toContainText('permission', { timeout: 20_000 });
   await expect(running.page.locator('.group-needs-you')).toContainText('WEB-1');
+  // Its master's row says so too, and names it.
+  await expect(running.page.locator('.instances button.row[data-key="demo-0007"]')).toContainText(
+    'needs you: WEB-1',
+  );
 });
 
 test('notifies with the reason when the window is not focused', async () => {
@@ -105,6 +109,15 @@ test('every visible string comes from the translations', async () => {
   await page.locator('.template-editor .dialog-actions .action').first().click();
   // The agents window, its list and its form.
   await page.locator('.dispatch .dialog-actions .action').first().click();
+  // A master: its feature in the detail, and the dialog that starts one.
+  await page.locator('.instances button.row', { hasText: 'Checkout redesign' }).click();
+  await expect(page.locator('.feature')).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await page.locator('header .action', { hasText: 'New master' }).click();
+  const masterDialog = page.getByRole('dialog', { name: 'New master' });
+  await expect(masterDialog).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await masterDialog.locator('.action', { hasText: 'Cancel' }).click();
   await page.locator('header .action').nth(1).click();
   await expect(page.locator('.dialog.agents .proposals')).toBeVisible();
   expect(await bareText()).toEqual([]);
@@ -164,7 +177,7 @@ test('shows the session in a terminal, which answers what is typed', async () =>
   await running.app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]?.setSize(800, 600),
   );
-  await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
+  await page.locator('.instances button.row[data-key="demo-0001"]').click();
   const terminal = page.locator('.terminals .xterm-rows');
   await expect(terminal).toContainText('The layout test passes.');
   await page.locator('.terminals .xterm').click();
@@ -206,7 +219,7 @@ test('copies and pastes text with accents through the clipboard, and searches', 
   // The user's clipboard is put back as it was.
   const saved = await app.evaluate(({ clipboard }) => clipboard.readText());
   try {
-    await page.locator('.instances button.row', { hasText: 'WEB-1' }).click();
+    await page.locator('.instances button.row[data-key="demo-0001"]').click();
     const panel = page.locator('.terminals');
     await panel.locator('.xterm').click();
     await page.keyboard.type('café déjà');
@@ -463,4 +476,44 @@ test('a free session, with no project, is listed and marked', async () => {
   await expect(running.page.locator('.detail')).toContainText(
     'C:\\Users\\user\\.dranops\\free\\demo-000',
   );
+});
+
+test('a master shows its feature, and opens a child from it', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.instances button.row', { hasText: 'Checkout redesign' }).click();
+  const feature = page.locator('.feature');
+  await expect(feature).toContainText('Checkout redesign');
+  await expect(feature).toContainText('WEB-2 is idle');
+  await feature.locator('button', { hasText: 'WEB-1' }).click();
+  await expect(page.locator('.detail h2')).toContainText('WEB-1');
+});
+
+test('the orchestrator is docked, out of the list, and its terminal hides', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const dock = page.locator('.dock');
+  await expect(dock).toContainText('never changes a file');
+  await expect(page.locator('.instances')).not.toContainText('Orchestrator');
+  await expect(page.locator('header')).not.toContainText('Start the orchestrator');
+  await dock.locator('.action', { hasText: 'Hide' }).click();
+  await expect(dock.locator('.xterm')).toHaveCount(0);
+  await dock.locator('.action', { hasText: 'Show' }).click();
+  await expect(dock.locator('.xterm-rows')).toContainText('Three projects; WEB-2 waits');
+});
+
+test('the docked orchestrator leaves the instance its terminal and its actions, on a small screen', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  // The dock is there, its session in it; then the window gets small.
+  const dock = page.locator('.dock');
+  await expect(dock.locator('.xterm-rows')).toContainText('Three projects; WEB-2 waits');
+  await running.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setSize(800, 600),
+  );
+  await page.locator('.instances button.row[data-key="demo-0001"]').click();
+  await expect(page.locator('.terminals .xterm-rows')).toContainText('The layout test passes.');
+  // Clickable: nothing lies over it.
+  await page.locator('.terminals .tab-actions .action', { hasText: 'Stop the session' }).click();
+  await expect(page.locator('.terminals .tab-actions')).toContainText('Stop it');
 });

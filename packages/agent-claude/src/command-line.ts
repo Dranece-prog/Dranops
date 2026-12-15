@@ -1,4 +1,4 @@
-import type { LaunchRequest } from '@dranops/core';
+import { readsOnlyRole, type LaunchRequest, type StepPermissions } from '@dranops/core';
 
 /** The effort levels the agent CLI accepts, least first. */
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -9,6 +9,12 @@ export function isEffortLevel(value: string): value is (typeof EFFORT_LEVELS)[nu
 
 /** What a read-only step may use: reading files, and Dranops' tools. */
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
+/**
+ * A coordinator reads, delegates, and finds Dranops' tools: without the tool
+ * search, a first message sent while Dranops' server still connects finds
+ * none of them (docs/validation/v9.md).
+ */
+const ROLE_TOOLS = [...READ_TOOLS, 'Agent', 'ToolSearch'];
 /** Dranops' own tools, which every step needs to report. */
 const DRANOPS_TOOLS = 'mcp__dranops';
 
@@ -19,7 +25,8 @@ const CHEAPEST_MODEL = 'haiku';
  * Arguments for the agent CLI, passed to it as a list (no shell, so no quoting).
  * `--mcp-config`, `--allowedTools` and `--add-dir` take several values, so they
  * come after every other option, and `--` ends the options before the prompt. The user's own
- * tool servers stay: Dranops' is added, never the only one.
+ * tool servers stay, Dranops' added to them, except for a role that only
+ * reads: it gets Dranops' alone.
  */
 export function agentArguments(request: LaunchRequest): string[] {
   const args: string[] = [
@@ -35,7 +42,11 @@ export function agentArguments(request: LaunchRequest): string[] {
     args.push('--agents', JSON.stringify(request.agents));
   }
   if (request.effort !== undefined) args.push('--effort', request.effort);
-  const permissions = request.permissions;
+  // A role that only reads is read only, whatever it is given besides.
+  const readOnlyRole = request.role !== undefined && readsOnlyRole(request.role);
+  const permissions: StepPermissions | undefined = readOnlyRole
+    ? { access: 'read' }
+    : request.permissions;
   if (permissions !== undefined) {
     // Read-only refuses what is not allowed, without asking: an automatic
     // step never stops on a question. An editing step edits without asking.
@@ -43,6 +54,12 @@ export function agentArguments(request: LaunchRequest): string[] {
     args.push('--permission-mode', read ? 'dontAsk' : 'acceptEdits');
   }
   if (request.mcpConfig !== undefined) args.push('--mcp-config', request.mcpConfig);
+  // Dranops' tools alone: the user's other servers would load every tool of
+  // theirs in full, since the role has no tool search (docs/validation/v9.md).
+  if (readOnlyRole) args.push('--strict-mcp-config');
+  // The built-in tools the session has at all: no definition widens them, and
+  // its sub-agents get no more (docs/validation/v9.md).
+  if (readOnlyRole) args.push('--tools', ROLE_TOOLS.join(','));
   if (permissions !== undefined) {
     args.push(
       '--allowedTools',

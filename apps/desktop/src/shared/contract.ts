@@ -108,6 +108,29 @@ export interface InstanceView {
   readonly place?: { readonly environment: string; readonly path: string };
   /** The workflow it follows, if any. */
   readonly workflow?: WorkflowView;
+  /** A session that coordinates: it reads and proposes, and never changes a file. */
+  readonly role?: 'orchestrator' | 'master';
+  /** What a master groups, and where each of its children stands. */
+  readonly feature?: FeatureView;
+}
+
+export interface FeatureChildView {
+  readonly key: string;
+  readonly ticketId?: string;
+  /** needs-you, working, idle, done or archived. */
+  readonly standing: string;
+  /** Why it needs the user: permission, question, interrupted, blocked, gate or stopped. */
+  readonly why?: string;
+  /** The step at its gate, or stopped. */
+  readonly step?: string;
+}
+
+export interface FeatureView {
+  readonly name: string;
+  readonly tickets: readonly string[];
+  /** needs-you, working, idle or done. */
+  readonly status: string;
+  readonly children: readonly FeatureChildView[];
 }
 
 export interface WorkflowStepView {
@@ -194,6 +217,10 @@ export interface CardView {
   readonly createdAt: string;
   /** The instance that proposed it, as the list shows it. */
   readonly from?: string;
+  /** Its key in the list, when it is listed. */
+  readonly fromKey?: string;
+  /** Set when a session that coordinates proposed it; what a master proposes starts as its child. */
+  readonly fromRole?: 'orchestrator' | 'master';
   readonly reason: string;
   /** The tool's arguments, as the agent gave them. */
   readonly proposal: Readonly<Record<string, string | readonly string[]>>;
@@ -305,6 +332,13 @@ export interface LaunchChoice {
   readonly modes?: readonly string[];
   /** Steps whose model the user changed on the card: `step=model`. */
   readonly stepModels?: readonly string[];
+  /** The master whose child this start is. */
+  readonly master?: string;
+  /** A session that coordinates, instead of an instance that works. */
+  readonly role?: 'orchestrator' | 'master';
+  /** A master's feature, and the tickets it groups. */
+  readonly feature?: string;
+  readonly tickets?: readonly string[];
 }
 
 /** Where a start would put each project, and on which branch. */
@@ -364,8 +398,8 @@ export interface AgentPlaceView {
 /** An agent worth creating; nothing is created until the user says so. */
 export interface AgentProposalView {
   readonly project?: string;
-  /** `project`: a project has no agent; `skill`: a skill agent is missing. */
-  readonly reason: 'project' | 'skill';
+  /** `project`: a project has no agent; `skill`: a skill agent is missing; `role`: a role's. */
+  readonly reason: 'project' | 'skill' | 'role';
   readonly name: string;
   readonly description: string;
   readonly prompt: string;

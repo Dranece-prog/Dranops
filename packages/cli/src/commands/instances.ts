@@ -17,6 +17,7 @@ import {
   isJobScope,
   isRunning,
   JOB_SCOPES,
+  joinFeature,
   mainFolderHolder,
   onAgentSide,
   planStart,
@@ -25,6 +26,7 @@ import {
   toWslUnc,
   projectsSpec,
   readsOnly,
+  ROLE_AGENTS,
   ticketPrompt,
   ticketsSpec,
   transition,
@@ -57,14 +59,14 @@ import {
   type LaunchPlace,
   type WslAgentFound,
 } from '../context.js';
-import { definedAgentNames, sessionAgent, unseenAgents } from './agents.js';
+import { definedAgentNames, roleAgents, sessionAgent, unseenAgents } from './agents.js';
 import { allTemplates, findTemplate, runWorkflow, workflowFor } from './workflow.js';
 import { loadSettings } from './config.js';
 
 export const INSTANCE_USAGE = [
   'dranops start [--workflow <template> [--mode <step>=auto|human]... [--step-model <step>=<model>]...] [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
   '              [--branch <name> | --no-branch] [--id <uuid>] [--scope <scope>] [--effort <level>]',
-  '              [--no-manager] [--free]',
+  '              [--no-manager] [--free] [--master <master>]',
   '              [--add-project <p>]... [--without-project <p>]... [--dry-run [--json]]',
   'dranops resume <instance|ticket>',
   'dranops sleep <instance|ticket>',
@@ -460,6 +462,37 @@ async function updateNote(
   if (note !== undefined) ctx.io.out(note);
 }
 
+/** An instance by its reference, which must be a master. */
+export async function findMaster(ctx: Context, ref: string): Promise<Instance> {
+  const instance = unwrap(findInstance(await loadOrFail(ctx.store, instancesSpec), ref));
+  if (instance.role !== 'master') {
+    throw new CommandError(`Instance ${label(instance)} is not a master.`);
+  }
+  return instance;
+}
+
+/** The desktop app names the instance it starts, to find it again in its terminal. */
+export async function checkGivenId(ctx: Context, id: string): Promise<void> {
+  if (!UUID.test(id)) throw new CommandError(`"${id}" is not an instance id (a UUID).`);
+  const taken = (await loadOrFail(ctx.store, instancesSpec)).some((i) => i.id === id);
+  if (taken) throw new CommandError(`An instance with the id ${id} already exists.`);
+}
+
+/** Records a new instance, then runs its session; nothing is left behind if it cannot start. */
+export async function startInstance(
+  ctx: Context,
+  instance: Instance,
+  request: LaunchRequest,
+): Promise<void> {
+  await updateOrFail(ctx.store, instancesSpec, (all) => [...all, instance]);
+  try {
+    await launch(ctx, instance, request);
+  } catch (error) {
+    await remove(ctx, instance.id);
+    throw error;
+  }
+}
+
 export async function startCommand(args: readonly string[], ctx: Context): Promise<void> {
   const { values } = parseArgs({
     args: [...args],
@@ -483,6 +516,7 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
       workflow: { type: 'string' },
       mode: { type: 'string', multiple: true },
       'step-model': { type: 'string', multiple: true },
+      master: { type: 'string' },
     },
   });
   const scope = values.scope;
@@ -514,14 +548,9 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
     );
   }
   if (values.json && !values['dry-run']) throw new UsageError('--json goes with --dry-run');
-  // The desktop app names the instance it starts, to find it again in its terminal.
-  if (values.id !== undefined) {
-    if (!UUID.test(values.id)) {
-      throw new CommandError(`"${values.id}" is not an instance id (a UUID).`);
-    }
-    const taken = (await loadOrFail(ctx.store, instancesSpec)).some((i) => i.id === values.id);
-    if (taken) throw new CommandError(`An instance with the id ${values.id} already exists.`);
-  }
+  if (values.id !== undefined) await checkGivenId(ctx, values.id);
+  // The master the new instance works for, as its child.
+  const master = values.master !== undefined ? await findMaster(ctx, values.master) : undefined;
   const free = values.free;
   if (
     free &&
@@ -656,7 +685,10 @@ export async function startCommand(args: readonly string[], ctx: Context): Promi
           );
         }
       }
-      return [...all, instance];
+      const joined = all.map((i) =>
+        i.id === master?.id ? joinFeature(i, { children: [instance] }) : i,
+      );
+      return [...joined, instance];
     });
   } catch (error) {
     await dropWorktrees(ctx, made);
@@ -921,7 +953,16 @@ async function warnSharedFolders(ctx: Context, instance: Instance): Promise<void
 }
 
 export async function resumeCommand(args: readonly string[], ctx: Context): Promise<void> {
-  const { instance, facts } = await sync(ctx, (await chosen(args, ctx, 'resume')).instance);
+  await resumeInstance(ctx, (await chosen(args, ctx, 'resume')).instance);
+}
+
+/** Opens an instance's conversation again, with the role it has; `more` adds to the launch. */
+export async function resumeInstance(
+  ctx: Context,
+  chosenInstance: Instance,
+  more: Pick<LaunchRequest, 'model' | 'effort'> = {},
+): Promise<void> {
+  const { instance, facts } = await sync(ctx, chosenInstance);
   const running = isRunning(instance, facts);
   // Refused before anything is made again.
   unwrap(transition(instance, 'resume', { running, now: ctx.now() }));
@@ -943,9 +984,18 @@ export async function resumeCommand(args: readonly string[], ctx: Context): Prom
     const project = projects.find((p) => p.id === folder.projectId);
     return project ? [{ project, path: folder.path }] : [];
   });
-  const agents = await unseenAgents(ctx, folders);
+  const role = resumed.role;
+  const agents =
+    role !== undefined ? await roleAgents(ctx, role) : await unseenAgents(ctx, folders);
   ctx.io.out(`Instance ${label(resumed)} resuming in ${resumed.cwd}`);
-  await launch(ctx, resumed, { mode, sessionId, ...(agents !== undefined ? { agents } : {}) });
+  await launch(ctx, resumed, {
+    mode,
+    sessionId,
+    ...more,
+    // A role that only reads stays so: its restrictions are given at each launch.
+    ...(role !== undefined ? { role, agent: ROLE_AGENTS[role] } : {}),
+    ...(agents !== undefined ? { agents } : {}),
+  });
 }
 
 export async function putAsideCommand(

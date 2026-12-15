@@ -217,6 +217,7 @@ export function DispatchCard({
   onAnother,
   onFetch,
   onEditTemplates,
+  masterName,
 }: {
   readonly projects: readonly ProjectView[];
   readonly tickets: readonly TicketView[];
@@ -235,6 +236,8 @@ export function DispatchCard({
   /** Fetches origin for a project, when the user asks. */
   readonly onFetch: (project: string) => Promise<Outcome>;
   readonly onEditTemplates?: () => void;
+  /** The feature of the master the start is a child of. */
+  readonly masterName?: string;
 }) {
   const [choice, setChoice] = useState<LaunchChoice>(initial);
   const [result, setResult] = useState<{ for: string; value: PreviewResult } | undefined>();
@@ -304,6 +307,13 @@ export function DispatchCard({
         }}
       >
         <h2>{t('launch.heading')}</h2>
+        {choice.master !== undefined && (
+          <p className="muted">
+            <Data>
+              {t('launch.under-master', { name: masterName ?? choice.master.slice(0, 8) })}
+            </Data>
+          </p>
+        )}
         <div className="dispatch-grid">
           <label>
             {t('launch.project')}

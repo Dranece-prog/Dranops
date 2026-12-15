@@ -60,6 +60,8 @@ export interface Source {
   decideCard(id: string, state: Exclude<CardState, 'waiting'>, outcome?: string): Promise<Outcome>;
   notes(): Promise<readonly Note[]>;
   addNote(note: Note): Promise<Outcome>;
+  /** Notes that reached their session, marked so that none is typed twice. */
+  markNotesDelivered(ids: readonly string[], at: string): Promise<Outcome>;
   /** The workflows instances follow. */
   workflows(): Promise<readonly Workflow[]>;
   /** The user's workflow templates. */

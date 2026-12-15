@@ -153,3 +153,43 @@ export function onAgentSide(plan: StartPlan, side: AgentSide): AgentPlace {
   const unc = (linuxPath: string) => toWslUnc({ distro: environment.distro, linuxPath });
   return { environment: HOST, cwd: unc(cwd), extraDirs: extraDirs.map(unc) };
 }
+
+/**
+ * The instances working on these tickets, to be a master's children: those
+ * not archived, and not themselves coordinating.
+ */
+export function workingOn(
+  instances: readonly Instance[],
+  tickets: readonly TicketRef[],
+): Instance[] {
+  return instances.filter(
+    (i) =>
+      i.state !== 'archived' &&
+      i.role === undefined &&
+      i.ticket !== undefined &&
+      tickets.some((t) => t.id === i.ticket?.id),
+  );
+}
+
+/**
+ * A master after a ticket, or a child, joins its feature; what it holds
+ * already is not added twice. A child's ticket joins the feature with it.
+ */
+export function joinFeature(
+  master: Instance,
+  join: { readonly tickets?: readonly TicketRef[]; readonly children?: readonly Instance[] },
+): Instance {
+  const feature = master.feature;
+  if (feature === undefined) return master;
+  const tickets = [...feature.tickets];
+  const children = [...feature.children];
+  const addTicket = (ref: TicketRef) => {
+    if (!tickets.some((t) => t.id === ref.id)) tickets.push(ref);
+  };
+  for (const ref of join.tickets ?? []) addTicket(ref);
+  for (const child of join.children ?? []) {
+    if (!children.includes(child.id)) children.push(child.id);
+    if (child.ticket !== undefined) addTicket(child.ticket);
+  }
+  return { ...master, feature: { ...feature, tickets, children } };
+}

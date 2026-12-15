@@ -108,7 +108,7 @@ function isProposal(v: unknown): v is AgentProposalView {
   return (
     isDefinition(v) &&
     isRecord(v) &&
-    (v.reason === 'project' || v.reason === 'skill') &&
+    (v.reason === 'project' || v.reason === 'skill' || v.reason === 'role') &&
     optional(v.project, isText)
   );
 }
