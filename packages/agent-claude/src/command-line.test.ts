@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { agentArguments, EFFORT_LEVELS, isEffortLevel } from './command-line.js';
+import { agentArguments, EFFORT_LEVELS, isEffortLevel, PROBE_ARGUMENTS } from './command-line.js';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 
@@ -294,6 +294,23 @@ describe('agentArguments, agents given at launch', () => {
       'acceptEdits',
       '--allowedTools',
       'mcp__dranops',
+    ]);
+  });
+});
+
+describe('PROBE_ARGUMENTS', () => {
+  it('asks the cheapest model for one word, streams the events, and keeps nothing', () => {
+    expect(PROBE_ARGUMENTS).toEqual([
+      '-p',
+      '--model',
+      'haiku',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--no-session-persistence',
+      '--strict-mcp-config',
+      '--',
+      'Reply with the single word ok.',
     ]);
   });
 });
