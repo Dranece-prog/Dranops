@@ -129,53 +129,55 @@ export function MasterDialog({
   const [chosen, setChosen] = useState<readonly string[]>([]);
   const choice = masterChoice(name, chosen);
   return (
-    <div className="dialog" role="dialog" aria-label={t('master.new')}>
-      <h2>{t('master.new')}</h2>
-      <p className="muted">{t('master.explain')}</p>
-      <label>
-        {t('master.name')}{' '}
-        <input
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value);
+    <div className="overlay" role="presentation">
+      <div className="dialog" role="dialog" aria-modal="true" aria-label={t('master.new')}>
+        <h2>{t('master.new')}</h2>
+        <p className="muted">{t('master.explain')}</p>
+        <label>
+          {t('master.name')}{' '}
+          <input
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+        </label>
+        <fieldset>
+          <legend>{t('master.tickets')}</legend>
+          {tickets.map((ticket) => (
+            <label key={ticket.id} className="toggle">
+              <input
+                type="checkbox"
+                checked={chosen.includes(ticket.id)}
+                onChange={(event) => {
+                  setChosen(
+                    event.target.checked
+                      ? [...chosen, ticket.id]
+                      : chosen.filter((id) => id !== ticket.id),
+                  );
+                }}
+              />{' '}
+              <Data>{ticket.id}</Data>{' '}
+              <span className="muted">
+                <Data>{ticket.title}</Data>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <button
+          type="button"
+          className="action primary"
+          disabled={choice === undefined}
+          onClick={() => {
+            if (choice !== undefined) onStart(choice);
           }}
-        />
-      </label>
-      <fieldset>
-        <legend>{t('master.tickets')}</legend>
-        {tickets.map((ticket) => (
-          <label key={ticket.id} className="toggle">
-            <input
-              type="checkbox"
-              checked={chosen.includes(ticket.id)}
-              onChange={(event) => {
-                setChosen(
-                  event.target.checked
-                    ? [...chosen, ticket.id]
-                    : chosen.filter((id) => id !== ticket.id),
-                );
-              }}
-            />{' '}
-            <Data>{ticket.id}</Data>{' '}
-            <span className="muted">
-              <Data>{ticket.title}</Data>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      <button
-        type="button"
-        className="action primary"
-        disabled={choice === undefined}
-        onClick={() => {
-          if (choice !== undefined) onStart(choice);
-        }}
-      >
-        {t('master.start')}
-      </button>{' '}
-      <button type="button" className="action" onClick={onCancel}>
-        {t('master.cancel')}
-      </button>
+        >
+          {t('master.start')}
+        </button>{' '}
+        <button type="button" className="action" onClick={onCancel}>
+          {t('master.cancel')}
+        </button>
+      </div>
     </div>
   );
 }

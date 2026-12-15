@@ -600,6 +600,10 @@ test('a free session, with no project, is listed and marked', async () => {
 test('a support session has a track of its own, its request, and opens its servers’ terminals', async () => {
   running = await launchDemo();
   const { page } = running;
+  // A runner's short window: the form's buttons must still be reached over the dock.
+  await running.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setSize(1024, 728),
+  );
   const track = page.locator('.track-support');
   await expect(track.locator('h3')).toHaveText('Support (1)');
   await expect(page.locator('.group', { hasText: 'Orders stay pending' })).toHaveCount(0);
