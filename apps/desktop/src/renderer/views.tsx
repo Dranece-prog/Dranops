@@ -292,7 +292,19 @@ export function QuotaLine({
   );
 }
 
-export function Quotas({ overview, t }: { readonly overview: Overview; readonly t: Translate }) {
+export function Quotas({
+  overview,
+  t,
+  probing = false,
+  onProbe,
+}: {
+  readonly overview: Overview;
+  readonly t: Translate;
+  /** Set while the probe runs. */
+  readonly probing?: boolean;
+  /** Reads the quotas now, with one short run of the agent CLI. */
+  readonly onProbe?: () => void;
+}) {
   const costs = overview.costs;
   return (
     <>
@@ -304,6 +316,17 @@ export function Quotas({ overview, t }: { readonly overview: Overview; readonly 
             <QuotaLine key={q.window} quota={q} now={overview.now} t={t} />
           ))}
         </ul>
+      )}
+      {onProbe && (
+        <button
+          type="button"
+          className="action"
+          disabled={probing}
+          title={t('quota.probe-why')}
+          onClick={onProbe}
+        >
+          {probing ? t('quota.probing') : t('quota.probe')}
+        </button>
       )}
       {costs !== undefined && (
         <p className="costs">

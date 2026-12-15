@@ -830,6 +830,21 @@ function start(): void {
       scheduler.trigger();
       return outcome;
     },
+    'quotas:probe': async () => {
+      if (demo) return { ok: false, error: { key: 'error.demo' } };
+      // The command line is the disposable process the probe runs in.
+      const outcome = await runCli(
+        {
+          node: found.node,
+          cli,
+          ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+        },
+        ['usage', '--probe'],
+        150_000,
+      );
+      scheduler.trigger();
+      return outcome;
+    },
     'settings:language': async (next) => {
       if (!LANGUAGES.includes(next)) return unknown();
       const outcome = await source.setLanguage(next);

@@ -61,6 +61,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [project, setProject] = useState<string | undefined>();
   const [selected, setSelected] = useState<string | undefined>();
   const [notice, setNotice] = useState<Message | undefined>();
+  const [probing, setProbing] = useState(false);
   /** What the filter masked in the selection last sent, shown with its notice. */
   const [selectionMasked, setSelectionMasked] = useState<readonly MaskedView[]>([]);
   /** An archive or forget refused for uncommitted work, waiting for the user's choice. */
@@ -466,7 +467,18 @@ export function App({ api }: { readonly api: DesktopApi }) {
       <header>
         <h1>{t('app.title')}</h1>
         {overview.demo && <p className="banner">{t('app.demo')}</p>}
-        <Quotas overview={overview} t={t} />
+        <Quotas
+          overview={overview}
+          t={t}
+          probing={probing}
+          onProbe={() => {
+            setProbing(true);
+            void api.invoke('quotas:probe').then((outcome) => {
+              setProbing(false);
+              setNotice(outcome.ok ? { key: 'quota.probed' } : outcome.error);
+            });
+          }}
+        />
         <div className="tools">
           {/* The demo opens the card too: its preview is fabricated, and it starts nothing. */}
           <button

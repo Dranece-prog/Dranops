@@ -611,6 +611,8 @@ export interface Invokes {
     args: [template: SupportTemplateView | undefined];
     result: Outcome;
   };
+  /** Reads the plan quotas with one short run of the agent CLI, through the command line. */
+  'quotas:probe': { args: []; result: Outcome };
   'workspace:get': { args: []; result: WorkspaceView };
   /** Remembers a ticket list's filter: `*` or a project key. */
   'tickets:filter': { args: [scope: string, text: string]; result: Outcome };
@@ -764,6 +766,7 @@ export const INVOKE_CHANNELS = [
   'instance:longest-wait',
   'settings:language',
   'settings:support-template',
+  'quotas:probe',
   'terminal:attach',
   'terminal:write',
   'terminal:resize',
