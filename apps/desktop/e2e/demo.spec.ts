@@ -80,7 +80,7 @@ test('every visible string comes from the translations', async () => {
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const value = node.textContent?.trim() ?? '';
         // Symbols on buttons that carry a translated label.
-        if (value === '' || /^[\s()·,+×⇹—↑↓▶⋯]*$/.test(value)) continue;
+        if (value === '' || /^[\s()·,+×⇹⧉—↑↓▶⋯]*$/.test(value)) continue;
         if (node.parentElement?.closest('[data-data]')) continue;
         if (!value.includes('⟦')) found.push(value);
       }
@@ -258,6 +258,28 @@ test('arranges terminals in a tree: drop another instance on an edge, resize, pu
     .click();
   await expect(panel.locator('.layout-split.split-column')).toHaveCount(0);
   await expect(panel.locator('.layout-split.split-row .xterm')).toHaveCount(2);
+});
+
+test('a terminal goes into a window of its own, and comes back when it is closed', async () => {
+  running = await launchDemo();
+  const { app, page } = running;
+  await page.locator('.instances button.row', { hasText: 'API-1' }).click();
+  const panel = page.locator('.terminals');
+  const opened = app.waitForEvent('window');
+  await panel.getByRole('button', { name: 'Open in a window of its own' }).click();
+  const own = await opened;
+  await expect(own.locator('.xterm-rows')).toContainText('Rate limit the login endpoint.');
+  await expect(own.locator('.pane-bar')).toContainText('API-1');
+  await expect(panel).toContainText('This terminal is in a window of its own.');
+  await expect(panel.locator('.xterm')).toHaveCount(0);
+  // Typing in the window of its own reaches the same session.
+  await own.locator('.xterm').click();
+  await own.keyboard.type('hello');
+  await own.keyboard.press('Enter');
+  await expect(own.locator('.xterm-rows')).toContainText('Demo mode: nothing runs here.');
+  await own.close();
+  await expect(panel).not.toContainText('This terminal is in a window of its own.');
+  await expect(panel.locator('.xterm-rows')).toContainText('Demo mode: nothing runs here.');
 });
 
 test('stops a session after asking, and resumes it', async () => {
