@@ -93,28 +93,34 @@ export interface TicketCosts {
   readonly features: readonly { readonly master: string; readonly costUsd: number }[];
 }
 
-/** Cost per ticket, from the instances that worked on it, and per feature. */
+/**
+ * Cost per ticket, from the instances that worked on it, and per feature. A
+ * ticket or a feature none of whose instances recorded a cost is left out: its
+ * cost is not known, which is not the same as nothing.
+ */
 export function ticketCosts(
   instances: readonly Pick<Instance, 'id' | 'ticket' | 'feature'>[],
   byInstance: ReadonlyMap<string, number>,
 ): TicketCosts {
   const tickets: { ticket: TicketRef; costUsd: number }[] = [];
   for (const instance of instances) {
-    if (!instance.ticket) continue;
     const ref = instance.ticket;
-    const cost = byInstance.get(instance.id) ?? 0;
+    const cost = byInstance.get(instance.id);
+    if (!ref || cost === undefined) continue;
     const known = tickets.find((t) => t.ticket.source === ref.source && t.ticket.id === ref.id);
     if (known) known.costUsd += cost;
     else tickets.push({ ticket: ref, costUsd: cost });
   }
-  const features = instances
-    .filter((i) => i.feature !== undefined)
-    .map((master) => ({
-      master: master.id,
-      costUsd: [master.id, ...(master.feature?.children ?? [])].reduce(
-        (sum, id) => sum + (byInstance.get(id) ?? 0),
-        0,
-      ),
-    }));
+  const features: { master: string; costUsd: number }[] = [];
+  for (const master of instances) {
+    if (!master.feature) continue;
+    const costs = [master.id, ...master.feature.children].flatMap((id) => {
+      const cost = byInstance.get(id);
+      return cost !== undefined ? [cost] : [];
+    });
+    if (costs.length > 0) {
+      features.push({ master: master.id, costUsd: costs.reduce((a, b) => a + b, 0) });
+    }
+  }
   return { tickets, features };
 }
