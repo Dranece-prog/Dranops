@@ -1116,3 +1116,40 @@ pre.command {
 .terminal-column.elsewhere {
   padding: 8px;
 }
+
+/* The palette sits near the top, as a search field does. */
+.palette-overlay {
+  align-items: flex-start;
+  padding-top: 12vh;
+}
+
+.dialog.palette {
+  width: min(640px, 92vw);
+}
+
+.palette-results {
+  max-height: 50vh;
+  overflow: auto;
+}
+
+.palette-item {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.palette-item.chosen {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.palette-kind {
+  color: var(--muted);
+  font-size: 0.85em;
+}

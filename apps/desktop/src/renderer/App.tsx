@@ -29,7 +29,9 @@ import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
 import { cardChoice, cardDraft, cardServer, cardService, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
 import { FeaturePanel, MasterDialog } from './master.js';
+import { instanceLabel } from '../shared/format.js';
 import { JournalDialog } from './journal.js';
+import { PaletteDialog, type PaletteItem } from './palette.js';
 import { MaskedList, SupportDialog, SupportPanel, SupportRuns, supportSides } from './support.js';
 import { dockState, notDocked, OrchestratorButton, OrchestratorDock } from './dock.js';
 import { TemplateEditor, WorkflowPanel, type WorkflowActions } from './workflow.js';
@@ -76,6 +78,21 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [newSupport, setNewSupport] = useState(false);
   /** Open with the journal of that day, read once it comes; closed when undefined. */
   const [journal, setJournal] = useState<{ view?: JournalView } | undefined>();
+  const [palette, setPalette] = useState(false);
+  // Ctrl+K (Cmd+K on macOS) opens the palette from anywhere, a terminal included.
+  useEffect(() => {
+    const open = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        event.stopPropagation();
+        setPalette(true);
+      }
+    };
+    window.addEventListener('keydown', open, true);
+    return () => {
+      window.removeEventListener('keydown', open, true);
+    };
+  }, []);
   const [dockOpen, setDockOpen] = useState(true);
   /** The agents window: closed, reading, or showing what was read. */
   const [agents, setAgents] = useState<AgentsWindow | undefined>();
@@ -413,6 +430,87 @@ export function App({ api }: { readonly api: DesktopApi }) {
     const key = project ?? ticket?.projectKeys[0];
     setLaunching({ ticket: id, ...(key !== undefined ? { project: key } : {}) });
   };
+  /** Everything the palette reaches: the header's actions, then instances, projects, tickets. */
+  const paletteItems = (): PaletteItem[] => [
+    {
+      id: 'new-instance',
+      kind: 'action',
+      label: t('launch.new'),
+      run: () => {
+        setLaunching(project !== undefined ? { project } : {});
+      },
+    },
+    {
+      id: 'agents',
+      kind: 'action',
+      label: t('agents.open'),
+      run: () => {
+        setAgents({});
+      },
+    },
+    {
+      id: 'new-master',
+      kind: 'action',
+      label: t('master.new'),
+      run: () => {
+        setNewMaster(true);
+      },
+    },
+    {
+      id: 'new-support',
+      kind: 'action',
+      label: t('support.new'),
+      run: () => {
+        setNewSupport(true);
+      },
+    },
+    {
+      id: 'journal',
+      kind: 'action',
+      label: t('journal.open'),
+      run: () => {
+        openJournal(undefined);
+      },
+    },
+    {
+      id: 'longest-wait',
+      kind: 'action',
+      label: t('shortcut.longest-wait'),
+      run: () => {
+        void api.invoke('instance:longest-wait').then((key) => {
+          if (key === undefined) setNotice({ key: 'shortcut.nothing' });
+        });
+      },
+    },
+    ...overview.instances.map((i): PaletteItem => ({
+      id: i.key,
+      kind: 'instance',
+      label: [instanceLabel(i, t), i.ticketId !== undefined ? i.title : undefined]
+        .filter((part) => part !== undefined)
+        .join(' '),
+      run: () => {
+        selectInstance(i.key);
+      },
+    })),
+    ...overview.projects.map((p): PaletteItem => ({
+      id: p.key,
+      kind: 'project',
+      label: `${p.key} ${p.name}`,
+      run: () => {
+        setProject(p.key);
+      },
+    })),
+    ...overview.tickets.map((tk): PaletteItem => ({
+      id: tk.id,
+      kind: 'ticket',
+      label: `${tk.id} ${tk.title}`,
+      run: () => {
+        setSelected(undefined);
+        setServiceId(undefined);
+        setTicketId(tk.id);
+      },
+    })),
+  ];
   const startOrchestrator = () => {
     setDockOpen(true);
     void api.invoke('instance:launch', { role: 'orchestrator' }).then((outcome) => {
@@ -552,6 +650,16 @@ export function App({ api }: { readonly api: DesktopApi }) {
             }}
           >
             {t('journal.open')}
+          </button>
+          <button
+            type="button"
+            className="action"
+            title="Ctrl+K"
+            onClick={() => {
+              setPalette(true);
+            }}
+          >
+            {t('palette.open')}
           </button>
           <OrchestratorButton
             state={dock}
@@ -964,6 +1072,15 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onCancel={() => {
             setNewMaster(false);
+          }}
+        />
+      )}
+      {palette && (
+        <PaletteDialog
+          t={t}
+          items={paletteItems()}
+          onClose={() => {
+            setPalette(false);
           }}
         />
       )}
