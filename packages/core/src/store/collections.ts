@@ -444,6 +444,15 @@ const isServiceVariable: Check = (v) => {
     : undefined;
 };
 
+const isWaitCondition: Check = (v) => {
+  const kind = (v as { kind?: unknown } | null)?.kind;
+  if (kind === 'port') return object({ kind: isString, port: isPort })(v);
+  if (kind === 'output') {
+    return object({ kind: isString, service: isNonEmptyString, pattern: isNonEmptyString })(v);
+  }
+  return 'kind: expected port or output';
+};
+
 export const servicesSpec: CollectionSpec<Service> = {
   name: 'services',
   version: 1,
@@ -459,10 +468,11 @@ export const servicesSpec: CollectionSpec<Service> = {
         start: isOneOf([...SERVICE_START_MODES]),
         health: isHealthCheck,
         port: isPort,
+        waitFor: isWaitCondition,
         projectId: isNonEmptyString,
         createdAt: isNonEmptyString,
       },
-      ['cwd', 'port', 'projectId'],
+      ['cwd', 'port', 'waitFor', 'projectId'],
     ),
   ),
 };

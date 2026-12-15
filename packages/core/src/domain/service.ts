@@ -43,6 +43,8 @@ export interface Service {
   readonly start: ServiceStartMode;
   readonly health: HealthCheck;
   readonly port?: number;
+  /** What it waits for before it starts; it starts anyway after a minute. */
+  readonly waitFor?: WaitCondition;
   /** Absent: a global service, run on Windows. A project's runs on its side. */
   readonly projectId?: string;
   readonly createdAt: string;
@@ -53,7 +55,8 @@ export type ServiceDraft = Omit<Service, 'variables'> & {
   readonly variables: readonly (ServiceVariable & { readonly value?: string })[];
 };
 
-export type ServiceField = 'name' | 'command' | 'port' | 'health' | 'variables' | 'project';
+export type ServiceField =
+  'name' | 'command' | 'port' | 'health' | 'wait' | 'variables' | 'project';
 
 export type ServiceProblemCode =
   | 'name-missing'
@@ -64,6 +67,9 @@ export type ServiceProblemCode =
   | 'health-pattern-missing'
   | 'health-pattern-invalid'
   | 'health-command-missing'
+  | 'wait-port-invalid'
+  | 'wait-service-unknown'
+  | 'wait-pattern-invalid'
   | 'variable-name-invalid'
   | 'variable-repeated'
   | 'project-unknown';
@@ -101,12 +107,7 @@ export function checkService(
     problem('name', 'name-taken', { name });
   }
   if (service.command.trim() === '') problem('command', 'command-missing');
-  if (
-    service.port !== undefined &&
-    !(Number.isInteger(service.port) && service.port >= 1 && service.port <= 65535)
-  ) {
-    problem('port', 'port-invalid');
-  }
+  if (service.port !== undefined && !validPort(service.port)) problem('port', 'port-invalid');
 
   const { health } = service;
   if (health.kind === 'port' && service.port === undefined) problem('health', 'health-needs-port');
@@ -118,6 +119,16 @@ export function checkService(
   }
   if (health.kind === 'command' && health.command.trim() === '') {
     problem('health', 'health-command-missing');
+  }
+
+  const wait = service.waitFor;
+  if (wait?.kind === 'port' && !validPort(wait.port)) problem('wait', 'wait-port-invalid');
+  if (wait?.kind === 'output') {
+    if (wait.service === service.id || !context.others.some((o) => o.id === wait.service)) {
+      problem('wait', 'wait-service-unknown');
+    } else if (wait.pattern.trim() === '' || !validPattern(wait.pattern)) {
+      problem('wait', 'wait-pattern-invalid', { pattern: wait.pattern });
+    }
   }
 
   const seen = new Set<string>();
@@ -134,6 +145,10 @@ export function checkService(
     problem('project', 'project-unknown');
   }
   return problems;
+}
+
+function validPort(port: number): boolean {
+  return Number.isInteger(port) && port >= 1 && port <= 65535;
 }
 
 function validPattern(pattern: string): boolean {
