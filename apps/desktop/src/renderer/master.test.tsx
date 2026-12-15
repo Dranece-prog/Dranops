@@ -42,7 +42,13 @@ describe('FeaturePanel', () => {
   it('says what the feature cost, its master and its children together', () => {
     const costed: InstanceView = {
       ...MASTER,
-      feature: { ...(MASTER.feature as NonNullable<InstanceView['feature']>), costUsd: 2.75 },
+      feature: {
+        name: 'Faster checkout',
+        tickets: [],
+        status: 'working',
+        children: [],
+        costUsd: 2.75,
+      },
     };
     const markup = renderToStaticMarkup(<FeaturePanel instance={costed} t={en} onSelect={noop} />);
     expect(markup).toContain('Cost so far: $2.75');
