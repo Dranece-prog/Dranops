@@ -152,7 +152,8 @@ export function validPort(port: number): boolean {
   return Number.isInteger(port) && port >= 1 && port <= 65535;
 }
 
-function validPattern(pattern: string): boolean {
+/** Whether a pattern is one JavaScript can read. */
+export function validPattern(pattern: string): boolean {
   try {
     new RegExp(pattern);
     return true;

@@ -22,6 +22,7 @@ import { LANGUAGES, type Settings } from '../domain/settings.js';
 import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
 import { HEALTH_KINDS, SERVICE_START_MODES, type Service } from '../domain/service.js';
+import type { LaunchSet } from '../domain/launch-set.js';
 import { COORDINATOR_ROLES } from '../domain/role.js';
 import { JOB_SCOPES } from '../domain/scope.js';
 import {
@@ -474,5 +475,23 @@ export const servicesSpec: CollectionSpec<Service> = {
       },
       ['cwd', 'port', 'waitFor', 'projectId'],
     ),
+  ),
+};
+
+const isLaunchTerminal: Check = object(
+  { name: isNonEmptyString, command: isNonEmptyString, waitFor: isWaitCondition },
+  ['waitFor'],
+);
+
+export const launchSetsSpec: CollectionSpec<LaunchSet> = {
+  name: 'launch-sets',
+  version: 1,
+  migrations: {},
+  validate: validator<LaunchSet>(
+    object({
+      projectId: isNonEmptyString,
+      terminals: arrayOf(isLaunchTerminal),
+      updatedAt: isNonEmptyString,
+    }),
   ),
 };
