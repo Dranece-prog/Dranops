@@ -71,6 +71,7 @@ describe('the support request form', () => {
         t={en}
         onStart={noop}
         onCancel={noop}
+        onSaveTemplate={() => Promise.resolve({ ok: true })}
       />,
     );
     expect(markup).toContain('New support request');
@@ -185,5 +186,35 @@ describe('SupportRuns', () => {
       <SupportRuns runs={[unfiltered]} filtered t={en} onFilter={noop} onSend={noop} />,
     );
     expect(markup).toContain('Sent without the filter.');
+  });
+});
+
+describe('the support template in the form', () => {
+  it('says what each session works in: a clone of the template, prepared, or an empty folder', () => {
+    const cloned = renderToStaticMarkup(
+      <SupportDialog
+        sides={['host', 'wsl:Ubuntu']}
+        template={{ path: '/home/user/support-kb', side: 'wsl:Ubuntu', prepare: './prepare.sh' }}
+        t={en}
+        onStart={noop}
+        onCancel={noop}
+        onSaveTemplate={() => Promise.resolve({ ok: true })}
+      />,
+    );
+    expect(cloned).toContain('Each session works in its own clone of');
+    expect(cloned).toContain('/home/user/support-kb');
+    expect(cloned).toContain('Ubuntu (WSL)');
+    expect(cloned).toContain('./prepare.sh');
+    expect(cloned).toContain('Change');
+    const none = renderToStaticMarkup(
+      <SupportDialog
+        sides={['host']}
+        t={en}
+        onStart={noop}
+        onCancel={noop}
+        onSaveTemplate={() => Promise.resolve({ ok: true })}
+      />,
+    );
+    expect(none).toContain('No support template: each session starts in an empty folder.');
   });
 });

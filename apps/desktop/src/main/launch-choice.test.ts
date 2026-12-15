@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { cleanChoice, commandArgs, parsePreview, startArgs } from './launch-choice.js';
+import {
+  cleanChoice,
+  commandArgs,
+  parsePreview,
+  startArgs,
+  templateArgs,
+} from './launch-choice.js';
 
 describe('cleanChoice', () => {
   it('keeps what the window may ask for, trimmed, and drops the rest', () => {
@@ -271,5 +277,39 @@ describe('parsePreview', () => {
   it('refuses anything else', () => {
     expect(parsePreview('Instance abc starting')).toBeUndefined();
     expect(parsePreview('{"projects":[{"plan":{"mode":"jump"}}]}')).toBeUndefined();
+  });
+});
+
+describe('templateArgs', () => {
+  it('sets the support template through the command line, which checks it', () => {
+    expect(
+      templateArgs({
+        path: '/home/user/support-kb',
+        side: 'wsl:Ubuntu',
+        prepare: ' ./prepare.sh ',
+      }),
+    ).toEqual([
+      'config',
+      'support-template',
+      '/home/user/support-kb',
+      '--environment',
+      'wsl:Ubuntu',
+      '--prepare=./prepare.sh',
+    ]);
+    expect(templateArgs({ path: 'C:\\kb', side: 'host', prepare: '' })).toEqual([
+      'config',
+      'support-template',
+      'C:\\kb',
+      '--environment',
+      'host',
+    ]);
+    expect(templateArgs(undefined)).toEqual(['config', 'support-template', '--clear']);
+  });
+
+  it('refuses what is no template: an empty path, or an unknown side', () => {
+    expect(templateArgs({ path: '  ', side: 'host' })).toBeUndefined();
+    expect(templateArgs({ path: '/kb', side: 'mars' })).toBeUndefined();
+    expect(templateArgs({ path: '-x', side: 'host' })).toBeUndefined();
+    expect(templateArgs('nope')).toBeUndefined();
   });
 });

@@ -127,6 +127,8 @@ test('every visible string comes from the translations', async () => {
   await supportDialog.locator('textarea').nth(1).fill('app 1');
   await expect(supportDialog.locator('.problem')).toBeVisible();
   expect(await bareText()).toEqual([]);
+  await supportDialog.locator('.support-template .action').click();
+  expect(await bareText()).toEqual([]);
   await supportDialog.locator('.action', { hasText: 'Cancel' }).click();
   await page.locator('header .action').nth(1).click();
   await expect(page.locator('.dialog.agents .proposals')).toBeVisible();
@@ -549,6 +551,19 @@ test('a support session has a track of its own, its request, and opens its serve
   await dialog.locator('input').nth(1).fill('production');
   await dialog.locator('textarea').nth(1).fill('app-1\ndeploy@db-1');
   await expect(start).toBeEnabled();
+  // Each session works in its own clone of the template; the demo changes no setting.
+  const template = dialog.locator('.support-template');
+  await expect(template).toContainText(
+    'Each session works in its own clone of /home/user/support-kb (Ubuntu (WSL)). Prepared by: ./prepare.sh',
+  );
+  await template.getByRole('button', { name: 'Change' }).click();
+  await expect(template.getByLabel('Template folder (a git repository)')).toHaveValue(
+    '/home/user/support-kb',
+  );
+  await template.getByRole('button', { name: 'Save the template' }).click();
+  await expect(template.locator('.problem')).toHaveText('Not available in demo mode.');
+  await template.getByRole('button', { name: 'Keep as it is' }).click();
+  await expect(template).toContainText('Each session works in its own clone of');
   await dialog.locator('.action', { hasText: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
 });
