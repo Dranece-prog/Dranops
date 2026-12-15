@@ -130,7 +130,14 @@ test('every visible string comes from the translations', async () => {
   await supportDialog.locator('.support-template .action').click();
   expect(await bareText()).toEqual([]);
   await supportDialog.locator('.action', { hasText: 'Cancel' }).click();
-  await page.locator('header .action').nth(1).click();
+  await page.locator('header .action', { hasText: 'Journal' }).click();
+  await expect(page.locator('.journal-dialog')).toContainText('Waiting today');
+  expect(await bareText()).toEqual([]);
+  await page.locator('.journal-dialog .action', { hasText: 'Previous day' }).click();
+  await expect(page.locator('.journal-dialog')).not.toContainText('Waiting today');
+  expect(await bareText()).toEqual([]);
+  await page.locator('.journal-dialog .action', { hasText: 'Close' }).click();
+  await page.locator('header .action', { hasText: 'Agents' }).click();
   await expect(page.locator('.dialog.agents .proposals')).toBeVisible();
   expect(await bareText()).toEqual([]);
   await page.locator('.dialog.agents .proposals button').first().click();
