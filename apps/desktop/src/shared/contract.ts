@@ -253,9 +253,19 @@ export interface CardView {
   readonly proposal: Readonly<Record<string, string | readonly string[]>>;
 }
 
+/** The folder support sessions are cloned from, as the settings name it. */
+export interface SupportTemplateView {
+  readonly path: string;
+  /** `host` or `wsl:<distro>`. */
+  readonly side: string;
+  readonly prepare?: string;
+}
+
 export interface Overview {
   readonly now: string;
   readonly language: Language;
+  /** Set when support sessions work in a clone of a template. */
+  readonly supportTemplate?: SupportTemplateView;
   readonly demo: boolean;
   /** Translated text is marked, for the test that finds text bypassing `t()`. */
   readonly pseudo: boolean;
@@ -580,6 +590,11 @@ export interface Invokes {
   /** The key of the instance waiting the longest for the user, if any. */
   'instance:longest-wait': { args: []; result: string | undefined };
   'settings:language': { args: [language: Language]; result: Outcome };
+  /** Sets the support template through the command line, which checks it; undefined clears it. */
+  'settings:support-template': {
+    args: [template: SupportTemplateView | undefined];
+    result: Outcome;
+  };
   'workspace:get': { args: []; result: WorkspaceView };
   /** Remembers a ticket list's filter: `*` or a project key. */
   'tickets:filter': { args: [scope: string, text: string]; result: Outcome };
@@ -731,6 +746,7 @@ export const INVOKE_CHANNELS = [
   'instance:open-terminal',
   'instance:longest-wait',
   'settings:language',
+  'settings:support-template',
   'terminal:attach',
   'terminal:write',
   'terminal:resize',

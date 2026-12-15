@@ -4,7 +4,14 @@
 import { checkSupportRequest, SUPPORT_CHANNELS, type SupportProblem } from '@dranops/core';
 import { useState } from 'react';
 
-import type { InstanceView, LaunchChoice, ProjectView, RunView } from '../shared/contract.js';
+import type {
+  InstanceView,
+  LaunchChoice,
+  Outcome,
+  ProjectView,
+  RunView,
+  SupportTemplateView,
+} from '../shared/contract.js';
 import type { MessageKey, Translate } from '../shared/i18n.js';
 import { Data } from './views.js';
 
@@ -91,15 +98,21 @@ export function supportChoice(form: SupportForm): {
 export function SupportDialog({
   sides,
   initial = emptySupportForm(),
+  template,
   t,
   onStart,
   onCancel,
+  onSaveTemplate,
 }: {
   readonly sides: readonly string[];
   readonly initial?: SupportForm;
+  /** The folder each session is cloned from, when one is set. */
+  readonly template?: SupportTemplateView;
   readonly t: Translate;
   readonly onStart: (choice: LaunchChoice) => void;
   readonly onCancel: () => void;
+  /** Sets the template, or clears it with undefined; the answer says why it was refused. */
+  readonly onSaveTemplate: (template: SupportTemplateView | undefined) => Promise<Outcome>;
 }) {
   const [form, setForm] = useState<SupportForm>(initial);
   const { choice, problems } = supportChoice(form);
@@ -189,6 +202,7 @@ export function SupportDialog({
           ))}
         </select>
       </label>
+      <TemplateSection template={template} sides={sides} t={t} onSave={onSaveTemplate} />
       <button
         type="button"
         className="action primary"
@@ -201,6 +215,135 @@ export function SupportDialog({
       </button>{' '}
       <button type="button" className="action" onClick={onCancel}>
         {t('support.cancel')}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * What each support session works in: its own clone of the template, prepared
+ * by its command, or an empty folder. Changed here; the command line checks it.
+ */
+function TemplateSection({
+  template,
+  sides,
+  t,
+  onSave,
+}: {
+  readonly template: SupportTemplateView | undefined;
+  readonly sides: readonly string[];
+  readonly t: Translate;
+  readonly onSave: (template: SupportTemplateView | undefined) => Promise<Outcome>;
+}) {
+  const [editing, setEditing] = useState<SupportTemplateView | undefined>();
+  const [refused, setRefused] = useState<Outcome | undefined>();
+  const save = (next: SupportTemplateView | undefined) => {
+    void onSave(next).then((outcome) => {
+      setRefused(outcome.ok ? undefined : outcome);
+      if (outcome.ok) setEditing(undefined);
+    });
+  };
+  if (editing === undefined) {
+    return (
+      <div className="support-template">
+        <p>
+          {template === undefined ? (
+            t('support.template-none')
+          ) : (
+            <>
+              {t('support.template-clone', {
+                path: template.path,
+                side: sideText(template.side, t),
+              })}
+              {template.prepare !== undefined && (
+                <> {t('support.template-prepared', { command: template.prepare })}</>
+              )}
+            </>
+          )}{' '}
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
+              setEditing(template ?? { path: '', side: sides[0] ?? 'host' });
+            }}
+          >
+            {t('support.template-change')}
+          </button>
+        </p>
+      </div>
+    );
+  }
+  const set = (field: keyof SupportTemplateView) => (value: string) => {
+    setEditing({ ...editing, [field]: value });
+  };
+  return (
+    <div className="support-template">
+      <label>
+        {t('support.template-path')}{' '}
+        <input
+          data-data=""
+          value={editing.path}
+          onChange={(event) => {
+            set('path')(event.target.value);
+          }}
+        />
+      </label>
+      <label>
+        {t('support.template-side')}{' '}
+        <select
+          value={editing.side}
+          onChange={(event) => {
+            set('side')(event.target.value);
+          }}
+        >
+          {sides.map((side) => (
+            <option key={side} value={side}>
+              {sideText(side, t)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {t('support.template-prepare')}{' '}
+        <input
+          data-data=""
+          value={editing.prepare ?? ''}
+          onChange={(event) => {
+            set('prepare')(event.target.value);
+          }}
+        />
+      </label>
+      {refused !== undefined && !refused.ok && (
+        <p className="problem">{t(refused.error.key, refused.error.params)}</p>
+      )}
+      <button
+        type="button"
+        className="action"
+        disabled={editing.path.trim() === ''}
+        onClick={() => {
+          save(editing);
+        }}
+      >
+        {t('support.template-save')}
+      </button>{' '}
+      <button
+        type="button"
+        className="action"
+        onClick={() => {
+          save(undefined);
+        }}
+      >
+        {t('support.template-clear')}
+      </button>{' '}
+      <button
+        type="button"
+        className="action"
+        onClick={() => {
+          setEditing(undefined);
+          setRefused(undefined);
+        }}
+      >
+        {t('support.template-keep')}
       </button>
     </div>
   );

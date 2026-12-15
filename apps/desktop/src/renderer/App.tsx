@@ -916,7 +916,11 @@ export function App({ api }: { readonly api: DesktopApi }) {
       {newSupport && (
         <SupportDialog
           sides={supportSides(overview.projects)}
+          {...(overview.supportTemplate !== undefined
+            ? { template: overview.supportTemplate }
+            : {})}
           t={t}
+          onSaveTemplate={(template) => api.invoke('settings:support-template', template)}
           onStart={(choice) => {
             setNewSupport(false);
             void api.invoke('instance:launch', choice).then((outcome) => {

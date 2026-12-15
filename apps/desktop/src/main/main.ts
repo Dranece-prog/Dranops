@@ -31,7 +31,7 @@ import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
 import { runCli, runCliOutput } from './cli-runner.js';
 import { cleanDraft } from './agent-drafts.js';
-import { cleanChoice } from './launch-choice.js';
+import { cleanChoice, templateArgs } from './launch-choice.js';
 import { CommandRuns } from './command-runs.js';
 
 /** Lines of a terminal read for a command's output: what is beyond is reported lost. */
@@ -803,6 +803,21 @@ function start(): void {
     'terminal:resize': (id, cols, rows) => {
       if (Number.isFinite(cols) && Number.isFinite(rows)) terminals.resize(id, cols, rows);
       return undefined;
+    },
+    'settings:support-template': async (template) => {
+      if (demo) return { ok: false, error: { key: 'error.demo' } };
+      const args = templateArgs(template);
+      if (args === undefined) return unknown();
+      const outcome = await runCli(
+        {
+          node: found.node,
+          cli,
+          ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+        },
+        args,
+      );
+      scheduler.trigger();
+      return outcome;
     },
     'settings:language': async (next) => {
       if (!LANGUAGES.includes(next)) return unknown();

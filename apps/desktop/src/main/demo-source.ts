@@ -782,6 +782,12 @@ export function demoSource(clock: () => number = Date.now): Source {
       return Promise.resolve({
         now: iso(nowMs),
         language,
+        // Fabricated: the demo clones nothing.
+        supportTemplate: {
+          path: '/home/user/support-kb',
+          side: 'wsl:Ubuntu',
+          prepare: './prepare.sh',
+        },
         projects: withLaunchSets(PROJECTS, launchSets),
         tickets,
         ticketSyncs: [

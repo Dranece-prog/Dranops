@@ -2,9 +2,15 @@
 // line takes them. The window is not trusted: anything else is dropped.
 
 import { isEffortLevel } from '@dranops/agent-claude';
-import { isJobScope, isStepMode } from '@dranops/core';
+import {
+  formatEnvironment,
+  isJobScope,
+  isStepMode,
+  parseEnvironment,
+  type SupportTemplate,
+} from '@dranops/core';
 
-import type { LaunchChoice, StartPreviewView } from '../shared/contract.js';
+import type { LaunchChoice, StartPreviewView, SupportTemplateView } from '../shared/contract.js';
 
 const text = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
@@ -200,4 +206,43 @@ export function parsePreview(out: string): StartPreviewView | undefined {
     isTexts(v.warnings) &&
     isTexts(v.blockers);
   return ok ? (v as unknown as StartPreviewView) : undefined;
+}
+
+/**
+ * The command line that sets the support template, from what the window sent;
+ * undefined clears it. Undefined for anything that is no template: the
+ * command line checks the folder itself.
+ */
+export function templateArgs(raw: unknown): string[] | undefined {
+  if (raw === undefined) return ['config', 'support-template', '--clear'];
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { path, side, prepare } = raw as Record<string, unknown>;
+  if (typeof path !== 'string' || typeof side !== 'string') return undefined;
+  const folder = path.trim();
+  const environment = parseEnvironment(side);
+  // A path starting with "-" would be read as an option.
+  if (folder === '' || folder.startsWith('-') || environment === undefined) return undefined;
+  const command = typeof prepare === 'string' ? prepare.trim() : '';
+  return [
+    'config',
+    'support-template',
+    folder,
+    '--environment',
+    formatEnvironment(environment),
+    ...(command !== '' ? [`--prepare=${command}`] : []),
+  ];
+}
+
+/** The support template as the window shows it; nothing when none is set. */
+export function supportTemplateView(template: SupportTemplate | undefined): {
+  supportTemplate?: SupportTemplateView;
+} {
+  if (template === undefined) return {};
+  return {
+    supportTemplate: {
+      path: template.path,
+      side: formatEnvironment(template.environment),
+      ...(template.prepare !== undefined ? { prepare: template.prepare } : {}),
+    },
+  };
 }
