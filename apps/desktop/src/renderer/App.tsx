@@ -9,6 +9,7 @@ import type {
   AgentDraft,
   DesktopApi,
   LaunchChoice,
+  MaskedView,
   Message,
   Outcome,
   Overview,
@@ -27,7 +28,7 @@ import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
 import { cardChoice, cardDraft, cardServer, cardService, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
 import { FeaturePanel, MasterDialog } from './master.js';
-import { SupportDialog, SupportPanel, SupportRuns, supportSides } from './support.js';
+import { MaskedList, SupportDialog, SupportPanel, SupportRuns, supportSides } from './support.js';
 import { dockState, notDocked, OrchestratorButton, OrchestratorDock } from './dock.js';
 import { TemplateEditor, WorkflowPanel, type WorkflowActions } from './workflow.js';
 import {
@@ -60,6 +61,8 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [project, setProject] = useState<string | undefined>();
   const [selected, setSelected] = useState<string | undefined>();
   const [notice, setNotice] = useState<Message | undefined>();
+  /** What the filter masked in the selection last sent, shown with its notice. */
+  const [selectionMasked, setSelectionMasked] = useState<readonly MaskedView[]>([]);
   /** An archive or forget refused for uncommitted work, waiting for the user's choice. */
   const [force, setForce] = useState<ForceQuestion | undefined>();
   const [showSleeping, setShowSleeping] = useState(false);
@@ -296,11 +299,10 @@ export function App({ api }: { readonly api: DesktopApi }) {
           .then((sent) => {
             if (!sent.ok) setNotice(sent.error);
             else if (!sent.filtered) setNotice({ key: 'support.not-filtered' });
-            else
-              setNotice({
-                key: 'support.selection-sent',
-                params: { count: sent.masked.length },
-              });
+            else {
+              setSelectionMasked(sent.masked);
+              setNotice({ key: 'support.selection-sent' });
+            }
           });
       },
     }),
@@ -593,6 +595,9 @@ export function App({ api }: { readonly api: DesktopApi }) {
             <p className="notice">
               <MessageText message={notice} t={t} />
             </p>
+          )}
+          {notice?.key === 'support.selection-sent' && (
+            <MaskedList masked={selectionMasked} t={t} />
           )}
           {overview.notes.map((note) => (
             <p key={`${note.key}${JSON.stringify(note.params ?? {})}`} className="note">

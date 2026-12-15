@@ -138,10 +138,13 @@ export class CommandRuns {
     return { ok: true, masked, filtered: result.filtered };
   }
 
-  /** Text the user selected in a session's SSH terminal, filtered and kept for the session. */
+  /**
+   * Text the user selected in a terminal of a session, a server's or a local
+   * one (no server then), filtered and kept for the session.
+   */
   sendText(
     instanceId: string,
-    server: string,
+    server: string | undefined,
     text: string,
     filtered: boolean,
   ): SendOutcome & { readonly id?: string } {
@@ -151,8 +154,8 @@ export class CommandRuns {
     this.sent.set(id, {
       id,
       instanceId,
-      server,
-      text: `Selected in the terminal of ${server}:\n${result.text}`,
+      ...(server !== undefined ? { server } : {}),
+      text: `Selected in ${server !== undefined ? `the terminal of ${server}` : 'a local terminal of the session'}:\n${result.text}`,
       delivered: false,
     });
     const masked = result.masked.map((m) => ({ kind: m.kind, line: m.line }));

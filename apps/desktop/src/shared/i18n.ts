@@ -432,7 +432,7 @@ export const en = {
   'support.filter-off':
     'The filter is off: what you send goes to the agent as it is, secrets included.',
   'support.send-selection': 'Send the selection to the agent',
-  'support.selection-sent': 'Selection sent to the agent; secrets masked: {count}.',
+  'support.selection-sent': 'Selection sent to the agent.',
   'secret.private-key': 'private key',
   'secret.token': 'token',
   'secret.connection-string': 'connection string',
@@ -985,7 +985,7 @@ export const fr: Record<MessageKey, string> = {
   'support.filter-off':
     'Le filtre est désactivé : ce que tu envoies part tel quel vers l’agent, secrets compris.',
   'support.send-selection': 'Envoyer la sélection à l’agent',
-  'support.selection-sent': 'Sélection envoyée à l’agent ; secrets masqués : {count}.',
+  'support.selection-sent': 'Sélection envoyée à l’agent.',
   'secret.private-key': 'clé privée',
   'secret.token': 'jeton',
   'secret.connection-string': 'chaîne de connexion',

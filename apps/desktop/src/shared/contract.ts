@@ -679,7 +679,8 @@ export interface Invokes {
   'command:send': { args: [cardId: string, filtered: boolean]; result: SendOutcome };
   /** Sends text the user selected in an SSH terminal to its session. */
   'command:send-text': {
-    args: [key: string, server: string, text: string, filtered: boolean];
+    /** No server: the selection comes from a local terminal of the session. */
+    args: [key: string, server: string | undefined, text: string, filtered: boolean];
     result: SendOutcome;
   };
   /** The commands run from a session's cards. */

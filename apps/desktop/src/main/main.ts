@@ -780,7 +780,8 @@ function start(): void {
       const view = latest?.instances.find((i) => i.key === key);
       if (
         view?.instanceId === undefined ||
-        view.support?.servers.includes(server) !== true ||
+        view.support === undefined ||
+        (server !== undefined && !view.support.servers.includes(server)) ||
         typeof text !== 'string'
       ) {
         return { ok: false, error: { key: 'error.gone' } };

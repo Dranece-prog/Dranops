@@ -29,7 +29,8 @@ export interface TerminalActions {
   show(key: string, tab: string): void;
   pin(key: string, shellId: string | undefined): void;
   /** Sends text selected in a support session's SSH terminal to the session. */
-  sendSelection(key: string, server: string, text: string): void;
+  /** No server: the selection comes from a local terminal of the session. */
+  sendSelection(key: string, server: string | undefined, text: string): void;
 }
 
 /** What a refused archive or forget would lose, and the choice to go on or not. */
@@ -132,9 +133,9 @@ export function TerminalsPanel({
   const active = terminals?.active ?? 'session';
   const pinned = shells.find((s) => s.id === terminals?.pinned);
   const shown = shells.find((s) => s.id === active);
-  /** A support session's SSH terminal sends what the user selects in it. */
+  /** A support session's terminals, its servers' and its local ones, send what the user selects. */
   const sendsSelection = (ssh: string | undefined) =>
-    ssh !== undefined && instance.role === 'support'
+    instance.role === 'support'
       ? {
           onSendSelection: (text: string) => {
             act.sendSelection(key, ssh, text);

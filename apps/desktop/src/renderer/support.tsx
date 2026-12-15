@@ -7,6 +7,7 @@ import { Fragment, useState } from 'react';
 import type {
   InstanceView,
   LaunchChoice,
+  MaskedView,
   Outcome,
   ProjectView,
   RunView,
@@ -349,6 +350,30 @@ function TemplateSection({
   );
 }
 
+/** What the filter masked in what was sent: each value's kind and line, or that there was none. */
+export function MaskedList({
+  masked,
+  t,
+}: {
+  readonly masked: readonly MaskedView[];
+  readonly t: Translate;
+}) {
+  if (masked.length === 0) return <p className="muted">{t('support.nothing-masked')}</p>;
+  return (
+    <p>
+      {t('support.masked')}{' '}
+      {masked.map((m, i) => (
+        <Fragment key={`${m.kind}-${String(m.line)}-${String(i)}`}>
+          {i > 0 && ' '}
+          <span className="tag">
+            {t('support.masked-line', { kind: t(`secret.${m.kind}`), line: m.line })}
+          </span>
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
 /** A support session's request, and its servers' terminals. */
 export function SupportPanel({
   instance,
@@ -459,23 +484,8 @@ export function SupportRuns({
                     <p>{t('support.sent', { code: run.sent.exitCode })}</p>
                     {!run.sent.filtered ? (
                       <p className="warning">{t('support.not-filtered')}</p>
-                    ) : run.sent.masked.length === 0 ? (
-                      <p className="muted">{t('support.nothing-masked')}</p>
                     ) : (
-                      <p>
-                        {t('support.masked')}{' '}
-                        {run.sent.masked.map((m, i) => (
-                          <Fragment key={`${m.kind}-${String(m.line)}-${String(i)}`}>
-                            {i > 0 && ' '}
-                            <span className="tag">
-                              {t('support.masked-line', {
-                                kind: t(`secret.${m.kind}`),
-                                line: m.line,
-                              })}
-                            </span>
-                          </Fragment>
-                        ))}
-                      </p>
+                      <MaskedList masked={run.sent.masked} t={t} />
                     )}
                   </div>
                 )}

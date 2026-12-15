@@ -346,15 +346,17 @@ export function resultLine(
   language: Language = 'en',
 ): string {
   const exit = String(sent.exitCode ?? '');
-  const server = sent.server ?? '';
   if (language === 'fr') {
+    const from =
+      sent.server !== undefined ? `du terminal de ${sent.server}` : 'd’un terminal local';
     return sent.exitCode !== undefined
       ? `Dranops : l’utilisateur a envoyé le résultat de ${sent.id} (code de retour ${exit}). Lis-le avec read_result ${sent.id}.`
-      : `Dranops : l’utilisateur a envoyé du texte du terminal de ${server}. Lis-le avec read_result ${sent.id}.`;
+      : `Dranops : l’utilisateur a envoyé du texte ${from}. Lis-le avec read_result ${sent.id}.`;
   }
+  const from = sent.server !== undefined ? `the terminal of ${sent.server}` : 'a local terminal';
   return sent.exitCode !== undefined
     ? `Dranops: the user sent the result of ${sent.id} (exit code ${exit}). Read it with read_result ${sent.id}.`
-    : `Dranops: the user sent text from the terminal of ${server}. Read it with read_result ${sent.id}.`;
+    : `Dranops: the user sent text from ${from}. Read it with read_result ${sent.id}.`;
 }
 
 /** The skill agents Dranops proposes. */

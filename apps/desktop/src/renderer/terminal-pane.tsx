@@ -23,7 +23,7 @@ export function TerminalPane({
   /** The program runs in WSL: dropped files are given as Linux paths. */
   readonly wsl: boolean;
   readonly t: Translate;
-  /** Given for a support session's SSH terminal: sends the selection to the session. */
+  /** Given for a support session's terminals: sends the selection to the session. */
   readonly onSendSelection?: (text: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
