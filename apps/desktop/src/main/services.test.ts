@@ -11,9 +11,12 @@ class FakeTerminals implements Terminals {
   readonly opened = new Map<string, TerminalSpec>();
   readonly closed: string[] = [];
   refuse = false;
+  /** What a terminal prints while it opens, before its opening is answered. */
+  onOpen: ((id: string) => void) | undefined;
   open(id: string, spec: TerminalSpec) {
     if (this.refuse) return Promise.resolve({ ok: false as const, error: 'cannot start' });
     this.opened.set(id, spec);
+    this.onOpen?.(id);
     return Promise.resolve({ ok: true as const });
   }
   replay() {
@@ -436,5 +439,23 @@ describe('ServiceRunner', () => {
     expect(t.last()[0]?.health).toEqual({ state: 'starting' });
     t.data('service-web-1', '  ready in 312 ms');
     expect(t.last()[0]?.health).toEqual({ state: 'healthy' });
+  });
+
+  it('reads what a service prints while its terminal opens', async () => {
+    const t = setup([service('web', { health: { kind: 'output', pattern: 'ready in' } })]);
+    t.terminals.onOpen = (id) => {
+      t.data(id, 'VITE ready in 312 ms');
+    };
+    await t.runner.start('web');
+    expect(t.last()[0]?.health).toEqual({ state: 'healthy' });
+  });
+
+  it('keeps the last run when a new one cannot open its terminal', async () => {
+    const t = setup([service('api')]);
+    await t.runner.start('api');
+    t.exit('service-api-1', 1);
+    t.terminals.refuse = true;
+    expect((await t.runner.start('api')).ok).toBe(false);
+    expect(t.runner.states()[0]).toMatchObject({ state: 'exited', terminalId: 'service-api-1' });
   });
 });
