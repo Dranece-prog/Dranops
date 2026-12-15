@@ -203,6 +203,7 @@ describe('agent proposals', () => {
       'user  documenter  Keeps the documentation in line with the code: user guides, comments, change notes.',
       'user  orchestrator  Manages Dranops as a whole: answers about projects, tickets and sessions, and proposes what to start. Never implements.',
       'user  master  Coordinates the instances working on the tickets of one feature, and is the user’s single contact for it. Never implements.',
+      'user  support  Helps the user handle a support request: guides the diagnosis and proposes the commands the user runs on servers or locally. Never runs a command itself.',
       'Create one with: dranops agent create <name> --proposed [--project <key>]',
     ]);
     await ok(ctx, 'agent', 'create', 'api-developer', '--project', 'API', '--proposed');
@@ -289,6 +290,7 @@ describe('agent list and proposals for the desktop app', () => {
       ['user', 'documenter'],
       ['user', 'orchestrator'],
       ['user', 'master'],
+      ['user', 'support'],
     ]);
     expect(proposals[0]).toMatchObject({
       reason: 'project',
