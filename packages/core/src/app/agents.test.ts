@@ -37,6 +37,7 @@ describe('missingAgents', () => {
       ...SKILL_AGENTS.map((name) => [USER, name, 'skill']),
       [USER, 'orchestrator', 'role'],
       [USER, 'master', 'role'],
+      [USER, 'support', 'role'],
     ]);
   });
 
@@ -63,22 +64,34 @@ describe('missingAgents', () => {
   });
 
   it('proposes the roles on the model given for each, leaving their tools to the launch', () => {
-    const roles = missingAgents([], [], 'en', { orchestrator: 'sonnet', master: 'haiku' }).filter(
-      (p) => p.reason === 'role',
-    );
+    const roles = missingAgents([], [], 'en', {
+      orchestrator: 'sonnet',
+      master: 'haiku',
+      support: 'opus',
+    }).filter((p) => p.reason === 'role');
     expect(roles.map((p) => [p.definition.name, p.definition.model])).toEqual([
       ['orchestrator', 'sonnet'],
       ['master', 'haiku'],
+      ['support', 'opus'],
     ]);
     // A definition that lists tools narrows the session's: Dranops' own would go.
     expect(roles.every((p) => p.definition.tools === undefined)).toBe(true);
+  });
+
+  it('proposes a support agent that only proposes commands, and never runs one', () => {
+    const support = (language: 'en' | 'fr') =>
+      missingAgents([], [], language).find((p) => p.definition.name === 'support')?.definition;
+    expect(support('en')?.prompt).toContain('propose_remote_command');
+    expect(support('en')?.prompt).toContain('You never run a command yourself.');
+    expect(support('fr')?.prompt).toContain('Tu ne lances jamais de commande toi-même.');
+    expect(support('fr')?.description).toBe(support('en')?.description);
   });
 
   it('proposes nothing that exists, wherever the name is', () => {
     const known = [
       agent('ops', { kind: 'project', projectId: 'p1' }),
       agent('ops2', { kind: 'project', projectId: 'p2' }),
-      ...[...SKILL_AGENTS, 'orchestrator', 'master'].map((name) => agent(name, USER)),
+      ...[...SKILL_AGENTS, 'orchestrator', 'master', 'support'].map((name) => agent(name, USER)),
     ];
     expect(missingAgents(projects, known, 'en')).toEqual([]);
   });

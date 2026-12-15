@@ -9,8 +9,11 @@ import {
   MAX_TICKET_BODY,
   reviewStep,
   stepPrompt,
+  supportPrompt,
   ticketPrompt,
 } from './prompts.js';
+import { HOST } from '../domain/environment.js';
+import type { SupportRequest } from '../domain/support.js';
 
 const rate: Ticket = {
   ref: { source: 'local', id: 'APP-1' },
@@ -292,6 +295,36 @@ describe('masterNoteLine', () => {
     );
     expect(masterNoteLine(['Renomme-le.'], 'fr')).toBe(
       'Le master de cette fonctionnalité a envoyé ces notes : Renomme-le.',
+    );
+  });
+});
+
+describe('supportPrompt', () => {
+  const request: SupportRequest = {
+    channel: 'email',
+    summary: 'Orders stay pending since this morning.',
+    ticket: 'HD-42',
+    target: 'production',
+    servers: ['app-1', 'db-1'],
+    sshSide: HOST,
+  };
+
+  it('gives the request and the SSH terminals at hand', () => {
+    expect(supportPrompt(request)).toBe(
+      'Support request received by email (ticket HD-42), about the production environment: Orders stay pending since this morning.\n\nSSH terminals open: app-1, db-1. Start by telling the user what you understand of the problem and what to check first, then propose the first command.',
+    );
+  });
+
+  it('says when only local commands are possible, in French too', () => {
+    const local: SupportRequest = {
+      channel: 'phone',
+      summary: request.summary,
+      target: 'production',
+      servers: [],
+      sshSide: HOST,
+    };
+    expect(supportPrompt(local, 'fr')).toBe(
+      'Demande de support reçue par téléphone, sur l’environnement production : Orders stay pending since this morning.\n\nAucun terminal SSH n’est ouvert : seules les commandes locales sont possibles. Commence par dire à l’utilisateur ce que tu comprends du problème et ce qu’il faut vérifier d’abord, puis propose la première commande.',
     );
   });
 });

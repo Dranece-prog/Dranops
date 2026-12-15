@@ -206,6 +206,37 @@ describe('instances collection', () => {
     ).toMatchObject({ ok: false });
   });
 
+  it('reads a support session with its request', () => {
+    const support = {
+      ...stored,
+      role: 'support',
+      support: {
+        channel: 'email',
+        summary: 'Orders stay pending',
+        ticket: 'HD-42',
+        target: 'production',
+        servers: ['app-1', 'deploy@db.example.com'],
+        sshSide: { kind: 'wsl', distro: 'Ubuntu' },
+      },
+    };
+    const text = JSON.stringify({ version: 4, items: [support] });
+    expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [support] });
+    const fax = { ...support, support: { ...support.support, channel: 'fax' } };
+    expect(
+      decodeCollection(instancesSpec, JSON.stringify({ version: 4, items: [fax] })),
+    ).toMatchObject({ ok: false, error: expect.stringContaining('channel') as string });
+  });
+
+  it('is refused by a build that reads instances without support', () => {
+    const older = { ...instancesSpec, version: 3 };
+    expect(
+      decodeCollection(
+        older,
+        encodeCollection(instancesSpec, [{ ...stored, role: 'support' } as unknown as Instance]),
+      ),
+    ).toMatchObject({ ok: false });
+  });
+
   it('is refused by a build that reads instances without roles', () => {
     const older = { ...instancesSpec, version: 2 };
     expect(
