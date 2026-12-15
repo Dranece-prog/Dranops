@@ -5,7 +5,14 @@ import type { Instance } from '../domain/instance.js';
 import type { Project } from '../domain/project.js';
 import type { Ticket } from '../domain/ticket.js';
 import { decodeCollection, encodeCollection, type CollectionSpec } from './collection.js';
-import { cardsSpec, instancesSpec, notesSpec, projectsSpec, ticketsSpec } from './collections.js';
+import {
+  cardsSpec,
+  instancesSpec,
+  notesSpec,
+  projectsSpec,
+  settingsSpec,
+  ticketsSpec,
+} from './collections.js';
 
 const project: Project = {
   id: 'p1',
@@ -227,6 +234,18 @@ describe('instances collection', () => {
     ).toMatchObject({ ok: false, error: expect.stringContaining('channel') as string });
   });
 
+  it('reads the clone a support session works in', () => {
+    const cloned = {
+      ...stored,
+      role: 'support',
+      supportClone: '/home/user/.dranops/worktrees/support/1a2b3c4d',
+    };
+    const text = JSON.stringify({ version: 5, items: [cloned] });
+    expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [cloned] });
+    const older = { ...instancesSpec, version: 4 };
+    expect(decodeCollection(older, text)).toMatchObject({ ok: false });
+  });
+
   it('is refused by a build that reads instances without support', () => {
     const older = { ...instancesSpec, version: 3 };
     expect(
@@ -305,5 +324,28 @@ describe('cards collection', () => {
     );
     const older = { ...cardsSpec, version: 1 };
     expect(decodeCollection(older, JSON.stringify({ version: 2, items: [card] })).ok).toBe(false);
+  });
+});
+
+describe('settings collection', () => {
+  it('reads the template that support sessions are cloned from, and the settings before it', () => {
+    const settings = {
+      language: 'fr',
+      supportTemplate: {
+        path: '/home/user/support-kb',
+        environment: { kind: 'wsl', distro: 'Ubuntu' },
+        prepare: './prepare.sh',
+      },
+    };
+    expect(
+      decodeCollection(settingsSpec, JSON.stringify({ version: 2, items: [settings] })),
+    ).toEqual({ ok: true, value: [settings] });
+    expect(
+      decodeCollection(settingsSpec, JSON.stringify({ version: 1, items: [{ language: 'en' }] })),
+    ).toEqual({ ok: true, value: [{ language: 'en' }] });
+    const noPath = { ...settings, supportTemplate: { environment: { kind: 'host' } } };
+    expect(
+      decodeCollection(settingsSpec, JSON.stringify({ version: 2, items: [noPath] })),
+    ).toMatchObject({ ok: false });
   });
 });
