@@ -219,6 +219,9 @@ export function realSource(options: {
         instances: costed.instances,
         quotas: quotaViews(allStatus, now),
         ...(costed.costs ? { costs: costed.costs } : {}),
+        ...(settings[0]?.quotaProbeMinutes !== undefined
+          ? { quotaProbeMinutes: settings[0].quotaProbeMinutes }
+          : {}),
         cards: cardViews(cards, shown),
         templates: templateViews(templates),
         models: [...MODELS],

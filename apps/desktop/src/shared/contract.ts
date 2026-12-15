@@ -294,6 +294,8 @@ export interface Overview {
   readonly quotas: readonly QuotaView[];
   /** Set once a cost was recorded. */
   readonly costs?: CostDaysView;
+  /** How often the quotas are probed when nothing newer reports them; never when absent. */
+  readonly quotaProbeMinutes?: number;
   /** Proposals from agents waiting for the user, oldest first. */
   readonly cards: readonly CardView[];
   /** Workflow templates: the shipped ones, then the user's. */

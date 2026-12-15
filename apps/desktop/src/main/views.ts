@@ -4,6 +4,7 @@ import {
   costByDay,
   costByInstance,
   formatEnvironment,
+  probeDue,
   quotaReadings,
   ticketCosts,
   type CostLedger,
@@ -434,4 +435,17 @@ export function withCosts(
       week: [0, 1, 2, 3, 4, 5, 6].reduce((s, d) => s + on(d), 0),
     },
   };
+}
+
+/** Whether the scheduled quota probe should run now (see `probeDue`). */
+export function quotaProbeDue(
+  overview: Pick<Overview, 'now' | 'quotas' | 'quotaProbeMinutes'>,
+  lastAttempt: string | undefined,
+): boolean {
+  const readings = overview.quotas.map((q) => ({
+    session: q.window,
+    ts: q.at,
+    fiveHour: { used: q.used ?? 0 },
+  }));
+  return probeDue(readings, overview.quotaProbeMinutes, overview.now, lastAttempt);
 }

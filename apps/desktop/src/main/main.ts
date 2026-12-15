@@ -72,7 +72,7 @@ import { runViews } from './service-views.js';
 import { ServiceRunner } from './services.js';
 import { demoTerminals, type Terminals } from './terminals.js';
 import { Workspace, type WorkspaceDeps } from './workspace.js';
-import { failedOverview, longestWait } from './views.js';
+import { failedOverview, longestWait, quotaProbeDue } from './views.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const demo = process.argv.includes('--demo') || process.env.DRANOPS_DEMO === '1';
@@ -369,6 +369,9 @@ function start(): void {
     notification.show();
   }
 
+  /** When the scheduled quota probe last ran, whatever came of it. */
+  let lastProbe: string | undefined;
+
   async function pass(): Promise<void> {
     try {
       const snapshot = await source.collect();
@@ -394,6 +397,20 @@ function start(): void {
     }
     push(win?.webContents, 'overview:update', latest);
     firstPass?.();
+    if (!demo && quotaProbeDue(latest, lastProbe)) {
+      lastProbe = latest.now;
+      // In the background: the command line is the probe's own process.
+      void (async () => {
+        found.node ??= await findAgentExecutable('node', []);
+        const access = {
+          node: found.node,
+          cli,
+          ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+        };
+        await runCli(access, ['usage', '--probe'], 150_000);
+        scheduler.trigger();
+      })();
+    }
     const instances = latest.instances;
     workspaceReady ??= (async () => {
       found.node = await findAgentExecutable('node', []);
