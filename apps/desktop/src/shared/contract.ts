@@ -240,6 +240,40 @@ export interface QuotaView {
   readonly at: string;
 }
 
+/** A reminder or a meeting the user wrote in the journal. */
+export interface JournalEntryView {
+  readonly id: string;
+  readonly day: string;
+  readonly kind: 'reminder' | 'meeting';
+  readonly text: string;
+  readonly done: boolean;
+}
+
+/** An instance as the journal names it; its key opens it when it is still listed. */
+export interface JournalInstanceView {
+  readonly label: string;
+  readonly key?: string;
+}
+
+/** The journal of a day: what was done, and for today what waits. */
+export interface JournalView {
+  readonly day: string;
+  readonly today: string;
+  readonly done: readonly (JournalInstanceView & {
+    readonly reports: readonly { readonly step: string; readonly outcome: string }[];
+    readonly gates: readonly { readonly step: string; readonly decision: string }[];
+    readonly notes: readonly string[];
+    readonly costUsd?: number;
+  })[];
+  readonly waiting?: {
+    readonly proposals: number;
+    readonly gates: readonly (JournalInstanceView & { readonly step: string })[];
+    readonly needsYou: readonly JournalInstanceView[];
+    readonly reminders: readonly JournalEntryView[];
+  };
+  readonly entries: readonly JournalEntryView[];
+}
+
 /** What sessions cost, at API prices, in US dollars, by the user's days. */
 export interface CostDaysView {
   readonly today: number;
