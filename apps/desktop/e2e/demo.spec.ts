@@ -80,7 +80,7 @@ test('every visible string comes from the translations', async () => {
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const value = node.textContent?.trim() ?? '';
         // Symbols on buttons that carry a translated label.
-        if (value === '' || /^[\s()·,+×⇹—↑↓]*$/.test(value)) continue;
+        if (value === '' || /^[\s()·,+×⇹—↑↓▶⋯]*$/.test(value)) continue;
         if (node.parentElement?.closest('[data-data]')) continue;
         if (!value.includes('⟦')) found.push(value);
       }
@@ -561,4 +561,26 @@ test('the services column leaves the instance its terminal and its actions, on a
   const box = await page.locator('.service-logs').boundingBox();
   // Five lines of output at least.
   expect(box?.height ?? 0).toBeGreaterThan(90);
+});
+
+test("opens a project's launch terminals together, each typing its command in turn", async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.instances button.row[data-key="demo-0001"]').click();
+  await page.getByRole('button', { name: "Project's terminals…" }).click();
+  const editor = page.getByRole('dialog', { name: 'Launch terminals of WEB' });
+  await expect(editor.locator('input').first()).toHaveValue('api');
+  await editor.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: "Start the project's terminals" }).click();
+  const tabs = page.locator('.terminals');
+  await expect(tabs).toContainText('api');
+  await expect(tabs).toContainText('web');
+  // The api terminal waits for port 5433, which the demo's tunnel serves, then types.
+  await page.locator('.terminals .tab', { hasText: 'api' }).first().click();
+  await expect(page.locator('.terminals [data-terminal^="shell-"] .xterm-rows')).toContainText(
+    'npm run api',
+    {
+      timeout: 10_000,
+    },
+  );
 });
