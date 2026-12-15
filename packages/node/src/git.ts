@@ -24,6 +24,8 @@ export interface RunOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Called with what the program wrote on stderr when it failed. */
   readonly onError?: (stderr: string) => void;
+  /** The folder it runs in; this process's own when absent. */
+  readonly cwd?: string;
 }
 
 /** Runs a program and resolves with its stdout, or undefined when it fails. */
@@ -40,6 +42,7 @@ export const execRunner: Runner = (program, args, options) =>
       encoding: 'buffer' as const,
       timeout: options?.timeoutMs ?? 0,
       ...(options?.env ? { env: options.env as NodeJS.ProcessEnv } : {}),
+      ...(options?.cwd !== undefined ? { cwd: options.cwd } : {}),
     };
     execFile(program, [...args], settings, (error, stdout, stderr) => {
       if (error) options?.onError?.(stderr.toString('utf8'));
