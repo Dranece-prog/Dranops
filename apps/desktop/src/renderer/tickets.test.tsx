@@ -110,6 +110,11 @@ describe('TicketPanel', () => {
     expect(shown).toContain('GH-1 Title GH-1 Review');
   });
 
+  it('shows what a ticket cost so far', () => {
+    const shown = panel(overview({ tickets: [ticket('GH-1', { costUsd: 2.5 })] }), 'WEB');
+    expect(shown).toContain('GH-1 Title GH-1 $2.50');
+  });
+
   it('marks a list older than a day, or never synced, and says why the last sync failed', () => {
     const stale = renderToStaticMarkup(
       <TicketPanel

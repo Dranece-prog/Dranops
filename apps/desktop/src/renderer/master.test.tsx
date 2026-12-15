@@ -39,6 +39,18 @@ describe('FeaturePanel', () => {
     expect(markup.indexOf('WEB-2 needs you')).toBeLessThan(markup.indexOf('WEB-1 is working'));
   });
 
+  it('says what the feature cost, its master and its children together', () => {
+    const costed: InstanceView = {
+      ...MASTER,
+      feature: { ...(MASTER.feature as NonNullable<InstanceView['feature']>), costUsd: 2.75 },
+    };
+    const markup = renderToStaticMarkup(<FeaturePanel instance={costed} t={en} onSelect={noop} />);
+    expect(markup).toContain('Cost so far: $2.75');
+    expect(
+      renderToStaticMarkup(<FeaturePanel instance={costed} t={fr} onSelect={noop} />),
+    ).toContain('Coût jusqu’ici : 2.75 $');
+  });
+
   it('speaks French', () => {
     const markup = renderToStaticMarkup(<FeaturePanel instance={MASTER} t={fr} onSelect={noop} />);
     expect(markup).toContain('WEB-2 vous attend : l’étape plan attend à sa porte');

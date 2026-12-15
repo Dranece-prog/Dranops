@@ -279,4 +279,28 @@ describe('quotas', () => {
       '5-hour window 42% used, resets in 2h 20m (read 1m ago) 7-day window reset since the last reading: usage not known (read 1h ago)',
     );
   });
+
+  it('adds the cost of today, yesterday and the last seven days, with or without quotas', () => {
+    const costs = { today: 0.75, yesterday: 2, week: 2.75 };
+    const line = 'Cost at API prices: today $0.75, yesterday $2.00, last 7 days $2.75';
+    const without = text(
+      renderToStaticMarkup(<Quotas overview={{ ...overview([]), costs }} t={en} />),
+    );
+    expect(without).toBe(
+      `No usage figures yet. They come from sessions started with Dranops. ${line}`,
+    );
+    const withQuota = text(
+      renderToStaticMarkup(
+        <Quotas
+          overview={{
+            ...overview([]),
+            costs,
+            quotas: [{ window: 'seven-day', expired: true, at: '2026-01-01T09:00:00.000Z' }],
+          }}
+          t={en}
+        />,
+      ),
+    );
+    expect(withQuota).toContain(`(read 1h ago) ${line}`);
+  });
 });
