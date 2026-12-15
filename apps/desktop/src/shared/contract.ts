@@ -96,6 +96,8 @@ export interface InstanceView {
   readonly status: SessionStatus;
   /** The tool asked about, the background tasks, the failure. */
   readonly detail?: string;
+  /** The ports its background tasks listen on, that answer from Windows. */
+  readonly ports?: readonly number[];
   readonly since?: string;
   readonly costUsd?: number;
   readonly contextPercent?: number;

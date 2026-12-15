@@ -78,6 +78,7 @@ export class ClaudeAdapter implements AgentAdapter {
     file: string | undefined,
     alive: boolean | 'unknown',
     declaredCwd?: string,
+    pids: readonly number[] = [],
   ): Promise<SessionFacts> {
     const tracked = file ? await this.track(file) : undefined;
     const state = tracked?.state ?? EMPTY_TRANSCRIPT;
@@ -90,6 +91,7 @@ export class ClaudeAdapter implements AgentAdapter {
       sessionId,
       environment: home.environment,
       alive,
+      ...(pids.length > 0 ? { pids } : {}),
       midTurn: isMidTurn(state),
       ...(cwd !== undefined ? { cwd } : {}),
       ...(state.title !== undefined ? { title: state.title } : {}),
@@ -116,10 +118,15 @@ export class ClaudeAdapter implements AgentAdapter {
       const declared = await readLiveSessions(home.dir);
       // One check for the whole environment: in WSL each call starts wsl.exe.
       const states = await home.processes.check(declared);
-      const byId = new Map<string, { cwd: string; states: (boolean | 'unknown')[] }>();
+      const byId = new Map<
+        string,
+        { cwd: string; states: (boolean | 'unknown')[]; pids: number[] }
+      >();
       declared.forEach((live, i) => {
-        const entry = byId.get(live.sessionId) ?? { cwd: live.cwd, states: [] };
-        entry.states.push(states[i] ?? 'unknown');
+        const entry = byId.get(live.sessionId) ?? { cwd: live.cwd, states: [], pids: [] };
+        const state = states[i] ?? 'unknown';
+        entry.states.push(state);
+        if (state === true) entry.pids.push(live.pid);
         byId.set(live.sessionId, entry);
       });
       const since = options.endedSince === undefined ? undefined : Date.parse(options.endedSince);
@@ -137,7 +144,7 @@ export class ClaudeAdapter implements AgentAdapter {
           const mtimeMs = file ? (await fsp.stat(file).catch(() => undefined))?.mtimeMs : undefined;
           if (since === undefined || mtimeMs === undefined || mtimeMs < since) continue;
         }
-        result.push(await this.facts(home, sessionId, file, alive, entry.cwd));
+        result.push(await this.facts(home, sessionId, file, alive, entry.cwd, entry.pids));
       }
       if (since !== undefined) {
         for (const t of await recentTranscripts(home.dir, since)) {

@@ -14,6 +14,8 @@ export interface SessionFacts {
   readonly gitBranch?: string;
   /** Whether the session's process is running; `unknown` when it cannot be checked. */
   readonly alive: boolean | 'unknown';
+  /** The ids of its live processes, on its side: what they started may serve a port. */
+  readonly pids?: readonly number[];
   /** A prompt was submitted and the turn it started has not ended. */
   readonly midTurn: boolean;
   /** The agent called a tool that asks the user something and has no answer yet. */

@@ -37,8 +37,11 @@ import {
   type Workflow,
 } from '@dranops/core';
 import {
+  distroTable,
   FileStore,
   hostProcesses,
+  hostTable,
+  probePort,
   readAllStatus,
   readSessionEvents,
   readSessionStatus,
@@ -53,6 +56,16 @@ import { parsePreview, startArgs } from './launch-choice.js';
 import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 import type { Snapshot, Source } from './source.js';
 import { serviceViews } from './service-views.js';
+import { servedPorts, type PortReaders } from './session-ports.js';
+
+/** Windows, or a running distribution, as the port probe reads it; nothing elsewhere yet. */
+const PORT_READERS: PortReaders = {
+  table: (side) => {
+    if (process.platform !== 'win32') return Promise.reject(new Error('Windows only.'));
+    return side === 'host' ? hostTable() : distroTable(side.slice('wsl:'.length));
+  },
+  probe: (port) => probePort(port),
+};
 import { openInTerminal, type TerminalAccess } from './terminal.js';
 import {
   cardViews,
@@ -158,8 +171,25 @@ export function realSource(options: {
         if (status) figures.set(f.sessionId, status);
       }
       const rows = sessionRows(facts, projects, seen, now, rules, instances, hooks, figures);
+      // The ports a session's background tasks serve: read only when one runs.
+      const serving = facts.flatMap((f) =>
+        (hooks.get(f.sessionId)?.background ?? 0) > 0 && f.pids !== undefined && f.alive === true
+          ? [{ sessionId: f.sessionId, environment: f.environment, pids: f.pids }]
+          : [],
+      );
+      const ports = await servedPorts(serving, PORT_READERS);
       const shown = withWorkflows(
-        withFeatures(listedRows(rows).map(instanceView), instances, workflows, now),
+        withFeatures(
+          listedRows(rows)
+            .map(instanceView)
+            .map((v) => {
+              const served = ports.get(v.sessionId);
+              return served !== undefined ? { ...v, ports: served } : v;
+            }),
+          instances,
+          workflows,
+          now,
+        ),
         workflows,
       );
       return {
