@@ -138,6 +138,7 @@ describe('agentArguments, roles', () => {
       'Grep',
       'mcp__dranops__propose_remote_command',
       'mcp__dranops__propose_local_command',
+      'mcp__dranops__card_status',
       'mcp__dranops__add_note',
       'mcp__dranops__list_notes',
     ]);

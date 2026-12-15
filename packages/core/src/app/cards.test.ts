@@ -38,6 +38,19 @@ describe('proposalCard', () => {
     expect(proposalCard('propose_ticket_sync', { reason: 'r' }, {}, 'c', NOW)?.kind).toBe('sync');
     expect(
       proposalCard(
+        'propose_remote_command',
+        { server: 'app-1', command: 'df -h', reason: 'r' },
+        {},
+        'c',
+        NOW,
+      ),
+    ).toMatchObject({ kind: 'command', proposal: { server: 'app-1', command: 'df -h' } });
+    expect(
+      proposalCard('propose_local_command', { command: 'ipconfig', reason: 'r' }, {}, 'c', NOW)
+        ?.kind,
+    ).toBe('command');
+    expect(
+      proposalCard(
         'propose_service',
         { name: 'Tunnel', command: 'ssh -N x', reason: 'r' },
         {},

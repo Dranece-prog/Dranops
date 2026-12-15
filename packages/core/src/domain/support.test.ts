@@ -111,10 +111,11 @@ describe('an SSH destination', () => {
 });
 
 describe('the support tools', () => {
-  it('are the proposals of commands and the notes, nothing of development', () => {
+  it('are the proposals of commands, their status and the notes, nothing of development', () => {
     expect(SUPPORT_TOOLS).toEqual([
       'propose_remote_command',
       'propose_local_command',
+      'card_status',
       'add_note',
       'list_notes',
     ]);

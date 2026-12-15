@@ -5,7 +5,7 @@ import type { Instance } from '../domain/instance.js';
 import type { Project } from '../domain/project.js';
 import type { Ticket } from '../domain/ticket.js';
 import { decodeCollection, encodeCollection, type CollectionSpec } from './collection.js';
-import { instancesSpec, notesSpec, projectsSpec, ticketsSpec } from './collections.js';
+import { cardsSpec, instancesSpec, notesSpec, projectsSpec, ticketsSpec } from './collections.js';
 
 const project: Project = {
   id: 'p1',
@@ -280,5 +280,30 @@ describe('notes collection', () => {
   it('reads the notes written before', () => {
     const text = JSON.stringify({ version: 1, items: [note] });
     expect(decodeCollection(notesSpec, text)).toEqual({ ok: true, value: [note] });
+  });
+});
+
+describe('cards collection', () => {
+  const card = {
+    id: 'c1',
+    kind: 'command',
+    state: 'waiting',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    instanceId: 's1',
+    reason: 'Read the worker log.',
+    proposal: { server: 'app-1', command: 'tail -n 50 worker.log', class: 'read' },
+  };
+
+  it('reads a command proposed by a support session, and the cards stored before', () => {
+    expect(decodeCollection(cardsSpec, JSON.stringify({ version: 2, items: [card] }))).toEqual({
+      ok: true,
+      value: [card],
+    });
+    const service = { ...card, kind: 'service', proposal: { name: 'api' } };
+    expect(decodeCollection(cardsSpec, JSON.stringify({ version: 1, items: [service] })).ok).toBe(
+      true,
+    );
+    const older = { ...cardsSpec, version: 1 };
+    expect(decodeCollection(older, JSON.stringify({ version: 2, items: [card] })).ok).toBe(false);
   });
 });

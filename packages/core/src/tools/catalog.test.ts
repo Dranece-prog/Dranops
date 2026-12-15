@@ -277,6 +277,32 @@ describe('the tool catalog', () => {
             "text",
           ],
         },
+        {
+          "kind": "propose",
+          "name": "propose_remote_command",
+          "properties": {
+            "command": "string",
+            "reason": "string",
+            "server": "string",
+          },
+          "required": [
+            "server",
+            "command",
+            "reason",
+          ],
+        },
+        {
+          "kind": "propose",
+          "name": "propose_local_command",
+          "properties": {
+            "command": "string",
+            "reason": "string",
+          },
+          "required": [
+            "command",
+            "reason",
+          ],
+        },
       ]
     `);
   });
@@ -366,5 +392,18 @@ describe('the service tools', () => {
     expect(propose?.inputSchema.properties.start?.enum).toEqual(['manual', 'startup']);
     expect(propose?.inputSchema.properties.secret_variables?.description).toContain('names only');
     expect(findTool('list_services')?.kind).toBe('read');
+  });
+});
+
+describe('the support tools', () => {
+  it('propose a command on a card, shown in full, for a server of the request or the local shell', () => {
+    const remote = findTool('propose_remote_command');
+    const local = findTool('propose_local_command');
+    expect([remote?.kind, local?.kind]).toEqual(['propose', 'propose']);
+    expect(remote?.inputSchema.required).toEqual(['server', 'command', 'reason']);
+    expect(local?.inputSchema.required).toEqual(['command', 'reason']);
+    expect(remote?.description).toContain('with a click');
+    expect(remote?.description).toContain('output and exit code');
+    expect(local?.description).toContain('own machine');
   });
 });
