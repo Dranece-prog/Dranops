@@ -1,7 +1,14 @@
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 
-import { parseEvents, parseStatusFile, type HookEvent, type StatusFile } from '@dranops/core';
+import {
+  parseCostLedger,
+  parseEvents,
+  parseStatusFile,
+  type CostLedger,
+  type HookEvent,
+  type StatusFile,
+} from '@dranops/core';
 
 const SAFE_ID = /^[A-Za-z0-9-]+$/;
 
@@ -56,6 +63,37 @@ export async function removeOldSessionFiles(
         // Another Dranops may have removed it first.
         await fsp.rm(file, { force: true }).catch(() => undefined);
       }
+    }
+  }
+}
+
+/** The cost ledgers the status line kept, one per session. */
+export async function readCostLedgers(dataDir: string): Promise<CostLedger[]> {
+  const folder = path.join(dataDir, 'costs');
+  const names = await fsp.readdir(folder).catch(() => [] as string[]);
+  const found: CostLedger[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue;
+    const text = await fsp.readFile(path.join(folder, name), 'utf8').catch(() => '');
+    const ledger = parseCostLedger(text);
+    if (ledger) found.push(ledger);
+  }
+  return found;
+}
+
+/** Removes the cost ledgers nothing has written for `maxAgeMs`. */
+export async function removeOldCostLedgers(
+  dataDir: string,
+  nowMs: number,
+  maxAgeMs: number,
+): Promise<void> {
+  const dir = path.join(dataDir, 'costs');
+  const names = await fsp.readdir(dir).catch(() => [] as string[]);
+  for (const name of names) {
+    const file = path.join(dir, name);
+    const stat = await fsp.stat(file).catch(() => undefined);
+    if (stat?.isFile() === true && nowMs - stat.mtimeMs > maxAgeMs) {
+      await fsp.rm(file, { force: true }).catch(() => undefined);
     }
   }
 }

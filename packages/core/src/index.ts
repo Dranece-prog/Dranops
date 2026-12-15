@@ -37,6 +37,7 @@ export * from './app/capture.js';
 export * from './app/workflow.js';
 export * from './app/rollup.js';
 export * from './app/workflow-recommend.js';
+export * from './app/costs.js';
 export * from './app/run-log.js';
 export * from './app/review-suggestions.js';
 export * from './app/cards.js';
