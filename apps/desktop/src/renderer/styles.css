@@ -510,6 +510,9 @@ button {
   flex-direction: column;
   gap: 10px;
   width: min(520px, 90vw);
+  /* A dialog taller than the window scrolls: its buttons stay within reach. */
+  max-height: 92vh;
+  overflow: auto;
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: 6px;
