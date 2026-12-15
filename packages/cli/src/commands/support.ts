@@ -19,6 +19,7 @@ import { roleAgents } from './agents.js';
 import { loadSettings } from './config.js';
 import { checkGivenId, short, startInstance } from './instances.js';
 import { checkEffort } from './roles.js';
+import { newSupportClone } from './support-clone.js';
 
 export const SUPPORT_USAGE = [
   'dranops support start --channel <chat|ticket|phone|email> --summary <text> --target <environment> [--ticket <id>] [--server <ssh destination>]... [--ssh-side host|wsl:<distro>] [--model <m>] [--effort <level>] [--id <uuid>]',
@@ -67,35 +68,44 @@ async function supportStart(args: readonly string[], ctx: Context): Promise<void
   const request = checked.request;
   if (values.id !== undefined) await checkGivenId(ctx, values.id);
   const id = values.id ?? ctx.newId();
-  const cwd = await ctx.freeFolder(id.slice(0, 8));
+  // A clone of the support template when one is set; an empty folder otherwise.
+  const clone = await newSupportClone(ctx, id);
+  const cwd = clone?.path ?? (await ctx.freeFolder(id.slice(0, 8)));
   const now = ctx.now();
   const instance: Instance = {
     id,
     projectIds: [],
     sessionIds: [ctx.newId()],
-    environment: HOST,
+    environment: clone?.environment ?? HOST,
     cwd,
     state: 'active',
     createdAt: now,
     lastSeenAt: now,
     role: 'support',
     support: request,
+    ...(clone !== undefined ? { supportClone: clone.path } : {}),
   };
   const { language } = await loadSettings(ctx);
   const agents = await roleAgents(ctx, 'support');
   ctx.io.out(
     `Support ${short(id)} starting in ${cwd}, for "${request.summary}" on ${request.target}: it proposes commands, and never runs one.`,
   );
-  await startInstance(ctx, instance, {
-    mode: 'start',
-    sessionId: instance.sessionIds[0] ?? '',
-    role: 'support',
-    agent: ROLE_AGENTS.support,
-    ...(values.model !== undefined ? { model: values.model } : {}),
-    ...(values.effort !== undefined ? { effort: values.effort } : {}),
-    ...(agents !== undefined ? { agents } : {}),
-    prompt: supportPrompt(request, language),
-  });
+  try {
+    await startInstance(ctx, instance, {
+      mode: 'start',
+      sessionId: instance.sessionIds[0] ?? '',
+      role: 'support',
+      agent: ROLE_AGENTS.support,
+      ...(values.model !== undefined ? { model: values.model } : {}),
+      ...(values.effort !== undefined ? { effort: values.effort } : {}),
+      ...(agents !== undefined ? { agents } : {}),
+      prompt: supportPrompt(request, language),
+    });
+  } catch (error) {
+    // A session that could not start leaves no clone behind.
+    if (clone !== undefined) await ctx.git(clone.environment).removeClone(clone.path);
+    throw error;
+  }
 }
 
 export async function supportCommand(args: readonly string[], ctx: Context): Promise<void> {

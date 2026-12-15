@@ -33,6 +33,7 @@ import {
   verificationNote,
   verifiedSpec,
   worktreeRefusal,
+  underRoot,
   worktreeSegments,
   type BranchPlan,
   type Environment,
@@ -62,6 +63,7 @@ import {
 import { definedAgentNames, roleAgents, sessionAgent, unseenAgents } from './agents.js';
 import { allTemplates, findTemplate, runWorkflow, workflowFor } from './workflow.js';
 import { loadSettings } from './config.js';
+import { removeSupportClone, restoreSupportClone } from './support-clone.js';
 
 export const INSTANCE_USAGE = [
   'dranops start [--workflow <template> [--mode <step>=auto|human]... [--step-model <step>=<model>]...] [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
@@ -239,10 +241,6 @@ interface PreparedFolder {
 }
 
 /** A path under a worktree root, with the root's own separator. */
-function underRoot(root: string, segments: readonly string[]): string {
-  const sep = root.includes('\\') ? '\\' : '/';
-  return [root.replace(/[\\/]+$/, ''), ...segments].join(sep);
-}
 
 /**
  * The instance still on a ticket, to resume rather than start again. The
@@ -967,6 +965,7 @@ export async function resumeInstance(
   // Refused before anything is made again.
   unwrap(transition(instance, 'resume', { running, now: ctx.now() }));
   await restoreWorktrees(ctx, instance);
+  await restoreSupportClone(ctx, instance);
   if (!(await folderExists(ctx, instance.environment, instance.cwd))) {
     throw new CommandError(`The folder is gone: ${instance.cwd}`);
   }
@@ -1008,7 +1007,10 @@ export async function putAsideCommand(
   const running = isRunning(instance, facts);
   // Refused before any worktree is touched.
   unwrap(transition(instance, action, { running, now: ctx.now() }));
-  if (action === 'archive') await removeWorktrees(ctx, instance, picked.force);
+  if (action === 'archive') {
+    await removeWorktrees(ctx, instance, picked.force);
+    await removeSupportClone(ctx, instance, picked.force);
+  }
   const moved = await change(ctx, instance.id, (current) =>
     unwrap(transition(followed(current, facts, ctx.now()), action, { running, now: ctx.now() })),
   );
@@ -1020,6 +1022,7 @@ export async function forgetCommand(args: readonly string[], ctx: Context): Prom
   const { instance, facts } = await sync(ctx, picked.instance);
   unwrap(canForget(instance, isRunning(instance, facts)));
   await removeWorktrees(ctx, instance, picked.force);
+  await removeSupportClone(ctx, instance, picked.force);
   await remove(ctx, instance.id);
   ctx.io.out(`Forgot instance ${label(instance)}. The agent's own files are untouched.`);
 }
