@@ -130,119 +130,121 @@ export function ServiceDetail({
   const wait = waitText(service, t);
   return (
     <section className="service-detail" aria-label={service.name}>
-      <h2>
-        <span className={`indicator health-${healthOf(run)}`} aria-hidden="true" />{' '}
-        <Data>{service.name}</Data>
-      </h2>
-      <p className={run?.health === 'failing' ? 'service-reason' : 'muted'}>
-        {serviceLine(run, t)}
-      </p>
-      <dl>
-        <dt>{t('service.command')}</dt>
-        <dd>
-          <code>
-            <Data>{service.command}</Data>
-          </code>
-        </dd>
-        <dt>{t('service.side')}</dt>
-        <dd>
-          <Data>{service.side}</Data>
-          {service.projectKey !== undefined && (
+      <div className="service-summary">
+        <h2>
+          <span className={`indicator health-${healthOf(run)}`} aria-hidden="true" />{' '}
+          <Data>{service.name}</Data>
+        </h2>
+        <p className={run?.health === 'failing' ? 'service-reason' : 'muted'}>
+          {serviceLine(run, t)}
+        </p>
+        <dl>
+          <dt>{t('service.command')}</dt>
+          <dd>
+            <code>
+              <Data>{service.command}</Data>
+            </code>
+          </dd>
+          <dt>{t('service.side')}</dt>
+          <dd>
+            <Data>{service.side}</Data>
+            {service.projectKey !== undefined && (
+              <>
+                {' · '}
+                <Data>{service.projectKey}</Data>
+              </>
+            )}
+          </dd>
+          {service.port !== undefined && (
             <>
-              {' · '}
-              <Data>{service.projectKey}</Data>
+              <dt>{t('service.port')}</dt>
+              <dd>
+                <Data>{service.port}</Data>
+              </dd>
             </>
           )}
-        </dd>
-        {service.port !== undefined && (
-          <>
-            <dt>{t('service.port')}</dt>
-            <dd>
-              <Data>{service.port}</Data>
-            </dd>
-          </>
+          {service.variables.length > 0 && (
+            <>
+              <dt>{t('service.variables')}</dt>
+              <dd>
+                {service.variables.map((v) => (
+                  <div key={v.name}>
+                    <code>
+                      <Data>
+                        {v.secret === true
+                          ? `${v.name} (${t('service.secret')})`
+                          : `${v.name}=${v.value ?? ''}`}
+                      </Data>
+                    </code>
+                  </div>
+                ))}
+              </dd>
+            </>
+          )}
+        </dl>
+        {wait !== undefined && <p className="muted">{wait}</p>}
+        {service.projectMissing === true && (
+          <p className="service-reason">{t('service.project-missing')}</p>
         )}
-        {service.variables.length > 0 && (
-          <>
-            <dt>{t('service.variables')}</dt>
-            <dd>
-              {service.variables.map((v) => (
-                <div key={v.name}>
-                  <code>
-                    <Data>
-                      {v.secret === true
-                        ? `${v.name} (${t('service.secret')})`
-                        : `${v.name}=${v.value ?? ''}`}
-                    </Data>
-                  </code>
-                </div>
-              ))}
-            </dd>
-          </>
-        )}
-      </dl>
-      {wait !== undefined && <p className="muted">{wait}</p>}
-      {service.projectMissing === true && (
-        <p className="service-reason">{t('service.project-missing')}</p>
-      )}
-      <div className="actions">
-        {active ? (
+        <div className="actions">
+          {active ? (
+            <button
+              type="button"
+              onClick={() => {
+                actions.stop(service.id);
+              }}
+            >
+              {t('service.stop')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                actions.start(service.id);
+              }}
+            >
+              {t('service.start')}
+            </button>
+          )}
+          {active && (
+            <button
+              type="button"
+              onClick={() => {
+                actions.restart(service.id);
+              }}
+            >
+              {t('service.restart')}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
-              actions.stop(service.id);
+              actions.edit(service.id);
             }}
           >
-            {t('service.stop')}
+            {t('service.edit')}
           </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              actions.start(service.id);
-            }}
-          >
-            {t('service.start')}
-          </button>
-        )}
-        {active && (
-          <button
-            type="button"
-            onClick={() => {
-              actions.restart(service.id);
-            }}
-          >
-            {t('service.restart')}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            actions.edit(service.id);
-          }}
-        >
-          {t('service.edit')}
-        </button>
-        {removing ? (
-          <button
-            type="button"
-            className="action danger"
-            onClick={() => {
-              actions.remove(service.id);
-            }}
-          >
-            {t('service.remove-confirm')}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              setRemoving(true);
-            }}
-          >
-            {t('service.remove')}
-          </button>
-        )}
+          {removing ? (
+            <button
+              type="button"
+              className="action danger"
+              onClick={() => {
+                actions.remove(service.id);
+              }}
+            >
+              {t('service.remove-confirm')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setRemoving(true);
+              }}
+            >
+              {t('service.remove')}
+            </button>
+          )}
+        </div>
       </div>
       {logs}
     </section>

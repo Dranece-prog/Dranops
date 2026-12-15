@@ -888,8 +888,16 @@ button {
   margin: 0;
 }
 
+.service-detail .service-summary {
+  flex: 0 1 auto;
+  max-height: 35%;
+  overflow-y: auto;
+}
+
+/* The logs take what the summary leaves, and stay in view. */
 .service-logs {
-  min-height: 160px;
+  flex: 1;
+  min-height: 0;
 }
 
 .service-editor .variable-row {
