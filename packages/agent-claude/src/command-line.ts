@@ -9,7 +9,6 @@ export function isEffortLevel(value: string): value is (typeof EFFORT_LEVELS)[nu
 
 /** What a read-only step may use: reading files, and Dranops' tools. */
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
-/** What a role that only reads may use: reading files, and handing work to sub-agents. */
 /**
  * A coordinator reads, delegates, and finds Dranops' tools: without the tool
  * search, a first message sent while Dranops' server still connects finds
@@ -26,7 +25,8 @@ const CHEAPEST_MODEL = 'haiku';
  * Arguments for the agent CLI, passed to it as a list (no shell, so no quoting).
  * `--mcp-config`, `--allowedTools` and `--add-dir` take several values, so they
  * come after every other option, and `--` ends the options before the prompt. The user's own
- * tool servers stay: Dranops' is added, never the only one.
+ * tool servers stay, Dranops' added to them, except for a role that only
+ * reads: it gets Dranops' alone.
  */
 export function agentArguments(request: LaunchRequest): string[] {
   const args: string[] = [
