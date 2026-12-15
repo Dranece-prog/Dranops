@@ -21,6 +21,7 @@ import type { TerminalLayout } from '../app/layouts.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
 import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
+import { DAY_PATTERN, JOURNAL_ENTRY_KINDS, type JournalEntry } from '../domain/journal.js';
 import { HEALTH_KINDS, SERVICE_START_MODES, type Service } from '../domain/service.js';
 import type { LaunchSet } from '../domain/launch-set.js';
 import { INSTANCE_ROLES } from '../domain/role.js';
@@ -524,5 +525,24 @@ export const launchSetsSpec: CollectionSpec<LaunchSet> = {
       terminals: arrayOf(isLaunchTerminal),
       updatedAt: isNonEmptyString,
     }),
+  ),
+};
+
+export const journalSpec: CollectionSpec<JournalEntry> = {
+  name: 'journal',
+  version: 1,
+  migrations: {},
+  validate: validator<JournalEntry>(
+    object(
+      {
+        id: isNonEmptyString,
+        day: matches(DAY_PATTERN),
+        kind: isOneOf([...JOURNAL_ENTRY_KINDS]),
+        text: isNonEmptyString,
+        createdAt: isNonEmptyString,
+        doneAt: isNonEmptyString,
+      },
+      ['doneAt'],
+    ),
   ),
 };
