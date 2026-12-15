@@ -27,7 +27,9 @@ class FakeTerminals implements Terminals {
   }
   replay(id: string) {
     return Promise.resolve(
-      this.opened.has(id) ? { text: this.outputs.get(id) ?? '', seq: 1, cols: 100 } : undefined,
+      this.opened.has(id)
+        ? { text: this.outputs.get(id) ?? '', seq: 1, cols: 100, rows: 30 }
+        : undefined,
     );
   }
   write(id: string, data: string) {
@@ -109,7 +111,8 @@ function setup(
       cliCalls.push(args);
       return Promise.resolve(options.cli?.(args) ?? { ok: true });
     },
-    screenText: (output, cols) => Promise.resolve(`${String(cols)}: ${output}`),
+    screenText: (output, size) =>
+      Promise.resolve(`${String(size.cols)}x${String(size.rows)}: ${output}`),
     newId: () => {
       ids += 1;
       return `id-${String(ids)}`;
@@ -521,7 +524,7 @@ describe('Workspace', () => {
     await t.workspace.saveTails();
     await t.workspace.saveTails();
     t.flush();
-    expect(t.stored()[0]?.shells[0]?.tail).toBe('PS> echo café\ncafé\n100: PS C:\\work>');
+    expect(t.stored()[0]?.shells[0]?.tail).toBe('PS> echo café\ncafé\n100x30: PS C:\\work>');
   });
 
   it('keeps the end of each shell output, as plain text', async () => {
@@ -531,7 +534,7 @@ describe('Workspace', () => {
     t.terminals.outputs.set('shell-id-1', 'PS C:\\work> git status');
     await t.workspace.saveTails();
     t.flush();
-    expect(t.stored()[0]?.shells[0]?.tail).toBe('100: PS C:\\work> git status');
+    expect(t.stored()[0]?.shells[0]?.tail).toBe('100x30: PS C:\\work> git status');
     expect(t.last()?.instances.a?.shells[0]?.previous).toBeUndefined();
   });
 

@@ -102,7 +102,7 @@ describe('ptyHost', () => {
       { type: 'data', id: 't1', data: 'ab', seq: 1 },
       { type: 'data', id: 't1', data: 'c', seq: 2 },
     ]);
-    expect(host.replay('t1')).toEqual({ text: 'abc', seq: 2, cols: spec.cols });
+    expect(host.replay('t1')).toEqual({ text: 'abc', seq: 2, cols: spec.cols, rows: spec.rows });
   });
 
   it('replays only what was sent, so a later batch is neither lost nor doubled', () => {
@@ -111,7 +111,7 @@ describe('ptyHost', () => {
     ptys[0]?.say('sent');
     flush();
     ptys[0]?.say(' pending');
-    expect(host.replay('t1')).toEqual({ text: 'sent', seq: 1, cols: spec.cols });
+    expect(host.replay('t1')).toEqual({ text: 'sent', seq: 1, cols: spec.cols, rows: spec.rows });
     flush();
     expect(events.at(-1)).toEqual({ type: 'data', id: 't1', data: ' pending', seq: 2 });
   });
@@ -138,6 +138,8 @@ describe('ptyHost', () => {
       [120, 30],
       [1, 1],
     ]);
+    // A replay is drawn at the size the terminal has now.
+    expect(host.replay('t1')).toMatchObject({ cols: 1, rows: 1 });
   });
 
   it('reports the end once, after the last output, and keeps the output to replay', () => {
@@ -149,7 +151,13 @@ describe('ptyHost', () => {
       { type: 'data', id: 't1', data: 'bye', seq: 1 },
       { type: 'exit', id: 't1', code: 3 },
     ]);
-    expect(host.replay('t1')).toEqual({ text: 'bye', seq: 1, cols: spec.cols, exitCode: 3 });
+    expect(host.replay('t1')).toEqual({
+      text: 'bye',
+      seq: 1,
+      cols: spec.cols,
+      rows: spec.rows,
+      exitCode: 3,
+    });
     host.resize('t1', 100, 40);
     expect(ptys[0]?.sizes).toEqual([]);
   });
