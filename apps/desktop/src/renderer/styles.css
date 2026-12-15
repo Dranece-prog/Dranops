@@ -840,6 +840,66 @@ button {
   margin: 6px 0;
 }
 
+/* Support: a track apart from development, and a support session's request. */
+.track-support {
+  margin-top: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.support-panel .servers {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+
+.support-panel .servers li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+/* A proposed command, shown whole: what one click types is what the user read. */
+pre.command {
+  margin: 4px 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--bg);
+  font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* A command that changes something stands out, on its card and once run. */
+.tag.writes {
+  color: var(--needs);
+  font-weight: 600;
+}
+
+.support-runs ul {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+
+.support-runs .run {
+  margin: 6px 0;
+  padding-left: 8px;
+  border-left: 3px solid var(--line);
+}
+
+.support-runs .run.writes {
+  border-left-color: var(--needs);
+}
+
+/* The secret filter is off: said for as long as it is. */
+.support-runs .warning {
+  color: var(--needs);
+  font-weight: 600;
+}
+
 /* Services: an indicator per service, red with its reason when it fails. */
 .services ul {
   list-style: none;

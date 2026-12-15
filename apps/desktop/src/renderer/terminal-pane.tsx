@@ -15,6 +15,7 @@ export function TerminalPane({
   api,
   wsl,
   t,
+  onSendSelection,
 }: {
   readonly id: string;
   readonly views: TerminalViews;
@@ -22,6 +23,8 @@ export function TerminalPane({
   /** The program runs in WSL: dropped files are given as Linux paths. */
   readonly wsl: boolean;
   readonly t: Translate;
+  /** Given for a support session's terminals: sends the selection to the session. */
+  readonly onSendSelection?: (text: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [searching, setSearching] = useState(false);
@@ -113,6 +116,17 @@ export function TerminalPane({
         >
           {t('terminal.clear')}
         </button>
+        {onSendSelection && (
+          <button
+            type="button"
+            className="tool"
+            onClick={() => {
+              onSendSelection(views.selection(id));
+            }}
+          >
+            {t('support.send-selection')}
+          </button>
+        )}
       </div>
       <div
         className="terminal-pane"

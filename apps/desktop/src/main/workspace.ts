@@ -10,6 +10,7 @@ import {
   closeShell,
   emptyLayout,
   layoutOf,
+  isSshDestination,
   parseEnvironment,
   pinShell,
   sessionClosed,
@@ -66,11 +67,16 @@ export interface WorkspaceDeps {
       | { readonly ok: false; readonly error: Message };
     /** A shell in this folder, on this side (`host` or `wsl:<distro>`). */
     shell(environment: string, cwd: string): Program;
+    /** An SSH terminal to this server, run on this side. */
+    ssh(environment: string, server: string): Program;
   };
   /** Runs `dranops <args>` without a terminal. */
   readonly runCli: (args: string[]) => Promise<Outcome>;
   /** The lines an output shows on a screen this wide. */
-  readonly screenText: (output: string, cols: number) => Promise<string>;
+  readonly screenText: (
+    output: string,
+    size: { readonly cols: number; readonly rows?: number },
+  ) => Promise<string>;
   readonly newId: () => string;
   readonly timers: Timers;
   readonly push: (view: WorkspaceView) => void;
@@ -117,7 +123,10 @@ export class Workspace {
   private layouts: TerminalLayout[] = [];
   private readonly sessions = new Map<string, Session>();
   /** Shell terminal id → its instance and shell. */
-  private readonly shells = new Map<string, { key: string; shellId: string; running: boolean }>();
+  private readonly shells = new Map<
+    string,
+    { key: string; shellId: string; running: boolean; ssh?: string }
+  >();
   /** What reopened shells showed before the restart, by shell id. */
   private readonly previous = new Map<string, string>();
   private views = new Map<string, InstanceView>();
@@ -159,7 +168,7 @@ export class Workspace {
       const waits = (await this.stoppedDistro(shell.environment)) !== undefined;
       const started = waits
         ? { ok: true }
-        : await this.startShell(instanceId, shell.id, shell.environment, shell.cwd);
+        : await this.startShell(instanceId, shell.id, shell.environment, shell.cwd, shell.ssh);
       if (started.ok && shell.tail !== undefined && shell.tail !== '') {
         this.previous.set(shell.id, shell.tail);
       }
@@ -179,6 +188,7 @@ export class Workspace {
         delete session.launchLabel;
         if (session.running) this.change(key, sessionOpened);
         changed = true;
+        if (view.support !== undefined) void this.openSshTerminals(key, view.support.servers);
       }
       if (!session.ready && session.running && !DOWN.has(view.status)) {
         this.markReady(session);
@@ -196,7 +206,8 @@ export class Workspace {
         this.publish();
         return;
       }
-      const cwd = cwdFromOutput(event.data);
+      // An SSH terminal reports the server's folders, not one to reopen in.
+      const cwd = shell.ssh === undefined ? cwdFromOutput(event.data) : undefined;
       if (cwd !== undefined) {
         this.change(shell.key, (l) => shellMoved(l, shell.shellId, cwd));
         this.publish();
@@ -253,7 +264,7 @@ export class Workspace {
         // An ended shell keeps its terminal for reading until it starts again.
         this.deps.terminals.close(shellTerminal(shell.id));
         this.shells.delete(shellTerminal(shell.id));
-        await this.startShell(key, shell.id, shell.environment, shell.cwd);
+        await this.startShell(key, shell.id, shell.environment, shell.cwd, shell.ssh);
       }
       this.publish();
     }
@@ -336,6 +347,79 @@ export class Workspace {
     return { ok: true, terminalId: shellTerminal(shellId) };
   }
 
+  /** Opens an SSH terminal to one of a support request's servers, on the request's side. */
+  async openSsh(
+    key: string,
+    server: string,
+  ): Promise<{ ok: true; terminalId: string } | { ok: false; error: Message }> {
+    const support = this.views.get(key)?.support;
+    const environment = support ? parseEnvironment(support.sshSide) : undefined;
+    if (
+      !support ||
+      !environment ||
+      !support.servers.includes(server) ||
+      !isSshDestination(server)
+    ) {
+      return { ok: false, error: { key: 'error.gone' } };
+    }
+    await this.announceStart(support.sshSide);
+    const shellId = this.deps.newId();
+    const cwd = '~';
+    const outcome = await this.startShell(key, shellId, environment, cwd, server);
+    if (!outcome.ok) return outcome;
+    this.change(key, (l) =>
+      addShell(l, { id: shellId, name: server, ssh: server, cwd, environment }),
+    );
+    this.publish();
+    return { ok: true, terminalId: shellTerminal(shellId) };
+  }
+
+  /** The running SSH terminal of a session's server; one is opened when there is none. */
+  async sshTerminal(
+    key: string,
+    server: string,
+  ): Promise<{ terminalId: string; opened: boolean } | undefined> {
+    for (const [terminalId, shell] of this.shells) {
+      if (shell.key === key && shell.ssh === server && shell.running) {
+        return { terminalId, opened: false };
+      }
+    }
+    const opened = await this.openSsh(key, server);
+    return opened.ok ? { terminalId: opened.terminalId, opened: true } : undefined;
+  }
+
+  /**
+   * A running terminal in a session's own folder, for a local command; one is
+   * opened when there is none. Its side says which shell it runs.
+   */
+  async localTerminal(
+    key: string,
+  ): Promise<{ terminalId: string; opened: boolean; environment: string } | undefined> {
+    const environment = this.views.get(key)?.place?.environment;
+    if (environment === undefined) return undefined;
+    for (const [terminalId, shell] of this.shells) {
+      if (shell.key === key && shell.ssh === undefined && shell.running) {
+        return { terminalId, opened: false, environment };
+      }
+    }
+    const opened = await this.openShell(key);
+    return opened.ok ? { terminalId: opened.terminalId, opened: true, environment } : undefined;
+  }
+
+  /** A new support session's SSH terminals, the first shown beside it. */
+  private async openSshTerminals(key: string, servers: readonly string[]): Promise<void> {
+    let first: string | undefined;
+    for (const server of servers) {
+      const opened = await this.openSsh(key, server);
+      if (!opened.ok) {
+        this.deps.notice(opened.error);
+        continue;
+      }
+      first ??= opened.terminalId.slice('shell-'.length);
+    }
+    if (first !== undefined) this.pin(key, first);
+  }
+
   closeShell(key: string, shellId: string): void {
     const terminalId = shellTerminal(shellId);
     this.deps.terminals.close(terminalId);
@@ -360,7 +444,7 @@ export class Workspace {
     for (const [terminalId, shell] of this.shells) {
       const replay = await this.deps.terminals.replay(terminalId);
       if (replay === undefined) continue;
-      const now = await this.deps.screenText(replay.text, replay.cols);
+      const now = await this.deps.screenText(replay.text, replay);
       // What came before the last restart stays, under what this shell has shown since.
       const before = this.previous.get(shell.shellId);
       const text =
@@ -412,6 +496,7 @@ export class Workspace {
             id: s.id,
             terminalId,
             ...(s.name !== undefined ? { name: s.name } : {}),
+            ...(s.ssh !== undefined ? { ssh: s.ssh } : {}),
             cwd: s.cwd,
             running: this.shells.get(terminalId)?.running === true,
             ...(previous !== undefined ? { previous } : {}),
@@ -530,15 +615,24 @@ export class Workspace {
     shellId: string,
     environment: { kind: string; distro?: string },
     cwd: string,
+    ssh?: string,
   ): Promise<Outcome> {
     const side = environment.kind === 'wsl' ? `wsl:${environment.distro ?? ''}` : 'host';
-    const program = this.deps.programs.shell(side, cwd);
+    if (ssh !== undefined && !isSshDestination(ssh))
+      return { ok: false, error: { key: 'error.gone' } };
+    const program =
+      ssh !== undefined ? this.deps.programs.ssh(side, ssh) : this.deps.programs.shell(side, cwd);
     const terminalId = shellTerminal(shellId);
     const opened = await this.deps.terminals.open(terminalId, this.spec(program));
     if (!opened.ok) {
       return { ok: false, error: { key: 'error.terminal', params: { reason: opened.error } } };
     }
-    this.shells.set(terminalId, { key, shellId, running: true });
+    this.shells.set(terminalId, {
+      key,
+      shellId,
+      running: true,
+      ...(ssh !== undefined ? { ssh } : {}),
+    });
     return { ok: true };
   }
 

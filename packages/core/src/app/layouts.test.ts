@@ -135,4 +135,25 @@ describe('terminal layouts', () => {
       decodeCollection(layoutsSpec, '{"version":1,"items":[{"instanceId":"i1","shells":[]}]}').ok,
     ).toBe(false);
   });
+
+  it('keeps the server of an SSH terminal, and reads layouts stored before SSH terminals', () => {
+    const layout = addShell(emptyLayout('i1'), {
+      id: 'a',
+      name: 'app-1',
+      ssh: 'app-1',
+      cwd: '~',
+      environment: HOST,
+    });
+    expect(decodeCollection(layoutsSpec, encodeCollection(layoutsSpec, [layout]))).toEqual({
+      ok: true,
+      value: [layout],
+    });
+    const before = { instanceId: 'i1', shells: [], active: 'session', sessionOpen: false };
+    expect(decodeCollection(layoutsSpec, JSON.stringify({ version: 1, items: [before] }))).toEqual({
+      ok: true,
+      value: [before],
+    });
+    const older = { ...layoutsSpec, version: 1 };
+    expect(decodeCollection(older, encodeCollection(layoutsSpec, [layout])).ok).toBe(false);
+  });
 });

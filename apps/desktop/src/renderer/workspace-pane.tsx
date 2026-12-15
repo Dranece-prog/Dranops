@@ -28,6 +28,9 @@ export interface TerminalActions {
   closeShell(key: string, shellId: string): void;
   show(key: string, tab: string): void;
   pin(key: string, shellId: string | undefined): void;
+  /** Sends text selected in a support session's SSH terminal to the session. */
+  /** No server: the selection comes from a local terminal of the session. */
+  sendSelection(key: string, server: string | undefined, text: string): void;
 }
 
 /** What a refused archive or forget would lose, and the choice to go on or not. */
@@ -130,6 +133,15 @@ export function TerminalsPanel({
   const active = terminals?.active ?? 'session';
   const pinned = shells.find((s) => s.id === terminals?.pinned);
   const shown = shells.find((s) => s.id === active);
+  /** A support session's terminals, its servers' and its local ones, send what the user selects. */
+  const sendsSelection = (ssh: string | undefined) =>
+    instance.role === 'support'
+      ? {
+          onSendSelection: (text: string) => {
+            act.sendSelection(key, ssh, text);
+          },
+        }
+      : {};
   const running = session?.running === true;
   const busy = running ? t('error.session-running') : undefined;
 
@@ -286,7 +298,14 @@ export function TerminalsPanel({
         <div className="terminal-body">
           {!shown.running && <p className="muted terminal-note">{t('shell.ended')}</p>}
           <Previous text={shown.previous} t={t} />
-          <TerminalPane id={shown.terminalId} views={views} api={api} wsl={shellWsl} t={t} />
+          <TerminalPane
+            id={shown.terminalId}
+            views={views}
+            api={api}
+            wsl={shellWsl}
+            t={t}
+            {...sendsSelection(shown.ssh)}
+          />
         </div>
       ) : session ? (
         <div className={pinned ? 'terminal-body split' : 'terminal-body'}>
@@ -300,7 +319,14 @@ export function TerminalsPanel({
           {pinned && (
             <div className="terminal-column">
               <Previous text={pinned.previous} t={t} />
-              <TerminalPane id={pinned.terminalId} views={views} api={api} wsl={shellWsl} t={t} />
+              <TerminalPane
+                id={pinned.terminalId}
+                views={views}
+                api={api}
+                wsl={shellWsl}
+                t={t}
+                {...sendsSelection(pinned.ssh)}
+              />
             </div>
           )}
         </div>

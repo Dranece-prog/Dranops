@@ -162,3 +162,44 @@ describe('cardService', () => {
     expect(markup).toContain('orchestrator');
   });
 });
+
+describe('a command card', () => {
+  const command = (proposal: CardView['proposal']): CardView => ({
+    id: 'card-9',
+    kind: 'command',
+    createdAt: '2026-01-01T10:00:00.000Z',
+    from: 'HD-42 · Orders stay pending',
+    fromRole: 'support',
+    reason: 'Restart the worker: the queue is stuck.',
+    proposal,
+  });
+
+  it('shows the whole command, where it runs, and marks one that changes something', () => {
+    const markup = renderToStaticMarkup(
+      <CardsStrip
+        cards={[command({ server: 'app-1', command: 'systemctl restart worker', class: 'write' })]}
+        t={en}
+        onReview={noop}
+        onReject={noop}
+      />,
+    );
+    expect(markup).toContain('<pre class="command" data-data="">systemctl restart worker</pre>');
+    expect(markup).toContain('Changes something');
+    expect(markup).toContain('class="tag writes"');
+    expect(markup).toContain('Run in app-1');
+    expect(markup).not.toContain('class: write');
+  });
+
+  it('says a command only reads, and names the local shell', () => {
+    const markup = renderToStaticMarkup(
+      <CardsStrip
+        cards={[command({ command: 'ipconfig /all', class: 'read' })]}
+        t={en}
+        onReview={noop}
+        onReject={noop}
+      />,
+    );
+    expect(markup).toContain('Reads only');
+    expect(markup).toContain('Run in Local shell');
+  });
+});

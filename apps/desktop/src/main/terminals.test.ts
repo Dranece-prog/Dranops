@@ -42,6 +42,16 @@ describe('demo terminals', () => {
     expect(spawned.calls).toEqual([]);
   });
 
+  it('answer a line with what the demo gives for it', async () => {
+    const terminals = demoTerminals(
+      () => undefined,
+      (line) => (line === 'ls' ? 'a.txt\r\n' : undefined),
+    );
+    await terminals.open('t1', spec);
+    terminals.write('t1', 'ls\r');
+    expect((await terminals.replay('t1'))?.text).toBe('> ls\r\na.txt\r\n> ');
+  });
+
   it('forget a closed terminal', async () => {
     const terminals = demoTerminals(() => undefined);
     await terminals.open('t1', spec);

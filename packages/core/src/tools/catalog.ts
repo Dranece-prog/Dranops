@@ -296,6 +296,36 @@ export const TOOLS: readonly ToolDefinition[] = [
     { child: CHILD, text: text('The note, for the child to act on.') },
     ['child', 'text'],
   ),
+  tool(
+    'propose_remote_command',
+    'propose',
+    'For a support session: proposes one command to run on a server of the support request, in its SSH terminal. The user sees the whole command and runs it with a click; nothing runs before. Its output and exit code come back to you in this session when the user sends them, secrets masked.',
+    {
+      server: text('The server, as the support request names it.'),
+      command: text(
+        'The whole command, for a POSIX shell (bash, sh, zsh): one at a time, nothing that waits for input or takes the whole screen.',
+      ),
+      reason: REASON,
+    },
+    ['server', 'command', 'reason'],
+  ),
+  tool(
+    'propose_local_command',
+    'propose',
+    "For a support session: proposes one command to run on the user's own machine, in a local shell of the session. The user sees the whole command and runs it with a click; nothing runs before. Its output and exit code come back to you in this session when the user sends them, secrets masked.",
+    {
+      command: text('The whole command, for the local shell: one at a time.'),
+      reason: REASON,
+    },
+    ['command', 'reason'],
+  ),
+  tool(
+    'read_result',
+    'read',
+    'For a support session: reads what the user sent you, a command’s output and exit code or text the user selected in a terminal, secrets masked. Dranops tells you in this session when the user sends something, with its id.',
+    { result: text('The id Dranops gave: a card’s id, or that of text the user sent.') },
+    ['result'],
+  ),
 ];
 
 export function findTool(name: string): ToolDefinition | undefined {

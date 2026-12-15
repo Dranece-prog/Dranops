@@ -112,6 +112,41 @@ describe('agentArguments, roles', () => {
     },
   );
 
+  it("gives a support session the reading tools and Dranops' support tools only", () => {
+    const args = agentArguments({
+      mode: 'start',
+      sessionId: ID,
+      role: 'support',
+      agent: 'support',
+      mcpConfig: 'm.json',
+    });
+    expect(args).toEqual([
+      '--session-id',
+      ID,
+      '--agent',
+      'support',
+      '--permission-mode',
+      'dontAsk',
+      '--mcp-config',
+      'm.json',
+      '--strict-mcp-config',
+      '--tools',
+      'Read,Glob,Grep,Agent,ToolSearch',
+      '--allowedTools',
+      'Read',
+      'Glob',
+      'Grep',
+      'mcp__dranops__propose_remote_command',
+      'mcp__dranops__propose_local_command',
+      'mcp__dranops__card_status',
+      'mcp__dranops__read_result',
+      'mcp__dranops__add_note',
+      'mcp__dranops__list_notes',
+    ]);
+    for (const tool of WRITING) expect(args.join(' ')).not.toContain(tool);
+    expect(args).not.toContain('mcp__dranops');
+  });
+
   it('keeps a reading role read only, whatever permissions it is given', () => {
     const args = agentArguments({
       mode: 'resume',

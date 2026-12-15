@@ -28,6 +28,8 @@ import {
   readSessionEvents,
   removeOldSessionFiles,
   resolveDataDir,
+  runInTerminal,
+  shellCommand,
   runningDistros,
   wslGit,
   wslHome,
@@ -93,6 +95,14 @@ process.exitCode = await run(process.argv.slice(2), {
         : undefined,
     ),
   ),
+  runVisible: (environment, folder, command) => {
+    const run = shellCommand(environment, folder, command, process.platform);
+    // A command inside a distribution is placed there by wsl.exe: it starts from home here.
+    return runInTerminal(run.program, run.args, {
+      cwd: run.cwd ?? os.homedir(),
+      env: process.env,
+    });
+  },
   launch: hostLaunch(dataDir),
   tools: {
     agent: (environment, wslAgent) =>

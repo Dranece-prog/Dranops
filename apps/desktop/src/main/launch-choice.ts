@@ -2,9 +2,15 @@
 // line takes them. The window is not trusted: anything else is dropped.
 
 import { isEffortLevel } from '@dranops/agent-claude';
-import { isJobScope, isStepMode } from '@dranops/core';
+import {
+  formatEnvironment,
+  isJobScope,
+  isStepMode,
+  parseEnvironment,
+  type SupportTemplate,
+} from '@dranops/core';
 
-import type { LaunchChoice, StartPreviewView } from '../shared/contract.js';
+import type { LaunchChoice, StartPreviewView, SupportTemplateView } from '../shared/contract.js';
 
 const text = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
@@ -25,6 +31,23 @@ const stepPairs = (v: unknown, mode: boolean): string[] | undefined =>
 
 const nonEmpty = (list: string[] | undefined) =>
   list !== undefined && list.length > 0 ? list : undefined;
+
+/** A support request's fields, as texts: the command line checks them. */
+function supportRequest(raw: unknown): LaunchChoice['support'] {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const v = raw as Record<string, unknown>;
+  const ticket = text(v.ticket);
+  return {
+    channel: text(v.channel) ?? '',
+    summary: text(v.summary) ?? '',
+    ...(ticket !== undefined ? { ticket } : {}),
+    target: text(v.target) ?? '',
+    servers: texts(v.servers) ?? [],
+    sshSide: text(v.sshSide) ?? 'host',
+  };
+}
+
+const ROLES = new Set(['orchestrator', 'master', 'support']);
 
 export function cleanChoice(raw: unknown): LaunchChoice {
   const v = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
@@ -47,9 +70,13 @@ export function cleanChoice(raw: unknown): LaunchChoice {
     modes: nonEmpty(stepPairs(v.modes, true)),
     stepModels: nonEmpty(stepPairs(v.stepModels, false)),
     master: text(v.master),
-    role: v.role === 'orchestrator' || v.role === 'master' ? v.role : undefined,
+    role:
+      typeof v.role === 'string' && ROLES.has(v.role)
+        ? (v.role as NonNullable<LaunchChoice['role']>)
+        : undefined,
     feature: text(v.feature),
     tickets: texts(v.tickets),
+    support: v.role === 'support' ? supportRequest(v.support) : undefined,
   };
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }
@@ -102,6 +129,24 @@ export function commandArgs(id: string, choice: LaunchChoice): string[] {
         id,
         ...tuning,
       ];
+    case 'support': {
+      const r = choice.support;
+      return [
+        'support',
+        'start',
+        `--channel`,
+        r?.channel ?? '',
+        `--summary=${r?.summary ?? ''}`,
+        ...(r?.ticket !== undefined ? [`--ticket=${r.ticket}`] : []),
+        `--target=${r?.target ?? ''}`,
+        ...(r?.servers ?? []).map((s) => `--server=${s}`),
+        '--ssh-side',
+        r?.sshSide ?? 'host',
+        '--id',
+        id,
+        ...tuning,
+      ];
+    }
     default:
       return ['start', '--id', id, ...startArgs(choice)];
   }
@@ -161,4 +206,43 @@ export function parsePreview(out: string): StartPreviewView | undefined {
     isTexts(v.warnings) &&
     isTexts(v.blockers);
   return ok ? (v as unknown as StartPreviewView) : undefined;
+}
+
+/**
+ * The command line that sets the support template, from what the window sent;
+ * undefined clears it. Undefined for anything that is no template: the
+ * command line checks the folder itself.
+ */
+export function templateArgs(raw: unknown): string[] | undefined {
+  if (raw === undefined) return ['config', 'support-template', '--clear'];
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { path, side, prepare } = raw as Record<string, unknown>;
+  if (typeof path !== 'string' || typeof side !== 'string') return undefined;
+  const folder = path.trim();
+  const environment = parseEnvironment(side);
+  // A path starting with "-" would be read as an option.
+  if (folder === '' || folder.startsWith('-') || environment === undefined) return undefined;
+  const command = typeof prepare === 'string' ? prepare.trim() : '';
+  return [
+    'config',
+    'support-template',
+    folder,
+    '--environment',
+    formatEnvironment(environment),
+    ...(command !== '' ? [`--prepare=${command}`] : []),
+  ];
+}
+
+/** The support template as the window shows it; nothing when none is set. */
+export function supportTemplateView(template: SupportTemplate | undefined): {
+  supportTemplate?: SupportTemplateView;
+} {
+  if (template === undefined) return {};
+  return {
+    supportTemplate: {
+      path: template.path,
+      side: formatEnvironment(template.environment),
+      ...(template.prepare !== undefined ? { prepare: template.prepare } : {}),
+    },
+  };
 }

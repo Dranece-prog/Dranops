@@ -1,7 +1,7 @@
 // The one contract between the main process and the window. Both sides import
 // these types; the preload script only forwards the channels listed here.
 
-import type { Language, SessionStatus } from '@dranops/core';
+import type { Language, SecretKind, SessionStatus } from '@dranops/core';
 
 import type { MessageKey } from './i18n.js';
 
@@ -121,10 +121,24 @@ export interface InstanceView {
   readonly place?: { readonly environment: string; readonly path: string };
   /** The workflow it follows, if any. */
   readonly workflow?: WorkflowView;
-  /** A session that coordinates: it reads and proposes, and never changes a file. */
-  readonly role?: 'orchestrator' | 'master';
+  /** A session that coordinates or supports: it reads and proposes, and never changes a file. */
+  readonly role?: 'orchestrator' | 'master' | 'support';
   /** What a master groups, and where each of its children stands. */
   readonly feature?: FeatureView;
+  /** A support session's request. */
+  readonly support?: SupportView;
+}
+
+/** A support request, as a support session's detail shows it. */
+export interface SupportView {
+  readonly channel: 'chat' | 'ticket' | 'phone' | 'email';
+  readonly summary: string;
+  readonly ticket?: string;
+  readonly target: string;
+  /** The servers its SSH terminals connect to. */
+  readonly servers: readonly string[];
+  /** Where its SSH terminals run: `host` or `wsl:<distro>`. */
+  readonly sshSide: string;
 }
 
 export interface FeatureChildView {
@@ -226,22 +240,32 @@ export interface QuotaView {
 /** A proposal from an agent, waiting for the user. */
 export interface CardView {
   readonly id: string;
-  readonly kind: 'dispatch' | 'agent' | 'sync' | 'workflow' | 'service';
+  readonly kind: 'dispatch' | 'agent' | 'sync' | 'workflow' | 'service' | 'command';
   readonly createdAt: string;
   /** The instance that proposed it, as the list shows it. */
   readonly from?: string;
   /** Its key in the list, when it is listed. */
   readonly fromKey?: string;
   /** Set when a session that coordinates proposed it; what a master proposes starts as its child. */
-  readonly fromRole?: 'orchestrator' | 'master';
+  readonly fromRole?: 'orchestrator' | 'master' | 'support';
   readonly reason: string;
   /** The tool's arguments, as the agent gave them. */
   readonly proposal: Readonly<Record<string, string | readonly string[]>>;
 }
 
+/** The folder support sessions are cloned from, as the settings name it. */
+export interface SupportTemplateView {
+  readonly path: string;
+  /** `host` or `wsl:<distro>`. */
+  readonly side: string;
+  readonly prepare?: string;
+}
+
 export interface Overview {
   readonly now: string;
   readonly language: Language;
+  /** Set when support sessions work in a clone of a template. */
+  readonly supportTemplate?: SupportTemplateView;
   readonly demo: boolean;
   /** Translated text is marked, for the test that finds text bypassing `t()`. */
   readonly pseudo: boolean;
@@ -275,8 +299,9 @@ export interface TerminalReplay {
   readonly text: string;
   /** Output batches numbered up to this one are in the text; later ones come as events. */
   readonly seq: number;
-  /** The width its output was drawn for. */
+  /** The size its output was drawn for. */
   readonly cols: number;
+  readonly rows: number;
   /** Set once the program has ended. */
   readonly exitCode?: number;
 }
@@ -293,8 +318,10 @@ export interface InstanceTerminals {
   readonly shells: readonly {
     readonly id: string;
     readonly terminalId: string;
-    /** A launch terminal's name. */
+    /** A launch terminal's name, or an SSH terminal's server. */
     readonly name?: string;
+    /** For an SSH terminal: the server it connects to. */
+    readonly ssh?: string;
     /** The folder the shell is in. */
     readonly cwd: string;
     readonly running: boolean;
@@ -351,11 +378,20 @@ export interface LaunchChoice {
   readonly stepModels?: readonly string[];
   /** The master whose child this start is. */
   readonly master?: string;
-  /** A session that coordinates, instead of an instance that works. */
-  readonly role?: 'orchestrator' | 'master';
+  /** A session that coordinates or supports, instead of an instance that works. */
+  readonly role?: 'orchestrator' | 'master' | 'support';
   /** A master's feature, and the tickets it groups. */
   readonly feature?: string;
   readonly tickets?: readonly string[];
+  /** A support request, as its form fills it; the command line checks it. */
+  readonly support?: {
+    readonly channel: string;
+    readonly summary: string;
+    readonly ticket?: string;
+    readonly target: string;
+    readonly servers: readonly string[];
+    readonly sshSide: string;
+  };
 }
 
 /** Where a start would put each project, and on which branch. */
@@ -456,6 +492,32 @@ export type Outcome =
       readonly force?: true;
     };
 
+/** A secret the filter masked: its kind and line, never the secret. */
+export interface MaskedView {
+  readonly kind: SecretKind;
+  readonly line: number;
+}
+
+/** A command the user ran from a support session's card, as its panel shows it. */
+export interface RunView {
+  readonly card: string;
+  /** Undefined for a command run in the session's own folder. */
+  readonly server?: string;
+  readonly command: string;
+  readonly writes: boolean;
+  /** Set once its result went to the session. */
+  readonly sent?: {
+    readonly exitCode: number;
+    readonly masked: readonly MaskedView[];
+    readonly filtered: boolean;
+  };
+}
+
+/** The answer to a send: what the filter masked, or why nothing was sent. */
+export type SendOutcome =
+  | { readonly ok: true; readonly masked: readonly MaskedView[]; readonly filtered: boolean }
+  | { readonly ok: false; readonly error: Message };
+
 /** A service's definition as the window shows it: secret variables by name only. */
 export interface ServiceView {
   readonly id: string;
@@ -530,6 +592,11 @@ export interface Invokes {
   /** The key of the instance waiting the longest for the user, if any. */
   'instance:longest-wait': { args: []; result: string | undefined };
   'settings:language': { args: [language: Language]; result: Outcome };
+  /** Sets the support template through the command line, which checks it; undefined clears it. */
+  'settings:support-template': {
+    args: [template: SupportTemplateView | undefined];
+    result: Outcome;
+  };
   'workspace:get': { args: []; result: WorkspaceView };
   /** Remembers a ticket list's filter: `*` or a project key. */
   'tickets:filter': { args: [scope: string, text: string]; result: Outcome };
@@ -603,7 +670,21 @@ export interface Invokes {
     result: Outcome;
   };
   'shell:open': { args: [key: string]; result: Outcome };
+  /** Opens an SSH terminal to one of a support request's servers. */
+  'shell:open-ssh': { args: [key: string, server: string]; result: Outcome };
   'shell:close': { args: [key: string, shellId: string]; result: undefined };
+  /** Types a command card's command in its server's SSH terminal: the user's click. */
+  'command:run': { args: [cardId: string]; result: Outcome };
+  /** Sends a run's output and exit code to its session, filtered unless the user turned it off. */
+  'command:send': { args: [cardId: string, filtered: boolean]; result: SendOutcome };
+  /** Sends text the user selected in an SSH terminal to its session. */
+  'command:send-text': {
+    /** No server: the selection comes from a local terminal of the session. */
+    args: [key: string, server: string | undefined, text: string, filtered: boolean];
+    result: SendOutcome;
+  };
+  /** The commands run from a session's cards. */
+  'command:runs': { args: [key: string]; result: readonly RunView[] };
   /** Shows a tab: `session` or a shell's id. */
   'layout:show': { args: [key: string, tab: string]; result: undefined };
   /** Pins a shell beside the session; undefined unpins. */
@@ -668,6 +749,7 @@ export const INVOKE_CHANNELS = [
   'instance:open-terminal',
   'instance:longest-wait',
   'settings:language',
+  'settings:support-template',
   'terminal:attach',
   'terminal:write',
   'terminal:resize',
@@ -695,7 +777,12 @@ export const INVOKE_CHANNELS = [
   'instance:stop-session',
   'instance:lifecycle',
   'shell:open',
+  'shell:open-ssh',
   'shell:close',
+  'command:run',
+  'command:send',
+  'command:send-text',
+  'command:runs',
   'layout:show',
   'layout:pin',
   'launch:dismiss',

@@ -2,7 +2,12 @@ import os from 'node:os';
 
 import { describe, expect, it } from 'vitest';
 
-import { runInTerminal } from './run-in-terminal.js';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import path from 'node:path';
+
+import { HOST, wsl } from '@dranops/core';
+
+import { runInTerminal, shellCommand } from './run-in-terminal.js';
 
 describe('runInTerminal', () => {
   const where = { cwd: os.tmpdir(), env: { ...process.env, DRANOPS_INSTANCE: 'i-1' } };
@@ -33,5 +38,64 @@ describe('runInTerminal', () => {
 
   it('fails when the program cannot start', async () => {
     await expect(runInTerminal('dranops-no-such-program', [], where)).rejects.toThrow();
+  });
+});
+
+describe('shellCommand', () => {
+  it('runs a user command in the shell of its side, in its folder', () => {
+    expect(
+      shellCommand(wsl('Ubuntu'), '/home/user/c 1', 'npm ci && ./prepare.sh', 'win32'),
+    ).toEqual({
+      program: 'wsl.exe',
+      args: [
+        '-d',
+        'Ubuntu',
+        '--cd',
+        '/home/user/c 1',
+        '--exec',
+        'bash',
+        '-lc',
+        'npm ci && ./prepare.sh',
+      ],
+    });
+    expect(shellCommand(HOST, 'C:\\c', './prepare.ps1', 'win32')).toEqual({
+      program: 'powershell.exe',
+      args: [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        './prepare.ps1\n$dranopsOk = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $dranopsOk) { exit 1 }',
+      ],
+      cwd: 'C:\\c',
+    });
+    expect(shellCommand(HOST, '/c', 'make prepare', 'linux')).toEqual({
+      program: '/bin/sh',
+      args: ['-c', 'make prepare'],
+      cwd: '/c',
+    });
+  });
+
+  it('gives a host command its folder, and its exit code back', async () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'dranops-prepare-'));
+    try {
+      const node = JSON.stringify(process.execPath);
+      const run = shellCommand(
+        HOST,
+        folder,
+        `${process.platform === 'win32' ? '& ' : ''}${node} -e "require('fs').writeFileSync('ran.txt', 'x'); process.exit(3)"`,
+        process.platform,
+      );
+      await expect(
+        runInTerminal(run.program, run.args, {
+          cwd: run.cwd ?? folder,
+          env: process.env,
+          detached: true,
+        }),
+      ).resolves.toBe(3);
+      expect(existsSync(path.join(folder, 'ran.txt'))).toBe(true);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

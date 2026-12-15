@@ -1,7 +1,14 @@
 import { HOST, wsl } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
-import { cwdFromOutput, launchArgs, serviceProgram, shellProgram } from './shells.js';
+import {
+  captureShell,
+  cwdFromOutput,
+  launchArgs,
+  serviceProgram,
+  shellProgram,
+  sshProgram,
+} from './shells.js';
 
 describe('shellProgram', () => {
   it('runs PowerShell on Windows, the newer one when installed, reporting its folder', () => {
@@ -39,6 +46,31 @@ describe('shellProgram', () => {
     expect(program.args[7]).toContain(']7;file://');
     // wsl.exe runs from a Windows folder; the shell then goes to --cd.
     expect(program.cwd).toBe('C:\\Users\\user');
+  });
+});
+
+describe('sshProgram', () => {
+  it("runs the user's OpenSSH on Windows, with the server as its one argument", () => {
+    expect(sshProgram(HOST, 'deploy@app-1', { platform: 'win32', home: 'C:\\Users\\u' })).toEqual({
+      file: 'ssh.exe',
+      args: ['deploy@app-1'],
+      cwd: 'C:\\Users\\u',
+    });
+    expect(sshProgram(HOST, 'app-1', { platform: 'linux', home: '/home/u' })).toEqual({
+      file: 'ssh',
+      args: ['app-1'],
+      cwd: '/home/u',
+    });
+  });
+
+  it("runs the distribution's ssh, with its keys and configuration, from its home", () => {
+    expect(sshProgram(wsl('Ubuntu'), 'app-1', { platform: 'win32', home: 'C:\\Users\\u' })).toEqual(
+      {
+        file: 'wsl.exe',
+        args: ['-d', 'Ubuntu', '--cd', '~', '--exec', 'ssh', 'app-1'],
+        cwd: 'C:\\Users\\u',
+      },
+    );
   });
 });
 
@@ -175,5 +207,14 @@ describe('serviceProgram', () => {
     });
     // The values stay in the environment: none is on the command line.
     expect(program.args.join(' ')).not.toContain('fabricated-token');
+  });
+});
+
+describe('captureShell', () => {
+  it('names the shell a local terminal runs: bash in a distribution, PowerShell on Windows', () => {
+    expect(captureShell('wsl:Ubuntu', 'win32')).toBe('posix');
+    expect(captureShell('host', 'win32')).toBe('powershell');
+    expect(captureShell('host', 'linux')).toBe('posix');
+    expect(captureShell('host', 'darwin')).toBe('posix');
   });
 });

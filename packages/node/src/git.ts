@@ -72,6 +72,12 @@ export interface GitProbe {
   removeWorktree(root: string, place: string, force: boolean): Promise<Result<void>>;
   /** The files the branch changed since `base`, and the lines it added; undefined when git cannot say. */
   diff(root: string, base: string): Promise<ChangeSummary | undefined>;
+  /** A local clone of `source` at `place`, with its leading folders; it shares the source's objects. */
+  clone(source: string, place: string): Promise<Result<void>>;
+  /** Removes a clone: only a folder that is the root of a repository. */
+  removeClone(place: string): Promise<Result<void>>;
+  /** Commits on local branches that no remote branch has, as `<sha> <subject>`; undefined when gone. */
+  unpushedCommits(place: string): Promise<string[] | undefined>;
 }
 
 /** The added lines of a `git diff --unified=0`, without the file headers. */
@@ -199,6 +205,8 @@ interface Side {
   resolve(root: string, relative: string): string;
   /** Modification times, in milliseconds, of those files that exist. */
   mtimes(paths: readonly string[]): Promise<number[]>;
+  /** Removes a folder and all it holds; whether it is gone. */
+  removeFolder(folder: string): Promise<boolean>;
 }
 
 const firstLine = (text: string): string => lines(text)[0] ?? '';
@@ -359,6 +367,39 @@ function gitProbe(side: Side): GitProbe {
       const out = await git(['-C', place, 'status', '--porcelain=v1']);
       return out === undefined ? undefined : lines(out);
     },
+    async clone(source, place) {
+      let why = '';
+      const out = await git(['clone', '--quiet', '--', source, place], {
+        onError: (stderr) => {
+          why = stderr;
+        },
+      });
+      return out === undefined
+        ? fail(`Could not clone ${source} into ${place}: ${lastLine(why) || 'git refused'}`)
+        : ok(undefined);
+    },
+    async removeClone(place) {
+      const top = await git(['-C', place, 'rev-parse', '--show-toplevel']);
+      const root = top === undefined ? undefined : side.normaliseRoot(firstLine(top));
+      if (root !== side.resolve(place, '.')) {
+        return fail(`Not the root of a clone, so nothing was removed: ${place}`);
+      }
+      return (await side.removeFolder(place))
+        ? ok(undefined)
+        : fail(`Could not remove the clone ${place}.`);
+    },
+    async unpushedCommits(place) {
+      const out = await git([
+        '-C',
+        place,
+        'log',
+        '--format=%h %s',
+        '--branches',
+        '--not',
+        '--remotes',
+      ]);
+      return out === undefined ? undefined : lines(out);
+    },
     async removeWorktree(root, place, force) {
       let why = '';
       const out = await git(
@@ -417,6 +458,11 @@ export function hostGit(
     normaliseRoot: (printed) => path.resolve(printed),
     resolve: (root, relative) => path.resolve(root, relative),
     mtimes,
+    removeFolder: (folder) =>
+      fsp.rm(folder, { recursive: true, force: true, maxRetries: 3 }).then(
+        () => true,
+        () => false,
+      ),
   });
 }
 
@@ -441,6 +487,8 @@ export function wslGit(distro: string, run: Runner = execRunner): GitProbe {
       ),
     normaliseRoot: (printed) => printed,
     resolve: (root, relative) => path.posix.resolve(root, relative),
+    removeFolder: async (folder) =>
+      (await run('wsl.exe', ['-d', distro, '-e', 'rm', '-rf', '--', folder])) !== undefined,
     async mtimes(paths) {
       if (paths.length === 0) return [];
       // A missing file makes stat exit with an error but the others are still printed.

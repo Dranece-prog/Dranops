@@ -23,7 +23,7 @@ import {
   roleDefinition,
   toWslUnc,
   type AgentDefinition,
-  type CoordinatorRole,
+  type InstanceRole,
   type DefinitionPlace,
   type Environment,
   type KnownAgent,
@@ -152,7 +152,7 @@ export async function sessionAgent(
  */
 export async function roleAgents(
   ctx: Context,
-  role: CoordinatorRole,
+  role: InstanceRole,
 ): Promise<Record<string, LaunchAgent> | undefined> {
   const name = ROLE_AGENTS[role];
   const userFolder = await ctx.definitions.userFolder(HOST);

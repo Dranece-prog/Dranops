@@ -46,6 +46,15 @@ export interface Git {
   /** `git status --porcelain` lines of a worktree; undefined when it is gone. */
   worktreeChanges(place: string): Promise<string[] | undefined>;
   removeWorktree(root: string, place: string, force: boolean): Promise<Result<void>>;
+  /** A local clone of a repository, its own `.git` sharing the source's objects. */
+  clone(source: string, place: string): Promise<Result<void>>;
+  /**
+   * Removes a clone made with `clone`: only a folder that is the root of a
+   * repository, so that a wrong path removes nothing.
+   */
+  removeClone(place: string): Promise<Result<void>>;
+  /** Commits on no branch of the clone's origin, one line each: lost if the clone goes. */
+  unpushedCommits(place: string): Promise<string[] | undefined>;
   /** The files the branch changed since `base`, and the lines it added. */
   diff(root: string, base: string): Promise<ChangeSummary | undefined>;
 }
@@ -93,6 +102,8 @@ export interface Context {
   /** Resolves a user-given path against `cwd`; undefined when it is not an existing folder. */
   readonly existingFolder: (p: string) => Promise<string | undefined>;
   readonly agent: AgentAdapter;
+  /** Runs a user's command in this terminal, in a folder of that side; its exit code. */
+  readonly runVisible: (environment: Environment, cwd: string, command: string) => Promise<number>;
   /** Runs the agent CLI in this terminal until the user leaves it. */
   readonly launch: (request: LaunchRequest, where: LaunchPlace) => Promise<Result<number>>;
   /** What is installed where the agent CLI runs; each answer is undefined when not found. */

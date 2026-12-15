@@ -71,6 +71,10 @@ export interface TestContext extends Context {
   readonly gitCalls: string[];
   /** Free sessions' folders made so far. */
   readonly freeFolders: string[];
+  /** Commands run in the terminal, as "<environment> <cwd>: <command>". */
+  readonly prepared: string[];
+  /** Clone path → its commits on no branch of its origin. */
+  readonly unpushed: Map<string, string[]>;
   /** Worktree path → its `git status --porcelain` lines; clean when absent. */
   readonly worktreeChanges: Map<string, string[]>;
   /** Folder → size in bytes, for `worktree list`. */
@@ -162,6 +166,8 @@ export interface TestSetup {
   readonly launchError?: string;
   /** Exit code of the launched agent CLI (0 by default). */
   readonly launchExit?: number;
+  /** Exit code of the commands run in the terminal (0 by default). */
+  readonly prepareExit?: number;
   /** Agent definition files present at the start, by path. */
   readonly agentFiles?: Readonly<Record<string, string>>;
 }
@@ -181,6 +187,7 @@ export function testContext({
   distros = [],
   launchError,
   launchExit = 0,
+  prepareExit = 0,
   events = {},
   clockStep = 0,
   statusFiles = {},
@@ -231,6 +238,24 @@ export function testContext({
             ? [...(worktreeChanges.get(place) ?? [])]
             : undefined,
         ),
+      clone: (source, place) => {
+        const failure = gitFailures[`${env} ${source}`];
+        if (failure !== undefined) return Promise.resolve(fail(failure));
+        gitCalls.push(`${env} ${source}: clone ${place}`);
+        known.add(seenFromHost(environment, place));
+        return Promise.resolve(ok(undefined));
+      },
+      removeClone: (place) => {
+        gitCalls.push(`${env}: remove clone ${place}`);
+        known.delete(seenFromHost(environment, place));
+        return Promise.resolve(ok(undefined));
+      },
+      unpushedCommits: (place) =>
+        Promise.resolve(
+          known.has(seenFromHost(environment, place))
+            ? [...(unpushed.get(place) ?? [])]
+            : undefined,
+        ),
       removeWorktree: (root, place, force) => {
         gitCalls.push(`${env} ${root}: worktree remove ${place}${force ? ' --force' : ''}`);
         known.delete(seenFromHost(environment, place));
@@ -249,6 +274,8 @@ export function testContext({
   const eventsNow: Record<string, readonly HookEvent[]> = { ...events };
   const gitCalls: string[] = [];
   const worktreeChanges = new Map<string, string[]>();
+  const unpushed = new Map<string, string[]>();
+  const prepared: string[] = [];
   const folderSizes = new Map<string, number>();
   const launches: TestContext['launches'] = [];
   const ghCalls: string[] = [];
@@ -272,6 +299,12 @@ export function testContext({
     },
     gitCalls,
     worktreeChanges,
+    unpushed,
+    prepared,
+    runVisible: (environment, cwd, command) => {
+      prepared.push(`${formatEnvironment(environment)} ${cwd}: ${command}`);
+      return Promise.resolve(prepareExit);
+    },
     folderSizes,
     worktreeRoot: (environment) =>
       Promise.resolve(

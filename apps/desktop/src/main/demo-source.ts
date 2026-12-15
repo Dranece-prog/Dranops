@@ -321,6 +321,19 @@ const INSTANCES: readonly DemoInstance[] = [
   },
   {
     view: {
+      key: 'demo-0009',
+      instanceId: 'demo-0009',
+      sessionId: 'demo-session-0009',
+      title: 'Orders stay pending',
+      environment: 'host',
+      cwd: 'C:\\Users\\user\\.dranops\\free\\demo-009',
+      costUsd: 0.03,
+      lastAnswer: 'Let us read the worker log first: I proposed a command that only reads.',
+    },
+    steps: [{ at: 0, status: 'idle' }],
+  },
+  {
+    view: {
       key: 'demo-session-0005',
       sessionId: 'demo-session-0005',
       title: 'Exploring the build scripts',
@@ -373,6 +386,13 @@ export const DEMO_SCREENS: Readonly<Record<string, string>> = {
     bold('> What waits for me?'),
     '',
     'Three projects; WEB-2 waits for a start, and I proposed an analysis.',
+  ),
+  'session-demo-0009': screen(
+    dim('Demo session: support request HD-42, on production'),
+    '',
+    bold('> Orders stay pending since this morning.'),
+    '',
+    'Let us read the worker log first: I proposed a command that only reads.',
   ),
   'session-demo-0003': screen(
     dim('Demo session: docs, ticket DOCS-1'),
@@ -555,7 +575,8 @@ const RECORDS: readonly FeatureRecord[] = [
   ...INSTANCES.flatMap(({ view, steps }): FeatureRecord[] =>
     view.instanceId === undefined ||
     view.instanceId === 'demo-0007' ||
-    view.instanceId === 'demo-0008'
+    view.instanceId === 'demo-0008' ||
+    view.instanceId === 'demo-0009'
       ? []
       : [
           {
@@ -581,6 +602,19 @@ const RECORDS: readonly FeatureRecord[] = [
     },
   },
   { id: 'demo-0008', state: 'active', role: 'orchestrator' },
+  {
+    id: 'demo-0009',
+    state: 'active',
+    role: 'support',
+    support: {
+      channel: 'email',
+      summary: 'Orders stay pending since this morning',
+      ticket: 'HD-42',
+      target: 'production',
+      servers: ['app-1', 'db-1'],
+      sshSide: { kind: 'host' },
+    },
+  },
 ];
 
 /** The demo's workflow: API-1 on the standard template, its implementation running. */
@@ -628,7 +662,53 @@ const DEMO_CARDS: readonly Omit<Card, 'createdAt'>[] = [
       tools: ['Read', 'Grep', 'Glob'],
     },
   },
+  {
+    id: 'card-demo-3',
+    kind: 'command',
+    state: 'waiting',
+    instanceId: 'demo-0009',
+    reason: 'The worker log says why orders stay pending.',
+    proposal: { server: 'app-1', command: 'tail -n 3 /var/log/orders/worker.log', class: 'read' },
+  },
+  {
+    id: 'card-demo-4',
+    kind: 'command',
+    state: 'waiting',
+    instanceId: 'demo-0009',
+    reason:
+      'Restarts the worker once its database password is fixed; it changes nothing else, and the pending orders are picked up again.',
+    proposal: { server: 'app-1', command: 'systemctl restart orders-worker', class: 'write' },
+  },
 ];
+
+/** What the worker log of the demo's support request shows: fabricated, its password too. */
+const DEMO_WORKER_LOG = [
+  '2026-01-01 09:58:01 worker: picking up order 1042',
+  '2026-01-01 09:58:02 worker: database refused the login, DB_PASSWORD=demo-only-value-17',
+  '2026-01-01 09:58:02 worker: order 1042 stays pending',
+];
+
+/**
+ * What a demo terminal answers to a command typed between capture marks: the
+ * marks, with a fabricated log for the demo's tail and nothing run otherwise.
+ */
+export function demoCommandOutput(line: string): string | undefined {
+  const match =
+    /^printf '=%s=%s=\\n' DRANOPS-BEGIN ([a-z0-9]+); (.*); printf '\\n=%s=%s=%s=\\n' DRANOPS-END \1 "\$\?"$/.exec(
+      line,
+    );
+  if (!match) return undefined;
+  const id = match[1] ?? '';
+  const reads = (match[2] ?? '').startsWith('tail ');
+  const output = reads ? DEMO_WORKER_LOG : ['Demo mode: nothing runs here.'];
+  return [
+    `=DRANOPS-BEGIN=${id}=`,
+    ...output,
+    '',
+    `=DRANOPS-END=${id}=${reads ? '0' : '1'}=`,
+    '',
+  ].join('\r\n');
+}
 
 export function demoSource(clock: () => number = Date.now): Source {
   const agents = demoAgents();
@@ -702,6 +782,12 @@ export function demoSource(clock: () => number = Date.now): Source {
       return Promise.resolve({
         now: iso(nowMs),
         language,
+        // Fabricated: the demo clones nothing.
+        supportTemplate: {
+          path: '/home/user/support-kb',
+          side: 'wsl:Ubuntu',
+          prepare: './prepare.sh',
+        },
         projects: withLaunchSets(PROJECTS, launchSets),
         tickets,
         ticketSyncs: [

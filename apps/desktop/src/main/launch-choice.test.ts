@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { cleanChoice, commandArgs, parsePreview, startArgs } from './launch-choice.js';
+import {
+  cleanChoice,
+  commandArgs,
+  parsePreview,
+  startArgs,
+  templateArgs,
+} from './launch-choice.js';
 
 describe('cleanChoice', () => {
   it('keeps what the window may ask for, trimmed, and drops the rest', () => {
@@ -195,6 +201,54 @@ describe('the sessions that coordinate', () => {
   });
 });
 
+describe('a support request', () => {
+  const request = {
+    channel: 'email',
+    summary: ' Orders pending ',
+    ticket: ' ',
+    target: 'production',
+    servers: ['app-1', ' ', 'deploy@db-1'],
+    sshSide: 'wsl:Ubuntu',
+  };
+
+  it('keeps the request as texts, for the command line to check', () => {
+    expect(cleanChoice({ role: 'support', support: request, model: 'opus' })).toEqual({
+      role: 'support',
+      model: 'opus',
+      support: {
+        channel: 'email',
+        summary: 'Orders pending',
+        target: 'production',
+        servers: ['app-1', 'deploy@db-1'],
+        sshSide: 'wsl:Ubuntu',
+      },
+    });
+    expect(cleanChoice({ role: 'support', support: 'x' })).toEqual({ role: 'support' });
+  });
+
+  // Joined to their option, texts the user typed are never read as options.
+  it('starts a support session with its request', () => {
+    const support = cleanChoice({ role: 'support', support: { ...request, ticket: 'HD-42' } });
+    expect(commandArgs('id1', { ...support, effort: 'low' })).toEqual([
+      'support',
+      'start',
+      '--channel',
+      'email',
+      '--summary=Orders pending',
+      '--ticket=HD-42',
+      '--target=production',
+      '--server=app-1',
+      '--server=deploy@db-1',
+      '--ssh-side',
+      'wsl:Ubuntu',
+      '--id',
+      'id1',
+      '--effort',
+      'low',
+    ]);
+  });
+});
+
 describe('parsePreview', () => {
   it("reads what 'start --dry-run --json' prints", () => {
     const printed = JSON.stringify({
@@ -223,5 +277,39 @@ describe('parsePreview', () => {
   it('refuses anything else', () => {
     expect(parsePreview('Instance abc starting')).toBeUndefined();
     expect(parsePreview('{"projects":[{"plan":{"mode":"jump"}}]}')).toBeUndefined();
+  });
+});
+
+describe('templateArgs', () => {
+  it('sets the support template through the command line, which checks it', () => {
+    expect(
+      templateArgs({
+        path: '/home/user/support-kb',
+        side: 'wsl:Ubuntu',
+        prepare: ' ./prepare.sh ',
+      }),
+    ).toEqual([
+      'config',
+      'support-template',
+      '/home/user/support-kb',
+      '--environment',
+      'wsl:Ubuntu',
+      '--prepare=./prepare.sh',
+    ]);
+    expect(templateArgs({ path: 'C:\\kb', side: 'host', prepare: '' })).toEqual([
+      'config',
+      'support-template',
+      'C:\\kb',
+      '--environment',
+      'host',
+    ]);
+    expect(templateArgs(undefined)).toEqual(['config', 'support-template', '--clear']);
+  });
+
+  it('refuses what is no template: an empty path, or an unknown side', () => {
+    expect(templateArgs({ path: '  ', side: 'host' })).toBeUndefined();
+    expect(templateArgs({ path: '/kb', side: 'mars' })).toBeUndefined();
+    expect(templateArgs({ path: '-x', side: 'host' })).toBeUndefined();
+    expect(templateArgs('nope')).toBeUndefined();
   });
 });

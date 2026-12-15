@@ -12,6 +12,8 @@ function setup() {
     notify,
     newId: (prefix) => `${prefix}-${String(++n)}`,
     now: () => '2026-01-01T10:00:00.000Z',
+    readResult: (id, instanceId) =>
+      id === 'card-7' && instanceId === 'demo-0009' ? 'On app-1, exit code 0:\n$ df -h' : undefined,
   };
   const ask = (name: string, args: unknown, instanceId?: string) =>
     answerTool(name, args, instanceId !== undefined ? { instanceId } : {}, ctx);
@@ -361,5 +363,100 @@ describe('the tools of a master', () => {
     expect(
       await ask('propose_service', { name: 'Queue', command: 'run', port: 'many', reason: 'r' }),
     ).toEqual({ text: 'The port must be a number from 1 to 65535.', isError: true });
+  });
+});
+
+describe('the tools of a support session', () => {
+  it('turns a command for a server of the request into a command card, classed', async () => {
+    const { ask, source } = setup();
+    const answer = await ask(
+      'propose_remote_command',
+      {
+        server: 'app-1',
+        command: ' tail -n 50 /var/log/worker.log ',
+        reason: 'Read the worker log.',
+      },
+      'demo-0009',
+    );
+    expect(answer.text).toBe(
+      'Proposed as card card-1. The user sees the whole command and runs it with a click; its output and exit code come back to you in this session when the user sends them.',
+    );
+    const card = (await source.cards()).find((c) => c.id === 'card-1');
+    expect(card).toMatchObject({
+      kind: 'command',
+      state: 'waiting',
+      instanceId: 'demo-0009',
+      reason: 'Read the worker log.',
+      proposal: { server: 'app-1', command: 'tail -n 50 /var/log/worker.log', class: 'read' },
+    });
+    await ask(
+      'propose_local_command',
+      { command: 'Restart-Service app', reason: 'r' },
+      'demo-0009',
+    );
+    expect((await source.cards()).find((c) => c.id === 'card-2')?.proposal).toEqual({
+      command: 'Restart-Service app',
+      class: 'write',
+    });
+  });
+
+  it('refuses a server the request does not name, and an empty command', async () => {
+    const { ask } = setup();
+    expect(
+      await ask(
+        'propose_remote_command',
+        { server: 'db-9', command: 'df -h', reason: 'r' },
+        'demo-0009',
+      ),
+    ).toEqual({
+      text: 'No SSH terminal to db-9: the servers of this request are app-1 and db-1.',
+      isError: true,
+    });
+    expect(await ask('propose_local_command', { command: '  ', reason: 'r' }, 'demo-0009')).toEqual(
+      { text: 'Give the whole command.', isError: true },
+    );
+  });
+
+  it('refuses commands to a session that is no support session', async () => {
+    const { ask } = setup();
+    expect(await ask('propose_local_command', { command: 'ls', reason: 'r' }, 'demo-0001')).toEqual(
+      {
+        text: 'Only a support session proposes commands: this session is not one.',
+        isError: true,
+      },
+    );
+    expect(await ask('propose_local_command', { command: 'ls', reason: 'r' })).toMatchObject({
+      isError: true,
+    });
+  });
+
+  it('reads what the user sent this session, and nothing else', async () => {
+    const { ask } = setup();
+    expect(await ask('read_result', { result: 'card-7' }, 'demo-0009')).toEqual({
+      text: 'On app-1, exit code 0:\n$ df -h',
+    });
+    expect(await ask('read_result', { result: 'card-8' }, 'demo-0009')).toEqual({
+      text: 'Nothing was sent as card-8: the user has not sent it yet, or Dranops restarted since; ask the user to send it again.',
+      isError: true,
+    });
+    expect(await ask('read_result', { result: 'card-7' }, 'demo-0001')).toMatchObject({
+      isError: true,
+    });
+  });
+
+  it('refuses the tools of development to a support session', async () => {
+    const { ask } = setup();
+    for (const [name, args] of [
+      ['list_projects', {}],
+      ['propose_dispatch', { reason: 'r' }],
+      ['list_children', {}],
+    ] as const) {
+      expect(await ask(name, args, 'demo-0009')).toEqual({
+        text: 'A support session has the support tools only: propose_remote_command, propose_local_command, card_status, read_result, add_note and list_notes.',
+        isError: true,
+      });
+    }
+    await ask('add_note', { text: 'The worker queue was full.' }, 'demo-0009');
+    expect((await ask('list_notes', {}, 'demo-0009')).text).toContain('The worker queue was full.');
   });
 });

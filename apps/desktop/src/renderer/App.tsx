@@ -9,9 +9,11 @@ import type {
   AgentDraft,
   DesktopApi,
   LaunchChoice,
+  MaskedView,
   Message,
   Outcome,
   Overview,
+  RunView,
   ServiceDraftView,
   ServiceProblemView,
   ServiceRunView,
@@ -23,9 +25,10 @@ import { TerminalViews } from './terminal-views.js';
 import { TicketDetailView, TicketPanel } from './tickets.js';
 import { Data, InstanceDetail, InstanceList, MessageText, Quotas } from './views.js';
 import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
-import { cardChoice, cardDraft, cardService, CardsStrip } from './cards.js';
+import { cardChoice, cardDraft, cardServer, cardService, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
 import { FeaturePanel, MasterDialog } from './master.js';
+import { MaskedList, SupportDialog, SupportPanel, SupportRuns, supportSides } from './support.js';
 import { dockState, notDocked, OrchestratorButton, OrchestratorDock } from './dock.js';
 import { TemplateEditor, WorkflowPanel, type WorkflowActions } from './workflow.js';
 import {
@@ -58,6 +61,8 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [project, setProject] = useState<string | undefined>();
   const [selected, setSelected] = useState<string | undefined>();
   const [notice, setNotice] = useState<Message | undefined>();
+  /** What the filter masked in the selection last sent, shown with its notice. */
+  const [selectionMasked, setSelectionMasked] = useState<readonly MaskedView[]>([]);
   /** An archive or forget refused for uncommitted work, waiting for the user's choice. */
   const [force, setForce] = useState<ForceQuestion | undefined>();
   const [showSleeping, setShowSleeping] = useState(false);
@@ -65,6 +70,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [launching, setLaunching] = useState<LaunchChoice | undefined>();
   const [editingTemplates, setEditingTemplates] = useState(false);
   const [newMaster, setNewMaster] = useState(false);
+  const [newSupport, setNewSupport] = useState(false);
   const [dockOpen, setDockOpen] = useState(true);
   /** The agents window: closed, reading, or showing what was read. */
   const [agents, setAgents] = useState<AgentsWindow | undefined>();
@@ -207,6 +213,27 @@ export function App({ api }: { readonly api: DesktopApi }) {
     void api.invoke('instance:show', selected);
   }, [api, selected]);
 
+  // The commands run from the shown support session, read again after each pass.
+  const [commandRuns, setCommandRuns] = useState<{
+    readonly key?: string;
+    readonly runs: readonly RunView[];
+  }>({ runs: [] });
+  const supportKey = overview?.instances.find(
+    (i) => i.key === selected && i.role === 'support',
+  )?.key;
+  const passed = overview?.now;
+  const readRuns = useCallback(
+    (key: string) => {
+      void api.invoke('command:runs', key).then((runs) => {
+        setCommandRuns({ key, runs });
+      });
+    },
+    [api],
+  );
+  useEffect(() => {
+    if (supportKey !== undefined) readRuns(supportKey);
+  }, [readRuns, supportKey, passed]);
+
   // A notice goes away by itself: it floats over the terminals.
   useEffect(() => {
     if (notice === undefined) return undefined;
@@ -221,6 +248,9 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const report = useCallback((outcome: Outcome, done: Message | undefined) => {
     setNotice(outcome.ok ? done : outcome.error);
   }, []);
+  /** The support sessions whose secret filter the user turned off: on by default, in memory only. */
+  const [unfiltered, setUnfiltered] = useState<ReadonlySet<string>>(new Set());
+  /** The commands run from the shown support session's cards. */
 
   const act = useMemo<TerminalActions>(
     () => ({
@@ -263,8 +293,20 @@ export function App({ api }: { readonly api: DesktopApi }) {
       pin: (key, shellId) => {
         void api.invoke('layout:pin', key, shellId);
       },
+      sendSelection: (key, server, text) => {
+        void api
+          .invoke('command:send-text', key, server, text, !unfiltered.has(key))
+          .then((sent) => {
+            if (!sent.ok) setNotice(sent.error);
+            else if (!sent.filtered) setNotice({ key: 'support.not-filtered' });
+            else {
+              setSelectionMasked(sent.masked);
+              setNotice({ key: 'support.selection-sent' });
+            }
+          });
+      },
     }),
-    [api, report],
+    [api, report, unfiltered],
   );
 
   const flow = useCallback(
@@ -342,6 +384,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const instances = showSleeping ? inProject : inProject.filter((i) => i.status !== 'sleeping');
   const visible = { ...overview, instances };
   const current = overview.instances.find((i) => i.key === selected);
+  const shownRuns = commandRuns.key === current?.key ? commandRuns.runs : [];
   const launch = workspace.launches.find((l) => l.instanceId === selected);
   const shownTicket =
     ticketId === undefined ? undefined : overview.tickets.find((tk) => tk.id === ticketId);
@@ -454,6 +497,15 @@ export function App({ api }: { readonly api: DesktopApi }) {
           >
             {t('master.new')}
           </button>
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
+              setNewSupport(true);
+            }}
+          >
+            {t('support.new')}
+          </button>
           <OrchestratorButton
             state={dock}
             t={t}
@@ -507,6 +559,13 @@ export function App({ api }: { readonly api: DesktopApi }) {
             readAgents();
           } else if (card.kind === 'service') {
             setEditingService({ problems: [], card: { id: card.id, form: cardService(card) } });
+          } else if (card.kind === 'command') {
+            void api.invoke('command:run', card.id).then((outcome) => {
+              report(outcome, {
+                key: 'support.run-typed',
+                params: { server: cardServer(card) ?? '' },
+              });
+            });
           } else if (card.kind === 'workflow') {
             void api.invoke('card:decide', card.id, 'approved').then((outcome) => {
               setNotice(outcome.ok ? { key: 'cards.approved' } : outcome.error);
@@ -536,6 +595,9 @@ export function App({ api }: { readonly api: DesktopApi }) {
             <p className="notice">
               <MessageText message={notice} t={t} />
             </p>
+          )}
+          {notice?.key === 'support.selection-sent' && (
+            <MaskedList masked={selectionMasked} t={t} />
           )}
           {overview.notes.map((note) => (
             <p key={`${note.key}${JSON.stringify(note.params ?? {})}`} className="note">
@@ -727,6 +789,38 @@ export function App({ api }: { readonly api: DesktopApi }) {
           {!shownService && !shownTicket && current?.feature !== undefined && (
             <FeaturePanel instance={current} t={t} onSelect={selectInstance} />
           )}
+          {!shownService && !shownTicket && current?.support !== undefined && (
+            <SupportPanel
+              instance={current}
+              t={t}
+              onOpenSsh={(server) => {
+                void api.invoke('shell:open-ssh', current.key, server).then((outcome) => {
+                  report(outcome, undefined);
+                });
+              }}
+            />
+          )}
+          {!shownService && !shownTicket && current?.support !== undefined && (
+            <SupportRuns
+              runs={shownRuns}
+              filtered={!unfiltered.has(current.key)}
+              t={t}
+              onFilter={(enabled) => {
+                setUnfiltered((before) => {
+                  const next = new Set(before);
+                  if (enabled) next.delete(current.key);
+                  else next.add(current.key);
+                  return next;
+                });
+              }}
+              onSend={(card) => {
+                void api.invoke('command:send', card, !unfiltered.has(current.key)).then((sent) => {
+                  if (!sent.ok) setNotice(sent.error);
+                  else readRuns(current.key);
+                });
+              }}
+            />
+          )}
           {!shownService && !shownTicket && current?.workflow !== undefined && (
             <WorkflowPanel
               key={current.key}
@@ -821,6 +915,26 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onCancel={() => {
             setNewMaster(false);
+          }}
+        />
+      )}
+      {newSupport && (
+        <SupportDialog
+          sides={supportSides(overview.projects)}
+          {...(overview.supportTemplate !== undefined
+            ? { template: overview.supportTemplate }
+            : {})}
+          t={t}
+          onSaveTemplate={(template) => api.invoke('settings:support-template', template)}
+          onStart={(choice) => {
+            setNewSupport(false);
+            void api.invoke('instance:launch', choice).then((outcome) => {
+              if (outcome.ok) selectInstance(outcome.key);
+              else setNotice(outcome.error);
+            });
+          }}
+          onCancel={() => {
+            setNewSupport(false);
           }}
         />
       )}

@@ -118,6 +118,18 @@ test('every visible string comes from the translations', async () => {
   await expect(masterDialog).toBeVisible();
   expect(await bareText()).toEqual([]);
   await masterDialog.locator('.action', { hasText: 'Cancel' }).click();
+  // A support session: its request in the detail, and the dialog that starts one.
+  await page.locator('.track-support button.row').click();
+  await expect(page.locator('.support-panel')).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await page.locator('header .action', { hasText: 'New support request' }).click();
+  const supportDialog = page.getByRole('dialog', { name: 'New support request' });
+  await supportDialog.locator('textarea').nth(1).fill('app 1');
+  await expect(supportDialog.locator('.problem')).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await supportDialog.locator('.support-template .action').click();
+  expect(await bareText()).toEqual([]);
+  await supportDialog.locator('.action', { hasText: 'Cancel' }).click();
   await page.locator('header .action').nth(1).click();
   await expect(page.locator('.dialog.agents .proposals')).toBeVisible();
   expect(await bareText()).toEqual([]);
@@ -449,10 +461,69 @@ test("an agent's proposals wait for the user, who reviews, approves or rejects t
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(cards.locator('li', { hasText: 'api-reviewer' })).toHaveCount(0);
   // Rejected: the card goes, and the agent reads that it was rejected.
-  await expect(cards.locator('.badge')).toHaveText('1');
+  await expect(cards.locator('.badge')).toHaveText('3');
   await dispatch.getByRole('button', { name: 'Reject' }).click();
   await expect(page.locator('.notice')).toHaveText('Proposal rejected: the agent is told.');
-  await expect(page.locator('.cards')).toHaveCount(0);
+  await expect(dispatch).toHaveCount(0);
+  await expect(cards.locator('.badge')).toHaveText('2');
+});
+
+test('a support session’s command runs on a click, and its result goes back through the filter', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const cards = page.locator('.cards');
+  const read = cards.locator('li', { hasText: 'tail -n 3 /var/log/orders/worker.log' });
+  await expect(read.locator('pre.command')).toHaveText('tail -n 3 /var/log/orders/worker.log');
+  await expect(read).toContainText('Reads only');
+  const write = cards.locator('li', { hasText: 'systemctl restart orders-worker' });
+  await expect(write.locator('.tag.writes')).toHaveText('Changes something');
+  await page.locator('.track-support button.row').click();
+  // No terminal to app-1 yet: the first click opens one, and types nothing in it.
+  const run = read.getByRole('button', { name: 'Run in app-1' });
+  await run.click();
+  await expect(page.locator('.notice')).toHaveText(
+    'The terminal to app-1 is opening: log in there, then run the command again.',
+  );
+  await run.click();
+  await expect(page.locator('.notice')).toHaveText('Typed in the terminal of app-1.');
+  await expect(read).toHaveCount(0);
+  const runs = page.locator('.support-runs');
+  await expect(runs.locator('.run pre.command')).toHaveText('tail -n 3 /var/log/orders/worker.log');
+  await runs.getByRole('button', { name: 'Send the result' }).click();
+  await expect(runs).toContainText('Sent, exit code 0.');
+  await expect(runs).toContainText('password, line 2');
+  // Off, the filter says so, and what is sent goes as it is.
+  const filter = runs.getByLabel('Mask secrets before sending');
+  await filter.uncheck();
+  await expect(runs.locator('p.warning').first()).toContainText('The filter is off');
+  await runs.getByRole('button', { name: 'Send the result' }).click();
+  await expect(runs).toContainText('Sent without the filter.');
+  await filter.check();
+  await expect(runs.locator('p.warning', { hasText: 'The filter is off' })).toHaveCount(0);
+  await runs.getByRole('button', { name: 'Send the result' }).click();
+  await expect(runs).toContainText('password, line 2');
+  // A selection goes the same way, from a server's terminal or a local one.
+  const terminals = page.locator('.terminals');
+  const sendSelection = terminals.getByRole('button', { name: 'Send the selection to the agent' });
+  await sendSelection.click();
+  await expect(page.locator('.notice')).toHaveText('Select text in the terminal first.');
+  // Typed at the prompt, the line is on screen whatever the window's height;
+  // dragging over it selects it, as a user does.
+  await terminals.locator('.xterm').click();
+  await page.keyboard.type('DB_PASSWORD=typed-only-value-18');
+  const line = terminals.locator('.xterm-rows > div', { hasText: 'typed-only-value-18' }).last();
+  const box = await line.boundingBox();
+  if (!box) throw new Error('the log line is not on screen');
+  await page.mouse.move(box.x + 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await sendSelection.click();
+  await expect(page.locator('.notice')).toHaveText('Selection sent to the agent.');
+  await expect(page.locator('.messages')).toContainText('password, line 1');
+  await terminals.getByRole('button', { name: 'New shell' }).click();
+  await sendSelection.click();
+  await expect(page.locator('.notice')).toHaveText('Select text in the terminal first.');
 });
 
 test("a ticket's session runs as the project manager unless the user starts without it", async () => {
@@ -476,6 +547,47 @@ test('a free session, with no project, is listed and marked', async () => {
   await expect(running.page.locator('.detail')).toContainText(
     'C:\\Users\\user\\.dranops\\free\\demo-000',
   );
+});
+
+test('a support session has a track of its own, its request, and opens its servers’ terminals', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const track = page.locator('.track-support');
+  await expect(track.locator('h3')).toHaveText('Support (1)');
+  await expect(page.locator('.group', { hasText: 'Orders stay pending' })).toHaveCount(0);
+  await track.locator('button.row', { hasText: 'HD-42 · Orders stay pending' }).click();
+  const panel = page.locator('.support-panel');
+  await expect(panel).toContainText('Email');
+  await expect(panel).toContainText('production');
+  await panel.locator('li', { hasText: 'db-1' }).getByRole('button').click();
+  await expect(page.locator('.terminals').getByRole('tab', { name: 'db-1' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  // The form: nothing starts until the request is complete.
+  await page.locator('header .action', { hasText: 'New support request' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New support request' });
+  const start = dialog.locator('.action', { hasText: 'Start' });
+  await expect(start).toBeDisabled();
+  await dialog.locator('textarea').first().fill('Orders stay pending');
+  await dialog.locator('input').nth(1).fill('production');
+  await dialog.locator('textarea').nth(1).fill('app-1\ndeploy@db-1');
+  await expect(start).toBeEnabled();
+  // Each session works in its own clone of the template; the demo changes no setting.
+  const template = dialog.locator('.support-template');
+  await expect(template).toContainText(
+    'Each session works in its own clone of /home/user/support-kb (Ubuntu (WSL)). Prepared by: ./prepare.sh',
+  );
+  await template.getByRole('button', { name: 'Change' }).click();
+  await expect(template.getByLabel('Template folder (a git repository)')).toHaveValue(
+    '/home/user/support-kb',
+  );
+  await template.getByRole('button', { name: 'Save the template' }).click();
+  await expect(template.locator('.problem')).toHaveText('Not available in demo mode.');
+  await template.getByRole('button', { name: 'Keep as it is' }).click();
+  await expect(template).toContainText('Each session works in its own clone of');
+  await dialog.locator('.action', { hasText: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 test('a master shows its feature, and opens a child from it', async () => {

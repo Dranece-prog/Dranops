@@ -53,7 +53,7 @@ import {
 
 import type { InstanceView, Message, Outcome } from '../shared/contract.js';
 import { createArgs, editArgs, parseAgents } from './agent-drafts.js';
-import { parsePreview, startArgs } from './launch-choice.js';
+import { parsePreview, startArgs, supportTemplateView } from './launch-choice.js';
 import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 import type { Snapshot, Source } from './source.js';
 import { serviceViews, withLaunchSets } from './service-views.js';
@@ -198,6 +198,7 @@ export function realSource(options: {
       return {
         now,
         language: (settings[0] ?? DEFAULT_SETTINGS).language,
+        ...supportTemplateView(settings[0]?.supportTemplate),
         projects: withLaunchSets(projectViews(projects), launchSets),
         tickets: withTicketStages(ticketViews(tickets, projects), shown),
         ticketSyncs: ticketSyncViews(projects, syncs),

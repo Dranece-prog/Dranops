@@ -20,7 +20,39 @@ vi.mock('node:child_process', () => {
   };
 });
 
-const { demoSource, DEMO_CYCLE_MS } = await import('./demo-source.js');
+const { demoCommandOutput, demoSource, DEMO_CYCLE_MS } = await import('./demo-source.js');
+const { captureLine, readCapture } = await import('@dranops/core');
+
+describe('demo commands', () => {
+  it('give a fabricated log between the marks of a captured command, and run nothing', () => {
+    const output = demoCommandOutput(captureLine('tail -n 3 /var/log/orders/worker.log', 'abc1'));
+    const lines = (output ?? '').split('\r\n');
+    expect(readCapture(lines, 'abc1')).toMatchObject({ state: 'done', exitCode: 0 });
+    expect(output).toContain('DB_PASSWORD=');
+    expect(
+      readCapture(
+        (demoCommandOutput(captureLine('systemctl restart orders-worker', 'abc2')) ?? '').split(
+          '\r\n',
+        ),
+        'abc2',
+      ),
+    ).toEqual({
+      state: 'done',
+      output: 'Demo mode: nothing runs here.',
+      exitCode: 1,
+    });
+    expect(demoCommandOutput('ls -la')).toBeUndefined();
+    expect(spawned.calls).toEqual([]);
+  });
+
+  it('wait on the support session, one command that reads and one that changes something', async () => {
+    const cards = (await demoSource().cards()).filter((c) => c.instanceId === 'demo-0009');
+    expect(cards.map((c) => [c.kind, c.proposal.server, c.proposal.class])).toEqual([
+      ['command', 'app-1', 'read'],
+      ['command', 'app-1', 'write'],
+    ]);
+  });
+});
 
 describe('demo source', () => {
   it('follows its script: a permission at 8 s, a question at 25 s, an answer at 30 s', async () => {

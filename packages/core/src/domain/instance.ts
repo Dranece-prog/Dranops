@@ -1,6 +1,7 @@
 import type { Environment } from './environment.js';
 import { fail, ok, type Result } from '../result.js';
-import type { CoordinatorRole } from './role.js';
+import type { InstanceRole } from './role.js';
+import type { SupportRequest } from './support.js';
 import type { TicketRef } from './ticket.js';
 
 /**
@@ -37,10 +38,14 @@ export interface Instance {
   readonly state: InstanceState;
   readonly createdAt: string;
   readonly lastSeenAt: string;
-  /** For the orchestrator or a master: its session only reads and proposes. */
-  readonly role?: CoordinatorRole;
+  /** For the orchestrator, a master or a support session: its session only reads and proposes. */
+  readonly role?: InstanceRole;
   /** A master's feature. */
   readonly feature?: Feature;
+  /** A support session's request. */
+  readonly support?: SupportRequest;
+  /** The clone of the support template it works in: made for it, removed with it. */
+  readonly supportClone?: string;
 }
 
 /** What a master groups: a feature's tickets, and the instances working on them. */

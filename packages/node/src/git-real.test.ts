@@ -208,6 +208,31 @@ describe('worktrees on real repositories', () => {
   });
 });
 
+describe('support clones on real repositories', () => {
+  const probe = hostGit();
+
+  it('clones a template, sees its changes and its commits pushed nowhere, and removes only a clone root', async () => {
+    const place = path.join(base, 'support clones', 'support', 'bbbb2222');
+    await expect(probe.clone(clone, place)).resolves.toEqual({ ok: true, value: undefined });
+    expect(await probe.root(place)).toBe(path.resolve(place));
+    await expect(probe.worktreeChanges(place)).resolves.toEqual([]);
+    await expect(probe.unpushedCommits(place)).resolves.toEqual([]);
+    writeFileSync(path.join(place, 'notes.md'), 'what was found\n');
+    await expect(probe.worktreeChanges(place)).resolves.toEqual(['?? notes.md']);
+    commit(place, 'notes.md', 'what was found\n');
+    const commits = await probe.unpushedCommits(place);
+    expect(commits).toHaveLength(1);
+    expect(commits?.[0]).toMatch(/^[0-9a-f]+ change notes\.md$/);
+    // A folder inside the clone is not a clone: nothing is removed.
+    mkdirSync(path.join(place, 'sub'));
+    expect((await probe.removeClone(path.join(place, 'sub'))).ok).toBe(false);
+    await expect(probe.removeClone(place)).resolves.toEqual({ ok: true, value: undefined });
+    await expect(probe.worktreeChanges(place)).resolves.toBeUndefined();
+    // The template is untouched.
+    expect(await probe.root(clone)).toBe(path.resolve(clone));
+  });
+});
+
 describe('merged branches on real repositories', () => {
   const probe = hostGit();
 

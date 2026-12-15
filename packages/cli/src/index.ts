@@ -12,6 +12,7 @@ import {
 } from './commands/instances.js';
 import { fetchCommand, projectCommand, PROJECT_USAGE } from './commands/project.js';
 import { masterCommand, orchestratorCommand, ROLE_USAGE } from './commands/roles.js';
+import { supportCommand, SUPPORT_USAGE } from './commands/support.js';
 import { seenCommand, sessionsCommand, SESSIONS_USAGE, watchCommand } from './commands/sessions.js';
 import { ticketCommand, TICKET_USAGE } from './commands/ticket.js';
 import { usageCommand, USAGE_USAGE } from './commands/usage.js';
@@ -34,6 +35,7 @@ const HELP = [
   ...SESSIONS_USAGE.map((l) => `  ${l}`),
   ...INSTANCE_USAGE.map((l) => `  ${l}`),
   ...ROLE_USAGE.map((l) => `  ${l}`),
+  ...SUPPORT_USAGE.map((l) => `  ${l}`),
   ...WORKFLOW_USAGE.map((l) => `  ${l}`),
   ...WORKTREE_USAGE.map((l) => `  ${l}`),
   ...AGENT_USAGE.map((l) => `  ${l}`),
@@ -88,6 +90,9 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
         return 0;
       case 'orchestrator':
         await orchestratorCommand(rest, ctx);
+        return 0;
+      case 'support':
+        await supportCommand(rest, ctx);
         return 0;
       case 'resume':
         await resumeCommand(rest, ctx);

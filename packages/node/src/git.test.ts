@@ -292,6 +292,30 @@ describe('worktree commands', () => {
     return { calls, run };
   }
 
+  it('removes a support clone inside its distribution, and only from its root', async () => {
+    const calls: string[] = [];
+    const run: Runner = (_program, args) => {
+      calls.push(args.join(' '));
+      // rev-parse tells where the repository's top is.
+      return Promise.resolve(
+        args.includes('rev-parse') ? '/home/u/.dranops/worktrees/support/a1\n' : '',
+      );
+    };
+    const git = wslGit('Ubuntu', run);
+    await expect(git.removeClone('/home/u/.dranops/worktrees/support/a1')).resolves.toEqual({
+      ok: true,
+      value: undefined,
+    });
+    expect(calls.at(-1)).toBe('-d Ubuntu -e rm -rf -- /home/u/.dranops/worktrees/support/a1');
+    calls.length = 0;
+    expect((await git.removeClone('/home/u/.dranops/worktrees/support/a1/sub')).ok).toBe(false);
+    expect(calls.some((c) => c.includes(' rm '))).toBe(false);
+    await git.clone('/home/u/support-kb', '/home/u/.dranops/worktrees/support/b2');
+    expect(calls.at(-1)).toBe(
+      '-d Ubuntu -e git clone --quiet -- /home/u/support-kb /home/u/.dranops/worktrees/support/b2',
+    );
+  });
+
   it('adds a worktree for each kind of plan', async () => {
     const { calls, run } = recording();
     const git = hostGit(run);

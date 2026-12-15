@@ -1,11 +1,11 @@
 // The agents worth creating: one per project that has none, the skill agents
-// every project can use, and the roles that coordinate. Nothing is created
+// every project can use, and the roles of instances. Nothing is created
 // until the user says so.
 
 import type { AgentDefinition, DefinitionPlace, KnownAgent } from '../domain/agent.js';
 import { HOST } from '../domain/environment.js';
 import type { Project } from '../domain/project.js';
-import { COORDINATOR_ROLES, ROLE_AGENTS, type CoordinatorRole } from '../domain/role.js';
+import { INSTANCE_ROLES, ROLE_AGENTS, type InstanceRole } from '../domain/role.js';
 import type { Language } from '../domain/settings.js';
 import { agentTexts, type SkillAgent } from './prompts.js';
 
@@ -27,8 +27,8 @@ export interface AgentProposal {
   readonly reason: 'project' | 'skill' | 'role';
 }
 
-/** The model each coordinating role runs on, as the agent CLI names it. */
-export type RoleModels = Readonly<Partial<Record<CoordinatorRole, string>>>;
+/** The model each role of an instance runs on, as the agent CLI names it. */
+export type RoleModels = Readonly<Partial<Record<InstanceRole, string>>>;
 
 /** A name the agent CLI takes, from a project key: `SHOP_2` → `shop-2`. */
 function slug(key: string): string {
@@ -47,12 +47,12 @@ function free(name: string, taken: ReadonlySet<string>): string {
 }
 
 /**
- * The definition of a coordinating role, as Dranops proposes it and as a
+ * The definition of a role of an instance, as Dranops proposes it and as a
  * session of the role runs when the user has none. It lists no tools: the
  * launch gives the role its tools, and a list here would narrow them.
  */
 export function roleDefinition(
-  role: CoordinatorRole,
+  role: InstanceRole,
   language: Language,
   model?: string,
 ): AgentDefinition {
@@ -96,7 +96,7 @@ export function missingAgents(
       definition: { name: skill, ...texts.skills[skill] },
     });
   }
-  for (const role of COORDINATOR_ROLES) {
+  for (const role of INSTANCE_ROLES) {
     if (taken.has(ROLE_AGENTS[role])) continue;
     proposals.push({
       place: user,

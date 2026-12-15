@@ -7,10 +7,14 @@ import { STEP_KINDS } from '../domain/workflow.js';
 import {
   masterNoteLine,
   MAX_TICKET_BODY,
+  resultLine,
   reviewStep,
   stepPrompt,
+  supportPrompt,
   ticketPrompt,
 } from './prompts.js';
+import { HOST } from '../domain/environment.js';
+import type { SupportRequest } from '../domain/support.js';
 
 const rate: Ticket = {
   ref: { source: 'local', id: 'APP-1' },
@@ -285,6 +289,29 @@ describe('stepPrompt', () => {
   });
 });
 
+describe('resultLine', () => {
+  it('tells the session on one line what the user sent, and how to read it', () => {
+    expect(resultLine({ id: 'card-3', exitCode: 1 })).toBe(
+      'Dranops: the user sent the result of card-3 (exit code 1). Read it with read_result card-3.',
+    );
+    expect(resultLine({ id: 'sent-2', server: 'app-1' })).toBe(
+      'Dranops: the user sent text from the terminal of app-1. Read it with read_result sent-2.',
+    );
+    expect(resultLine({ id: 'sent-4' })).toBe(
+      'Dranops: the user sent text from a local terminal. Read it with read_result sent-4.',
+    );
+    expect(resultLine({ id: 'sent-4' }, 'fr')).toBe(
+      'Dranops : l’utilisateur a envoyé du texte d’un terminal local. Lis-le avec read_result sent-4.',
+    );
+    expect(resultLine({ id: 'card-3', exitCode: 0 }, 'fr')).toBe(
+      'Dranops : l’utilisateur a envoyé le résultat de card-3 (code de retour 0). Lis-le avec read_result card-3.',
+    );
+    expect(resultLine({ id: 'sent-2', server: 'app-1' }, 'fr')).toBe(
+      'Dranops : l’utilisateur a envoyé du texte du terminal de app-1. Lis-le avec read_result sent-2.',
+    );
+  });
+});
+
 describe('masterNoteLine', () => {
   it('types the notes on one line, for a session waiting at its prompt', () => {
     expect(masterNoteLine(['Rename it.', 'Then\nrun the tests.'])).toBe(
@@ -292,6 +319,36 @@ describe('masterNoteLine', () => {
     );
     expect(masterNoteLine(['Renomme-le.'], 'fr')).toBe(
       'Le master de cette fonctionnalité a envoyé ces notes : Renomme-le.',
+    );
+  });
+});
+
+describe('supportPrompt', () => {
+  const request: SupportRequest = {
+    channel: 'email',
+    summary: 'Orders stay pending since this morning.',
+    ticket: 'HD-42',
+    target: 'production',
+    servers: ['app-1', 'db-1'],
+    sshSide: HOST,
+  };
+
+  it('gives the request and the SSH terminals at hand', () => {
+    expect(supportPrompt(request)).toBe(
+      'Support request received by email (ticket HD-42), about the production environment: Orders stay pending since this morning.\n\nSSH terminals open: app-1, db-1. Start by telling the user what you understand of the problem and what to check first, then propose the first command.',
+    );
+  });
+
+  it('says when only local commands are possible, in French too', () => {
+    const local: SupportRequest = {
+      channel: 'phone',
+      summary: request.summary,
+      target: 'production',
+      servers: [],
+      sshSide: HOST,
+    };
+    expect(supportPrompt(local, 'fr')).toBe(
+      'Demande de support reçue par téléphone, sur l’environnement production : Orders stay pending since this morning.\n\nAucun terminal SSH n’est ouvert : seules les commandes locales sont possibles. Commence par dire à l’utilisateur ce que tu comprends du problème et ce qu’il faut vérifier d’abord, puis propose la première commande.',
     );
   });
 });
