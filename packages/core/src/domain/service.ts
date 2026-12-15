@@ -140,6 +140,14 @@ function validPattern(pattern: string): boolean {
   }
 }
 
+/** The platform's credential store, where secret values are kept by key. */
+export interface SecretStore {
+  /** The values found; a key with none is left out. */
+  read(keys: readonly string[]): Promise<Map<string, string>>;
+  write(entries: readonly { readonly key: string; readonly value: string }[]): Promise<void>;
+  remove(keys: readonly string[]): Promise<void>;
+}
+
 /** Where a secret variable's value is kept in the credential store. */
 export function secretKey(serviceId: string, name: string): string {
   return `dranops/service/${serviceId}/${name}`;
