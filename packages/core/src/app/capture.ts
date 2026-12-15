@@ -6,16 +6,38 @@
 const BEGIN = 'DRANOPS-BEGIN';
 const END = 'DRANOPS-END';
 
+/** The shells a command is typed in: POSIX ones (bash, sh, zsh), or PowerShell. */
+export type CaptureShell = 'posix' | 'powershell';
+
 /**
- * The line to type for a command, in a POSIX shell (bash, sh, zsh). The marks
- * are printed from pieces, so the echo of the typed line never holds one.
+ * The line to type for a command. The marks are printed from pieces, so the
+ * echo of the typed line never holds one.
  */
-export function captureLine(command: string, id: string): string {
+export function captureLine(command: string, id: string, shell: CaptureShell = 'posix'): string {
   if (!/^[a-z0-9]+$/.test(id)) throw new Error(`Not a capture id: ${id}`);
+  if (shell === 'powershell') return powershellLine(command.trim(), id);
   // A trailing separator would leave two in a row, which a shell refuses.
   const body = command.trim().replace(/;+$/, '').trimEnd();
   const background = /[^&]&$/.test(body);
   return `printf '=%s=%s=\\n' ${BEGIN} ${id}; ${body}${background ? ' ' : '; '}printf '\\n=%s=%s=%s=\\n' ${END} ${id} "$?"`;
+}
+
+/**
+ * In PowerShell (7, and Windows PowerShell 5.1): the output goes through
+ * Out-Host, else a table shows after the end mark; an exception or an error
+ * written by a cmdlet ends with 1, a program with its own exit code.
+ */
+function powershellLine(command: string, id: string): string {
+  return [
+    '$global:LASTEXITCODE = 0',
+    '$dranopsOk = $true',
+    '$Error.Clear()',
+    `Write-Host ('={0}={1}=' -f '${BEGIN}','${id}')`,
+    `try { & { ${command} } | Out-Host; $dranopsOk = $Error.Count -eq 0 } catch { $dranopsOk = $false; Write-Host $_ }`,
+    '$dranopsCode = if ($LASTEXITCODE) { $LASTEXITCODE } elseif ($dranopsOk) { 0 } else { 1 }',
+    "Write-Host ''",
+    `Write-Host ('={0}={1}={2}=' -f '${END}','${id}',$dranopsCode)`,
+  ].join('; ');
 }
 
 export type Capture =
