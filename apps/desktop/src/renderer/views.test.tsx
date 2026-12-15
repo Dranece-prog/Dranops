@@ -280,6 +280,19 @@ describe('quotas', () => {
     );
   });
 
+  it('offers to read the quotas now, one short run of the agent, and says while it runs', () => {
+    const idle = renderToStaticMarkup(
+      <Quotas overview={overview([])} t={en} probing={false} onProbe={() => undefined} />,
+    );
+    expect(text(idle)).toContain('Read the quotas now');
+    expect(idle).toContain('title="One short run of the agent CLI, on the cheapest model"');
+    const busy = renderToStaticMarkup(
+      <Quotas overview={overview([])} t={en} probing onProbe={() => undefined} />,
+    );
+    expect(text(busy)).toContain('Reading the quotas…');
+    expect(busy).toMatch(/<button[^>]*disabled/);
+  });
+
   it('adds the cost of today, yesterday and the last seven days, with or without quotas', () => {
     const costs = { today: 0.75, yesterday: 2, week: 2.75 };
     const line = 'Cost at API prices: today $0.75, yesterday $2.00, last 7 days $2.75';
