@@ -611,6 +611,10 @@ test('a master shows its feature, and opens a child from it', async () => {
 test('the orchestrator is docked, out of the list, and its terminal hides', async () => {
   running = await launchDemo();
   const { page } = running;
+  // A runner's screen, smaller than a development machine's: the header must leave the dock its rows.
+  await running.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setSize(1024, 768),
+  );
   const dock = page.locator('.dock');
   await expect(dock).toContainText('never changes a file');
   await expect(page.locator('.instances')).not.toContainText('Orchestrator');

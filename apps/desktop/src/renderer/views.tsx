@@ -306,8 +306,9 @@ export function Quotas({
   readonly onProbe?: () => void;
 }) {
   const costs = overview.costs;
+  // One group that wraps as a whole: the header stays as short as it can.
   return (
-    <>
+    <div className="usage">
       {overview.quotas.length === 0 ? (
         <p className="muted">{t('quota.none')}</p>
       ) : (
@@ -320,7 +321,7 @@ export function Quotas({
       {onProbe && (
         <button
           type="button"
-          className="action"
+          className="link"
           disabled={probing}
           title={t('quota.probe-why')}
           onClick={onProbe}
@@ -329,14 +330,14 @@ export function Quotas({
         </button>
       )}
       {costs !== undefined && (
-        <p className="costs">
+        <span className="costs">
           {t('cost.days', {
             today: formatCost(costs.today, t),
             yesterday: formatCost(costs.yesterday, t),
             week: formatCost(costs.week, t),
           })}
-        </p>
+        </span>
       )}
-    </>
+    </div>
   );
 }
