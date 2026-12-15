@@ -73,7 +73,13 @@ const AUTHORIZATION =
   /\bauthorization[ \t]*:[ \t]*(?:(?:basic|bearer|token|digest)[ \t]+)?([^\s"']+)/gi;
 const BEARER = /\bbearer[ \t]+([A-Za-z0-9._~+/=-]{8,})/gi;
 const COOKIE = /\b(set-)?cookie[ \t]*:[ \t]*([^"'\r\n]*)/gi;
-const CANDIDATE = /[A-Za-z0-9+/_-]{24,}={0,2}/g;
+/**
+ * A run of letters, digits and base64 signs, its parts maybe joined by dots
+ * (the parts of a JWT, cut where a terminal dropped its start); measured
+ * without the dots.
+ */
+const CANDIDATE = /[A-Za-z0-9+/_-]+(?:\.[A-Za-z0-9+/_-]+)*={0,2}/g;
+const CANDIDATE_LENGTH = 24;
 
 /** The end of a value that is not quoted. */
 const VALUE_END = /[\s"';,&)}\]]/;
@@ -191,9 +197,11 @@ const looksLikeName = (text: string) => classChanges(text) < 0.3 && vowelShare(t
 function highEntropy(line: string, found: Found[]): void {
   for (const match of line.matchAll(CANDIDATE)) {
     const value = match[0];
+    const bare = value.replaceAll('.', '');
+    if (bare.length < CANDIDATE_LENGTH) continue;
     // Hashes and ids are written in one case; random secrets mix both.
-    if (!/[A-Z]/.test(value) || !/[a-z]/.test(value)) continue;
-    if (entropy(value) < 3.5 || looksLikeName(value)) continue;
+    if (!/[A-Z]/.test(bare) || !/[a-z]/.test(bare)) continue;
+    if (entropy(bare) < 3.5 || looksLikeName(bare)) continue;
     found.push({ kind: 'high-entropy', start: match.index, end: match.index + value.length });
   }
 }
