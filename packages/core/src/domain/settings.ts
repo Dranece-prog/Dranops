@@ -24,6 +24,11 @@ export interface SupportTemplate {
 export interface Settings {
   readonly language: Language;
   readonly supportTemplate?: SupportTemplate;
+  /** How often the desktop app reads the quotas with a probe; never when absent. */
+  readonly quotaProbeMinutes?: number;
 }
+
+/** A probe uses the plan: never more often than this. */
+export const MIN_QUOTA_PROBE_MINUTES = 15;
 
 export const DEFAULT_SETTINGS: Settings = { language: 'en' };

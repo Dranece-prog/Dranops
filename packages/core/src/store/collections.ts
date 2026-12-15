@@ -260,9 +260,9 @@ export const layoutsSpec: CollectionSpec<TerminalLayout> = {
 
 export const settingsSpec: CollectionSpec<Settings> = {
   name: 'settings',
-  // 2: the template support sessions are cloned from.
-  version: 2,
-  migrations: { 1: unchanged },
+  // 2: the template support sessions are cloned from. 3: how often to probe the quotas.
+  version: 3,
+  migrations: { 1: unchanged, 2: unchanged },
   validate: validator<Settings>(
     object(
       {
@@ -271,8 +271,9 @@ export const settingsSpec: CollectionSpec<Settings> = {
           { path: isNonEmptyString, environment: isEnvironment, prepare: isNonEmptyString },
           ['prepare'],
         ),
+        quotaProbeMinutes: isCount,
       },
-      ['supportTemplate'],
+      ['supportTemplate', 'quotaProbeMinutes'],
     ),
   ),
 };

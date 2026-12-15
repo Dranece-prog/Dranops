@@ -49,3 +49,24 @@ export function probeStatus(stream: string, nowIso: string): StatusFile | undefi
   }
   return undefined;
 }
+
+/**
+ * Whether the scheduled probe should run: the user set how often, no quota
+ * reading (a session's or a probe's) is newer than that, and the last attempt
+ * is at least that old, so a failing probe is not tried again at once.
+ */
+export function probeDue(
+  files: readonly StatusFile[],
+  everyMinutes: number | undefined,
+  nowIso: string,
+  lastAttempt: string | undefined,
+): boolean {
+  if (everyMinutes === undefined) return false;
+  const interval = everyMinutes * 60_000;
+  const now = Date.parse(nowIso);
+  if (lastAttempt !== undefined && now - Date.parse(lastAttempt) < interval) return false;
+  return !files.some(
+    (f) =>
+      (f.fiveHour !== undefined || f.sevenDay !== undefined) && now - Date.parse(f.ts) < interval,
+  );
+}

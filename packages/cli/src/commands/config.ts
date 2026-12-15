@@ -5,6 +5,7 @@ import {
   formatEnvironment,
   HOST,
   LANGUAGES,
+  MIN_QUOTA_PROBE_MINUTES,
   parseEnvironment,
   parseLanguage,
   settingsSpec,
@@ -18,7 +19,37 @@ export const CONFIG_USAGE = [
   `dranops config [language <${LANGUAGES.join('|')}>]`,
   'dranops config support-template <folder> [--environment host|wsl:<distro>] [--prepare <command>]',
   'dranops config support-template --clear',
+  'dranops config quota-probe [<minutes>|off]',
 ];
+
+function probeLine(settings: Settings): string {
+  const every = settings.quotaProbeMinutes;
+  return every === undefined
+    ? 'quota-probe  off'
+    : `quota-probe  every ${String(every)} minutes, while no reading is newer (the desktop app runs it)`;
+}
+
+/** How often the desktop app reads the quotas with a probe, when no session reports them. */
+async function quotaProbe(args: readonly string[], ctx: Context): Promise<void> {
+  const [value] = args;
+  if (value === undefined) {
+    ctx.io.out(probeLine(await loadSettings(ctx)));
+    return;
+  }
+  if (value === 'off') {
+    const saved = await save(ctx, (settings) => omit(settings, 'quotaProbeMinutes'));
+    ctx.io.out(probeLine(saved));
+    return;
+  }
+  const minutes = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  if (!(minutes >= MIN_QUOTA_PROBE_MINUTES)) {
+    throw new CommandError(
+      `Give a number of minutes, ${String(MIN_QUOTA_PROBE_MINUTES)} or more, or off.`,
+    );
+  }
+  const saved = await save(ctx, (settings) => ({ ...settings, quotaProbeMinutes: minutes }));
+  ctx.io.out(probeLine(saved));
+}
 
 export async function loadSettings(ctx: Context): Promise<Settings> {
   const [stored] = await loadOrFail(ctx.store, settingsSpec);
@@ -32,6 +63,11 @@ function templateLine(settings: Settings): string {
   }
   const prepared = template.prepare !== undefined ? `, prepared by ${template.prepare}` : '';
   return `support-template  ${template.path} (${formatEnvironment(template.environment)})${prepared}`;
+}
+
+/** The settings without one of them, the others kept as they are. */
+function omit(settings: Settings, key: 'supportTemplate' | 'quotaProbeMinutes'): Settings {
+  return Object.fromEntries(Object.entries(settings).filter(([name]) => name !== key)) as Settings;
 }
 
 async function save(ctx: Context, change: (settings: Settings) => Settings): Promise<Settings> {
@@ -55,7 +91,7 @@ async function supportTemplate(args: readonly string[], ctx: Context): Promise<v
     },
   });
   if (values.clear) {
-    const cleared = await save(ctx, (settings) => ({ language: settings.language }));
+    const cleared = await save(ctx, (settings) => omit(settings, 'supportTemplate'));
     ctx.io.out(templateLine(cleared));
     return;
   }
@@ -109,12 +145,17 @@ export async function configCommand(args: readonly string[], ctx: Context): Prom
     await supportTemplate(rest, ctx);
     return;
   }
+  if (name === 'quota-probe') {
+    await quotaProbe(rest, ctx);
+    return;
+  }
   const { positionals } = parseArgs({ args: [...args], allowPositionals: true, options: {} });
   const [, value] = positionals;
   const settings = await loadSettings(ctx);
   if (name === undefined) {
     ctx.io.out(`language  ${settings.language}`);
     if (settings.supportTemplate !== undefined) ctx.io.out(templateLine(settings));
+    if (settings.quotaProbeMinutes !== undefined) ctx.io.out(probeLine(settings));
     return;
   }
   if (name !== 'language') throw new UsageError(`unknown setting "${name}"`);
