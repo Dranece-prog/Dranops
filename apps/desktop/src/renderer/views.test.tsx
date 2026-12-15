@@ -58,6 +58,30 @@ const list = (instances: InstanceView[], t = en) =>
   );
 
 describe('instance list', () => {
+  it('shows support sessions in a track of their own, named by their request', () => {
+    const shown = list([
+      view('d1', 'working', { instanceId: 'd1', ticketId: 'WEB-1' }),
+      view('s1', 'idle', {
+        instanceId: 's1',
+        role: 'support',
+        support: {
+          channel: 'email',
+          summary: 'Orders stay pending',
+          ticket: 'HD-42',
+          target: 'production',
+          servers: ['app-1'],
+          sshSide: 'host',
+        },
+      }),
+    ]);
+    const track = shown.indexOf('Support (1)');
+    expect(shown.indexOf('WEB-1')).toBeLessThan(track);
+    expect(shown.indexOf('HD-42 · Orders stay pending')).toBeGreaterThan(track);
+    // Not counted with the development sessions.
+    expect(shown).not.toContain('Needs you (1)');
+    expect(shown).not.toContain('Quiet (1)');
+  });
+
   it("says on a master's row which of its children need the user", () => {
     const master = (status: 'needs-you' | 'working') =>
       view('m1', 'idle', {

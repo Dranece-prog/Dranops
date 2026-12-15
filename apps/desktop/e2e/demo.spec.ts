@@ -118,6 +118,16 @@ test('every visible string comes from the translations', async () => {
   await expect(masterDialog).toBeVisible();
   expect(await bareText()).toEqual([]);
   await masterDialog.locator('.action', { hasText: 'Cancel' }).click();
+  // A support session: its request in the detail, and the dialog that starts one.
+  await page.locator('.track-support button.row').click();
+  await expect(page.locator('.support-panel')).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await page.locator('header .action', { hasText: 'New support request' }).click();
+  const supportDialog = page.getByRole('dialog', { name: 'New support request' });
+  await supportDialog.locator('textarea').nth(1).fill('app 1');
+  await expect(supportDialog.locator('.problem')).toBeVisible();
+  expect(await bareText()).toEqual([]);
+  await supportDialog.locator('.action', { hasText: 'Cancel' }).click();
   await page.locator('header .action').nth(1).click();
   await expect(page.locator('.dialog.agents .proposals')).toBeVisible();
   expect(await bareText()).toEqual([]);
@@ -476,6 +486,34 @@ test('a free session, with no project, is listed and marked', async () => {
   await expect(running.page.locator('.detail')).toContainText(
     'C:\\Users\\user\\.dranops\\free\\demo-000',
   );
+});
+
+test('a support session has a track of its own, its request, and opens its servers’ terminals', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const track = page.locator('.track-support');
+  await expect(track.locator('h3')).toHaveText('Support (1)');
+  await expect(page.locator('.group', { hasText: 'Orders stay pending' })).toHaveCount(0);
+  await track.locator('button.row', { hasText: 'HD-42 · Orders stay pending' }).click();
+  const panel = page.locator('.support-panel');
+  await expect(panel).toContainText('Email');
+  await expect(panel).toContainText('production');
+  await panel.locator('li', { hasText: 'db-1' }).getByRole('button').click();
+  await expect(page.locator('.terminals').getByRole('tab', { name: 'db-1' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  // The form: nothing starts until the request is complete.
+  await page.locator('header .action', { hasText: 'New support request' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New support request' });
+  const start = dialog.locator('.action', { hasText: 'Start' });
+  await expect(start).toBeDisabled();
+  await dialog.locator('textarea').first().fill('Orders stay pending');
+  await dialog.locator('input').nth(1).fill('production');
+  await dialog.locator('textarea').nth(1).fill('app-1\ndeploy@db-1');
+  await expect(start).toBeEnabled();
+  await dialog.locator('.action', { hasText: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 test('a master shows its feature, and opens a child from it', async () => {
