@@ -44,6 +44,8 @@ export interface Instance {
   readonly feature?: Feature;
   /** A support session's request. */
   readonly support?: SupportRequest;
+  /** The clone of the support template it works in: made for it, removed with it. */
+  readonly supportClone?: string;
 }
 
 /** What a master groups: a feature's tickets, and the instances working on them. */

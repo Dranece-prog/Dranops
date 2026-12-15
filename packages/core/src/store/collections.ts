@@ -167,9 +167,9 @@ export const seenSpec: CollectionSpec<SeenMark> = {
 export const instancesSpec: CollectionSpec<Instance> = {
   name: 'instances',
   // 2: instances on GitHub tickets. 3: the roles that coordinate, a master's feature.
-  // 4: support sessions and their request.
-  version: 4,
-  migrations: { 1: unchanged, 2: unchanged, 3: unchanged },
+  // 4: support sessions and their request. 5: the clone a support session works in.
+  version: 5,
+  migrations: { 1: unchanged, 2: unchanged, 3: unchanged, 4: unchanged },
   validate: validator<Instance>(
     object(
       {
@@ -210,8 +210,9 @@ export const instancesSpec: CollectionSpec<Instance> = {
           },
           ['ticket'],
         ),
+        supportClone: isNonEmptyString,
       },
-      ['ticket', 'folders', 'role', 'feature', 'support'],
+      ['ticket', 'folders', 'role', 'feature', 'support', 'supportClone'],
     ),
   ),
 };
@@ -259,9 +260,21 @@ export const layoutsSpec: CollectionSpec<TerminalLayout> = {
 
 export const settingsSpec: CollectionSpec<Settings> = {
   name: 'settings',
-  version: 1,
-  migrations: {},
-  validate: validator<Settings>(object({ language: isOneOf([...LANGUAGES]) })),
+  // 2: the template support sessions are cloned from.
+  version: 2,
+  migrations: { 1: unchanged },
+  validate: validator<Settings>(
+    object(
+      {
+        language: isOneOf([...LANGUAGES]),
+        supportTemplate: object(
+          { path: isNonEmptyString, environment: isEnvironment, prepare: isNonEmptyString },
+          ['prepare'],
+        ),
+      },
+      ['supportTemplate'],
+    ),
+  ),
 };
 
 const isProposal: Check = (v) => {
