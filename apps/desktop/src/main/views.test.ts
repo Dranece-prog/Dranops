@@ -9,7 +9,7 @@ import {
 } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
-import type { InstanceView, Overview } from '../shared/contract.js';
+import type { InstanceView, Overview, TicketView } from '../shared/contract.js';
 import {
   cardViews,
   failedOverview,
@@ -18,6 +18,7 @@ import {
   longestWait,
   stoppedDistroNotes,
   wantedSessions,
+  withCosts,
   withFeatures,
 } from './views.js';
 
@@ -402,5 +403,78 @@ describe('cardViews, from a session that coordinates', () => {
     const view = cardViews([card], [orchestrator])[0];
     expect(view).toMatchObject({ fromKey: 'o1', fromRole: 'orchestrator' });
     expect(view?.from).toBeUndefined();
+  });
+});
+
+describe('withCosts', () => {
+  const ledger = (session: string, instanceId: string, ts: string, costUsd: number) => ({
+    session,
+    instance: instanceId,
+    marks: [{ ts, costUsd }],
+  });
+  const view = (id: string, extra: Partial<InstanceView> = {}): InstanceView => ({
+    key: id,
+    instanceId: id,
+    sessionId: `s-${id}`,
+    environment: 'host',
+    status: 'idle',
+    ...extra,
+  });
+  const ticketView = (id: string): TicketView => ({
+    id,
+    title: id,
+    state: 'open',
+    projectKeys: ['WEB'],
+    source: 'local',
+    labels: [],
+    assignees: [],
+  });
+  const records = [
+    instance('dev', { ticket: { source: 'local', id: 'WEB-1' } }),
+    instance('m', {
+      role: 'master',
+      projectIds: [],
+      feature: { name: 'Export', tickets: [], children: ['dev'] },
+    }),
+  ];
+  const utcDay = (iso: string) => iso.slice(0, 10);
+
+  it("gives each instance every session's cost, each ticket and feature its own, and the days", () => {
+    const shown = withCosts(
+      {
+        instances: [
+          view('dev', { costUsd: 0.5 }),
+          view('m', {
+            feature: { name: 'Export', tickets: [], status: 'working', children: [] },
+          }),
+        ],
+        tickets: [ticketView('WEB-1'), ticketView('WEB-2')],
+      },
+      [
+        ledger('s-old', 'dev', '2025-12-31T09:00:00.000Z', 2),
+        ledger('s-dev', 'dev', '2026-01-01T09:00:00.000Z', 0.5),
+        ledger('s-m', 'm', '2026-01-01T08:00:00.000Z', 0.25),
+      ],
+      records,
+      utcDay,
+      NOW,
+    );
+    expect(shown.instances.map((v) => v.costUsd)).toEqual([2.5, 0.25]);
+    expect(shown.instances[1]?.feature?.costUsd).toBe(2.75);
+    expect(shown.tickets.map((t) => t.costUsd)).toEqual([2.5, undefined]);
+    expect(shown.costs).toEqual({ today: 0.75, yesterday: 2, week: 2.75 });
+  });
+
+  it('keeps the figures it had when no cost was recorded', () => {
+    const shown = withCosts(
+      { instances: [view('dev', { costUsd: 0.5 })], tickets: [ticketView('WEB-1')] },
+      [],
+      records,
+      utcDay,
+      NOW,
+    );
+    expect(shown.instances[0]?.costUsd).toBe(0.5);
+    expect(shown.tickets[0]?.costUsd).toBeUndefined();
+    expect(shown.costs).toBeUndefined();
   });
 });
