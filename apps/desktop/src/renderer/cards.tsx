@@ -89,6 +89,7 @@ const KIND_KEY = {
   sync: 'cards.kind-sync',
   workflow: 'cards.kind-workflow',
   service: 'cards.kind-service',
+  command: 'cards.kind-command',
 } as const;
 
 export function CardsStrip({

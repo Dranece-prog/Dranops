@@ -44,12 +44,13 @@ export type SupportCheck =
   | { readonly ok: false; readonly problems: readonly SupportProblem[] };
 
 /**
- * The tools of a support session: it proposes commands and writes notes. It
- * never gets the tools of development.
+ * The tools of a support session: it proposes commands, reads what became of
+ * them, and writes notes. It never gets the tools of development.
  */
 export const SUPPORT_TOOLS = [
   'propose_remote_command',
   'propose_local_command',
+  'card_status',
   'add_note',
   'list_notes',
 ] as const;

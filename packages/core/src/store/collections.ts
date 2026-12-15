@@ -278,8 +278,9 @@ const isProposal: Check = (v) => {
 /** Proposals made by agents through the tools, and the user's decisions. */
 export const cardsSpec: CollectionSpec<Card> = {
   name: 'cards',
-  version: 1,
-  migrations: {},
+  // 2: commands proposed by support sessions.
+  version: 2,
+  migrations: { 1: unchanged },
   validate: validator<Card>(
     object(
       {
