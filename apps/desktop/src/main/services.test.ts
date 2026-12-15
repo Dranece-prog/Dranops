@@ -1,4 +1,4 @@
-import { HOST, wsl, type SecretStore, type Service } from '@dranops/core';
+import { HOST, wsl, type Listener, type SecretStore, type Service } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
 import type { TerminalSpec } from './pty-host.js';
@@ -48,8 +48,25 @@ const service = (id: string, extra: Partial<Service> = {}): Service => ({
   ...extra,
 });
 
-function setup(services: Service[], stored: Record<string, string> = {}, broken?: string) {
+interface Options {
+  listeners?: Listener[];
+  /** What each probe of a port answers, in turn; closed once they are used. */
+  probes?: Record<number, ('open' | 'closed')[]>;
+  checks?: number[];
+}
+
+function setup(
+  services: Service[],
+  stored: Record<string, string> = {},
+  broken?: string,
+  options: Options = {},
+) {
   const terminals = new FakeTerminals();
+  let clock = Date.parse(NOW);
+  const pending: { run: () => void; ms: number }[] = [];
+  const notified: string[] = [];
+  const notices: unknown[] = [];
+  let listenerCalls = 0;
   const pushed: ServiceRun[][] = [];
   const reads: string[][] = [];
   const secrets: SecretStore = {
@@ -79,11 +96,50 @@ function setup(services: Service[], stored: Record<string, string> = {}, broken?
       env: run.env,
     }),
     secrets,
-    now: () => NOW,
+    now: () => new Date(clock).toISOString(),
     push: (runs) => pushed.push([...runs]),
+    probe: (port) => Promise.resolve(options.probes?.[port]?.shift() ?? 'closed'),
+    listeners: () => {
+      listenerCalls += 1;
+      return Promise.resolve(options.listeners ?? []);
+    },
+    runCheck: () => Promise.resolve({ code: options.checks?.shift() ?? 0 }),
+    notify: (svc, reason) => notified.push(`${svc.name}: ${reason.code}`),
+    notice: (message) => notices.push(message),
+    timers: {
+      set: (run, ms) => {
+        pending.push({ run, ms });
+        return run;
+      },
+      clear: (handle) => {
+        const i = pending.findIndex((p) => p.run === handle);
+        if (i >= 0) pending.splice(i, 1);
+      },
+    },
   });
   const exit = (id: string, code: number) => runner.terminalEvent({ type: 'exit', id, code });
-  return { runner, terminals, pushed, reads, exit, last: () => pushed.at(-1) ?? [] };
+  const data = (id: string, text: string) =>
+    runner.terminalEvent({ type: 'data', id, data: text, seq: 1 });
+  /** Moves the clock, then runs the timers that were due. */
+  const later = async (seconds: number) => {
+    clock += seconds * 1000;
+    for (const { run } of pending.splice(0)) run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  return {
+    runner,
+    terminals,
+    pushed,
+    reads,
+    exit,
+    data,
+    later,
+    notified,
+    notices,
+    listenerCalls: () => listenerCalls,
+    last: () => pushed.at(-1) ?? [],
+  };
 }
 
 describe('ServiceRunner', () => {
@@ -110,7 +166,13 @@ describe('ServiceRunner', () => {
     expect(spec?.args.join(' ')).not.toContain('fabricated-token');
     expect(t.reads).toEqual([['dranops/service/api/API_TOKEN']]);
     expect(t.last()).toEqual([
-      { id: 'api', state: 'running', terminalId: 'service-api-1', startedAt: NOW },
+      {
+        id: 'api',
+        state: 'running',
+        terminalId: 'service-api-1',
+        startedAt: NOW,
+        health: { state: 'healthy' },
+      },
     ]);
   });
 
@@ -189,7 +251,14 @@ describe('ServiceRunner', () => {
     t.exit('service-api-1', 1);
     t.exit('service-web-1', 255);
     expect(t.last()).toEqual([
-      { id: 'api', state: 'stopped', terminalId: 'service-api-1', startedAt: NOW, endedAt: NOW },
+      {
+        id: 'api',
+        state: 'stopped',
+        terminalId: 'service-api-1',
+        startedAt: NOW,
+        endedAt: NOW,
+        health: { state: 'stopped' },
+      },
       {
         id: 'web',
         state: 'exited',
@@ -197,8 +266,11 @@ describe('ServiceRunner', () => {
         startedAt: NOW,
         endedAt: NOW,
         exitCode: 255,
+        health: { state: 'failing', reason: { code: 'exited', params: { code: '255' } } },
       },
     ]);
+    // A service that ends by itself is a failure, told once; a stop is none.
+    expect(t.notified).toEqual(['web: exited']);
     // An exit of a terminal that is not a service's is not the runner's.
     expect(t.runner.terminalEvent({ type: 'exit', id: 'shell-x', code: 0 })).toBe(false);
   });
@@ -224,5 +296,145 @@ describe('ServiceRunner', () => {
       error: { key: 'service.cannot-start', params: { reason: 'cannot start' } },
     });
     expect(t.last()).toEqual([]);
+  });
+
+  it('refuses to start on a port that is taken, and names who holds it', async () => {
+    const t = setup([service('web', { port: 5173 }), service('plain')], {}, undefined, {
+      listeners: [{ port: 5173, side: 'wsl:Ubuntu-22.04', pid: 311, name: 'python3' }],
+    });
+    expect(await t.runner.start('web')).toEqual({
+      ok: false,
+      error: {
+        key: 'health.port-taken',
+        params: { port: '5173', process: 'python3', pid: '311', side: 'wsl:Ubuntu-22.04' },
+      },
+    });
+    expect(t.terminals.opened.size).toBe(0);
+    // A service without a port asks nothing of the system.
+    await t.runner.start('plain');
+    expect(t.listenerCalls()).toBe(1);
+  });
+
+  it('refuses to start on the port of another service that runs, and names it', async () => {
+    const t = setup([
+      service('web', { name: 'Web', port: 5173 }),
+      service('web2', { name: 'Web 2', port: 5173 }),
+    ]);
+    await t.runner.start('web');
+    expect(await t.runner.start('web2')).toEqual({
+      ok: false,
+      error: { key: 'health.port-taken-service', params: { port: '5173', name: 'Web' } },
+    });
+  });
+
+  it('waits for a port before it starts, then starts', async () => {
+    const t = setup([service('api', { waitFor: { kind: 'port', port: 5432 } })], {}, undefined, {
+      probes: { 5432: ['closed', 'open'] },
+    });
+    expect(await t.runner.start('api')).toEqual({ ok: true });
+    expect(t.terminals.opened.size).toBe(0);
+    expect(t.last()).toEqual([
+      { id: 'api', state: 'waiting', waitingSince: NOW, health: { state: 'starting' } },
+    ]);
+    // A second start while it waits is refused, as while it runs.
+    expect((await t.runner.start('api')).ok).toBe(false);
+    await t.later(2);
+    expect(t.terminals.opened.size).toBe(0);
+    await t.later(2);
+    expect([...t.terminals.opened.keys()]).toEqual(['service-api-1']);
+    expect(t.notices).toEqual([]);
+  });
+
+  it("waits for a pattern in another service's output", async () => {
+    const t = setup([
+      service('db', { name: 'Database' }),
+      service('api', { waitFor: { kind: 'output', service: 'db', pattern: 'ready to accept' } }),
+    ]);
+    await t.runner.start('db');
+    await t.runner.start('api');
+    await t.later(2);
+    expect(t.terminals.opened.has('service-api-1')).toBe(false);
+    t.data('service-db-1', 'database system is ready ');
+    t.data('service-db-1', 'to accept connections\r\n');
+    await t.later(2);
+    expect(t.terminals.opened.has('service-api-1')).toBe(true);
+  });
+
+  it('starts anyway after a minute of waiting, and says what was missing', async () => {
+    const t = setup([service('api', { name: 'API', waitFor: { kind: 'port', port: 5432 } })]);
+    await t.runner.start('api');
+    await t.later(30);
+    expect(t.terminals.opened.size).toBe(0);
+    await t.later(30);
+    expect([...t.terminals.opened.keys()]).toEqual(['service-api-1']);
+    expect(t.notices).toEqual([
+      { key: 'service.waited-port-closed', params: { name: 'API', port: '5432' } },
+    ]);
+  });
+
+  it('stops waiting when the user stops the service', async () => {
+    const t = setup([service('api', { waitFor: { kind: 'port', port: 5432 } })]);
+    await t.runner.start('api');
+    t.runner.stop('api');
+    await t.later(60);
+    expect(t.terminals.opened.size).toBe(0);
+    expect(t.last()[0]?.state).toBe('stopped');
+  });
+
+  it('checks the health of what runs: a port gets a minute, then its failure is told once', async () => {
+    const t = setup([service('web', { name: 'Web', port: 5173, health: { kind: 'port' } })]);
+    await t.runner.start('web');
+    expect(t.last()[0]?.health).toEqual({ state: 'starting' });
+    await t.runner.checkHealth();
+    expect(t.last()[0]?.health).toEqual({ state: 'starting' });
+    await t.later(61);
+    await t.runner.checkHealth();
+    expect(t.last()[0]?.health).toEqual({
+      state: 'failing',
+      reason: { code: 'port-closed', params: { port: '5173' } },
+    });
+    await t.runner.checkHealth();
+    expect(t.notified).toEqual(['Web: port-closed']);
+  });
+
+  it('is healthy once its port opens, and told again when it fails again', async () => {
+    const t = setup(
+      [service('web', { name: 'Web', port: 5173, health: { kind: 'port' } })],
+      {},
+      undefined,
+      { probes: { 5173: ['closed', 'open', 'closed'] } },
+    );
+    await t.runner.start('web');
+    await t.later(61);
+    await t.runner.checkHealth();
+    await t.runner.checkHealth();
+    expect(t.last()[0]?.health).toEqual({ state: 'healthy' });
+    await t.runner.checkHealth();
+    expect(t.notified).toEqual(['Web: port-closed', 'Web: port-closed']);
+  });
+
+  it('runs the check command of a service, and fails with its code', async () => {
+    const t = setup(
+      [service('api', { name: 'API', health: { kind: 'command', command: 'curl -f x' } })],
+      {},
+      undefined,
+      { checks: [0, 7] },
+    );
+    await t.runner.start('api');
+    await t.runner.checkHealth();
+    expect(t.last()[0]?.health).toEqual({ state: 'healthy' });
+    await t.runner.checkHealth();
+    expect(t.last()[0]?.health).toEqual({
+      state: 'failing',
+      reason: { code: 'command-failed', params: { code: '7' } },
+    });
+  });
+
+  it('is healthy once the output of the service showed its pattern', async () => {
+    const t = setup([service('web', { health: { kind: 'output', pattern: 'ready in \\d+' } })]);
+    await t.runner.start('web');
+    expect(t.last()[0]?.health).toEqual({ state: 'starting' });
+    t.data('service-web-1', '  ready in 312 ms');
+    expect(t.last()[0]?.health).toEqual({ state: 'healthy' });
   });
 });
