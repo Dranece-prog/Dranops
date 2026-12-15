@@ -137,6 +137,9 @@ export function waitDecision(
   };
 }
 
+/** What Windows runs to forward a port opened in WSL; it holds the port on Windows too. */
+const RELAY = 'wslrelay.exe';
+
 /** A process listening on a port, on Windows or in a distribution. */
 export interface Listener {
   readonly port: number;
@@ -170,7 +173,9 @@ export function portConflict(
     return { code: 'port-taken-service', params: { port: String(port), name: other.name } };
   }
   if (context.running.includes(service.id)) return undefined;
-  const listener = context.listeners.find((l) => l.port === port);
+  // Windows forwards a port opened in WSL through its relay: name the real process.
+  const holders = context.listeners.filter((l) => l.port === port);
+  const listener = holders.find((l) => l.name.toLowerCase() !== RELAY) ?? holders[0];
   if (listener === undefined) return undefined;
   return {
     code: 'port-taken',

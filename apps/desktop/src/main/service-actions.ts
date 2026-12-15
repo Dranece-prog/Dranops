@@ -14,6 +14,7 @@ import {
   type Service,
   type ServiceDraft,
   type ServiceProblem,
+  type WaitCondition,
 } from '@dranops/core';
 
 import type { Message, Outcome, ServiceProblemView } from '../shared/contract.js';
@@ -66,6 +67,19 @@ function draftOf(raw: unknown, id: string, createdAt: string): ServiceDraft | un
       ...(variable?.secret === true ? { secret: true as const } : {}),
     });
   }
+  const wait = (r.waitFor ?? undefined) as Record<string, unknown> | undefined;
+  let waitFor: WaitCondition | undefined;
+  if (wait?.kind === 'port' && typeof wait.port === 'number') {
+    waitFor = { kind: 'port', port: wait.port };
+  } else if (wait?.kind === 'output') {
+    waitFor = {
+      kind: 'output',
+      service: text(wait.service) ?? '',
+      pattern: text(wait.pattern) ?? '',
+    };
+  } else if (wait !== undefined) {
+    return undefined;
+  }
   const cwd = text(r.cwd)?.trim();
   const projectId = text(r.projectId);
   return {
@@ -77,6 +91,7 @@ function draftOf(raw: unknown, id: string, createdAt: string): ServiceDraft | un
     health: check,
     ...(cwd !== undefined && cwd !== '' ? { cwd } : {}),
     ...(typeof r.port === 'number' ? { port: r.port } : {}),
+    ...(waitFor !== undefined ? { waitFor } : {}),
     ...(projectId !== undefined && projectId !== '' ? { projectId } : {}),
     createdAt,
   };
