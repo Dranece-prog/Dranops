@@ -67,5 +67,6 @@ export * from './app/preflight.js';
 export * from './app/worktrees.js';
 export * from './app/doctor.js';
 export * from './agent/status-file.js';
+export * from './agent/quota-probe.js';
 export * from './agent/terminal-mark.js';
 export * from './tools/catalog.js';
