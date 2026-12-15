@@ -202,3 +202,38 @@ describe('usage costs', () => {
     ]);
   });
 });
+
+describe('usage --probe', () => {
+  const stream = (fiveHour: number) =>
+    JSON.stringify({
+      type: 'rate_limit_event',
+      session_id: 'probe-9',
+      rate_limit_info: {
+        unifiedWindows: {
+          five_hour: { utilization: fiveHour, resetsAt: NOW_S + 3600 },
+          seven_day: { utilization: 0.5, resetsAt: NOW_S + 2 * 86400 },
+        },
+      },
+    });
+
+  it('runs the probe, keeps what it read, and shows the quotas', async () => {
+    const ctx = testContext({ probeStream: stream(0.12) });
+    expect(await ok(ctx, 'usage', '--probe')).toEqual([
+      'Reading the quotas: one short non-interactive run of the agent CLI (one model call).',
+      '5-hour window  12% used, resets in 1h (reading 0s ago)',
+      '7-day window   50% used, resets in 2d (reading 0s ago)',
+    ]);
+    expect((await ctx.hooks.allStatus()).map((s) => s.session)).toEqual(['probe-9']);
+  });
+
+  it('says when the run failed, or reported no quota', async () => {
+    const failed = testContext({
+      probeStream: new Error('The agent CLI "claude" is not on the PATH.'),
+    });
+    expect(await run(['usage', '--probe'], failed)).toBe(1);
+    expect(failed.errors.join(' ')).toContain('is not on the PATH');
+    const silent = testContext({ probeStream: '{"type":"result"}' });
+    expect(await run(['usage', '--probe'], silent)).toBe(1);
+    expect(silent.errors.join(' ')).toContain('The agent CLI did not report the quotas.');
+  });
+});

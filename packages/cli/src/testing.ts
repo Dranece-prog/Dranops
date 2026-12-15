@@ -162,6 +162,8 @@ export interface TestSetup {
   /** Status-line figures per session id. */
   readonly statusFiles?: Readonly<Record<string, StatusFile>>;
   readonly costLedgers?: readonly CostLedger[];
+  /** What the quota probe prints, or why it fails. */
+  readonly probeStream?: string | Error;
   /** Hook events per session id. */
   readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
@@ -194,6 +196,7 @@ export function testContext({
   clockStep = 0,
   statusFiles = {},
   costLedgers = [],
+  probeStream,
   agents = {},
   gitVersions = {},
   nodeVersion = '22.4.0',
@@ -387,6 +390,10 @@ export function testContext({
     now: () => new Date(Date.parse('2026-01-01T00:00:00.000Z') + sleeps * clockStep).toISOString(),
     // Days in UTC keep the tests independent of the machine's time zone.
     dayOf: (iso) => iso.slice(0, 10),
+    probeQuotas: () =>
+      Promise.resolve(
+        probeStream instanceof Error ? fail(probeStream.message) : ok(probeStream ?? ''),
+      ),
     newId: () => `id-${String(++ids)}`,
     cwd: '/work',
     rules: { caseInsensitive: false },
@@ -408,6 +415,10 @@ export function testContext({
       status: (id) => Promise.resolve(statusFiles[id]),
       allStatus: () => Promise.resolve(Object.values(statusFiles)),
       costs: () => Promise.resolve(costLedgers),
+      writeStatus: (file) => {
+        statusFiles = { ...statusFiles, [file.session]: file };
+        return Promise.resolve();
+      },
       cleanup: () => {
         cleanups++;
         return Promise.resolve();
