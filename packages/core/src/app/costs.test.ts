@@ -135,3 +135,27 @@ describe('ticketCosts', () => {
     });
   });
 });
+
+describe('ticketCosts, without a recorded cost', () => {
+  it('leaves out a ticket or a feature none of whose instances recorded a cost', () => {
+    const base = {
+      projectIds: [],
+      sessionIds: [],
+      environment: { kind: 'host' as const },
+      cwd: '/w',
+      state: 'active' as const,
+      createdAt: '2026-12-14T09:00:00.000Z',
+      lastSeenAt: '2026-12-14T09:00:00.000Z',
+    };
+    const instances: Instance[] = [
+      { ...base, id: 'dev', ticket: { source: 'local', id: 'WEB-9' } },
+      {
+        ...base,
+        id: 'master',
+        role: 'master',
+        feature: { name: 'Export', tickets: [], children: ['dev'] },
+      },
+    ];
+    expect(ticketCosts(instances, new Map())).toEqual({ tickets: [], features: [] });
+  });
+});
