@@ -29,6 +29,9 @@ const COLS = 120;
 const ROWS = 30;
 /** How often a waiting service looks again for what it waits for. */
 const WAIT_POLL_MS = 2000;
+/** A restart looks this many times, a second apart, for its port to be free again. */
+const RESTART_TRIES = 10;
+const RESTART_PAUSE_MS = 1000;
 /** The end of a service's output kept to look for patterns in. */
 const OUTPUT_KEPT = 64 * 1024;
 
@@ -206,7 +209,16 @@ export class ServiceRunner {
   /** Stops it if it runs, then starts it with its definition as it is now. */
   async restart(id: string): Promise<Started> {
     this.stop(id);
-    return this.start(id);
+    // Its own port may still be held for a moment: by the process that ends, or
+    // by the relay Windows keeps a little longer for a port of a distribution.
+    for (let attempt = 1; ; attempt += 1) {
+      const started = await this.start(id);
+      if (started.ok || started.error.key !== 'health.port-taken') return started;
+      if (attempt >= RESTART_TRIES) return started;
+      await new Promise<void>((resolve) => {
+        this.deps.timers.set(resolve, RESTART_PAUSE_MS);
+      });
+    }
   }
 
   /** Looks at the health of every running service now. */
