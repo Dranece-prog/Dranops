@@ -51,7 +51,7 @@ export interface JournalInput {
   readonly today: string;
   /** The day a time falls in, in the user's time zone. */
   readonly dayOf: (iso: string) => string;
-  readonly instances: readonly Instance[];
+  readonly instances: readonly Pick<Instance, 'id' | 'ticket' | 'feature'>[];
   readonly workflows: readonly Workflow[];
   readonly notes: readonly Note[];
   readonly ledgers: readonly CostLedger[];

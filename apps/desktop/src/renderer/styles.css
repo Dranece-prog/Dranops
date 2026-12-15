@@ -969,3 +969,40 @@ pre.command {
   align-items: center;
   margin-bottom: 4px;
 }
+
+.dialog.journal-dialog {
+  width: min(680px, 94vw);
+}
+
+.dialog.journal-dialog h3 {
+  margin: 8px 0 0;
+}
+
+.dialog.journal-dialog ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.dialog.journal-dialog label.entry,
+.journal-add label {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.dialog.journal-dialog label.entry.done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.journal-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.journal-add input[type='text'] {
+  flex: 1;
+  min-width: 200px;
+}

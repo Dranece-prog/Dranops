@@ -3,6 +3,8 @@
 import type {
   Card,
   CardState,
+  Journal,
+  JournalEntry,
   Language,
   LaunchSet,
   Note,
@@ -84,6 +86,12 @@ export interface Source {
     instanceId: string,
     apply: (workflow: Workflow) => Result<Workflow>,
   ): Promise<Result<Workflow>>;
+  /** The journal of a day; `needsYou` names the instances whose session needs the user now. */
+  journal(day: string, today: string, needsYou: readonly string[]): Promise<Journal>;
+  /** Changes the user's journal entries; the refusal as is. */
+  writeJournal(
+    apply: (entries: readonly JournalEntry[]) => Result<JournalEntry[]>,
+  ): Promise<Outcome>;
   /** Folders whose changes call for a pass at once (on this machine only). */
   readonly watched: readonly string[];
 }

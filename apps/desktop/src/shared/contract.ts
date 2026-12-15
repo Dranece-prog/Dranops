@@ -647,6 +647,13 @@ export interface Invokes {
     args: [template: SupportTemplateView | undefined];
     result: Outcome;
   };
+  /** The journal of a day, today when none is given. */
+  'journal:get': { args: [day: string | undefined]; result: JournalView };
+  'journal:add': {
+    args: [kind: 'reminder' | 'meeting', text: string, day: string];
+    result: Outcome;
+  };
+  'journal:tick': { args: [id: string]; result: Outcome };
   /** Reads the plan quotas with one short run of the agent CLI, through the command line. */
   'quotas:probe': { args: []; result: Outcome };
   'workspace:get': { args: []; result: WorkspaceView };
@@ -803,6 +810,9 @@ export const INVOKE_CHANNELS = [
   'settings:language',
   'settings:support-template',
   'quotas:probe',
+  'journal:get',
+  'journal:add',
+  'journal:tick',
   'terminal:attach',
   'terminal:write',
   'terminal:resize',

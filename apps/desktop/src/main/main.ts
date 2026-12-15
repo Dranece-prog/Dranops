@@ -9,8 +9,12 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 
 import {
+  addEntry,
+  DAY_PATTERN,
+  JOURNAL_ENTRY_KINDS,
   LANGUAGES,
   instancesSpec,
+  tickEntry,
   layoutsSpec,
   parseEnvironment,
   resultLine,
@@ -20,6 +24,7 @@ import {
 import {
   FileStore,
   findAgentExecutable,
+  localDay,
   resolveDataDir,
   runningDistros,
   toolEndpoint,
@@ -72,6 +77,7 @@ import { runViews } from './service-views.js';
 import { ServiceRunner } from './services.js';
 import { demoTerminals, type Terminals } from './terminals.js';
 import { Workspace, type WorkspaceDeps } from './workspace.js';
+import { journalView } from './journal-view.js';
 import { failedOverview, longestWait, quotaProbeDue } from './views.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -846,6 +852,28 @@ function start(): void {
       );
       scheduler.trigger();
       return outcome;
+    },
+    'journal:get': async (day) => {
+      const today = localDay(new Date().toISOString());
+      const wanted = typeof day === 'string' && DAY_PATTERN.test(day) ? day : today;
+      const instances = latest?.instances ?? [];
+      const needsYou = instances.flatMap((v) =>
+        v.instanceId !== undefined && (v.status.startsWith('needs-you') || v.status === 'blocked')
+          ? [v.instanceId]
+          : [],
+      );
+      return journalView(await source.journal(wanted, today, needsYou), instances, today);
+    },
+    'journal:add': (kind, text, day) => {
+      // What the window sends is checked: it is not trusted.
+      if (!(JOURNAL_ENTRY_KINDS as readonly string[]).includes(kind)) return unknown();
+      if (typeof text !== 'string' || typeof day !== 'string') return unknown();
+      const entry = { id: randomUUID(), day, kind, text, createdAt: new Date().toISOString() };
+      return source.writeJournal((entries) => addEntry(entries, entry));
+    },
+    'journal:tick': (id) => {
+      if (typeof id !== 'string') return unknown();
+      return source.writeJournal((entries) => tickEntry(entries, id, new Date().toISOString()));
     },
     'quotas:probe': async () => {
       if (demo) return { ok: false, error: { key: 'error.demo' } };

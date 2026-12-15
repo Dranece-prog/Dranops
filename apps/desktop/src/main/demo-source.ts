@@ -9,10 +9,13 @@ import {
   isJobScope,
   readsOnly,
   decideCard,
+  journalDay,
   HOST,
   parseEnvironment,
   STATUS_ORDER,
   type Card,
+  type CostLedger,
+  type JournalEntry,
   type Language,
   type LaunchSet,
   type Note,
@@ -571,6 +574,19 @@ const DEMO_PROPOSALS: readonly AgentProposalView[] = [
   },
 ];
 
+/** Fabricated: what the demo's sessions cost, as the status line would keep it. */
+function demoLedgers(nowMs: number): CostLedger[] {
+  const mark = (hoursAgo: number, costUsd: number) => ({
+    ts: new Date(nowMs - hoursAgo * 3600_000).toISOString(),
+    costUsd,
+  });
+  return [
+    { session: 'demo-c1', instance: 'demo-0001', marks: [mark(30, 1.8), mark(1, 2.35)] },
+    { session: 'demo-c4', instance: 'demo-0004', marks: [mark(5, 0.6), mark(0.2, 1.15)] },
+    { session: 'demo-c7', instance: 'demo-0007', marks: [mark(50, 0.4), mark(2, 0.55)] },
+  ];
+}
+
 /** What the demo's records say of its instances: the master and its children. */
 const RECORDS: readonly FeatureRecord[] = [
   ...INSTANCES.flatMap(({ view, steps }): FeatureRecord[] =>
@@ -725,6 +741,24 @@ export function demoSource(clock: () => number = Date.now): Source {
     createdAt: new Date(started - 600_000).toISOString(),
   }));
   const notes: Note[] = [];
+  // Fabricated: a reminder left from the day before, and a meeting today.
+  const dayOf = (ms: number) => localDay(new Date(ms).toISOString());
+  let journalEntries: JournalEntry[] = [
+    {
+      id: 'demo-j1',
+      day: dayOf(started - 86_400_000),
+      kind: 'reminder',
+      text: 'Ask for the new staging credentials',
+      createdAt: new Date(started - 86_400_000).toISOString(),
+    },
+    {
+      id: 'demo-j2',
+      day: dayOf(started),
+      kind: 'meeting',
+      text: 'Checkout redesign review at 14:00',
+      createdAt: new Date(started).toISOString(),
+    },
+  ];
   let workflows: Workflow[] = [demoWorkflow(new Date(started - 900_000).toISOString())];
   let templates: WorkflowTemplate[] = [];
   let services: Service[] = [...DEMO_SERVICES];
@@ -774,18 +808,9 @@ export function demoSource(clock: () => number = Date.now): Source {
         withFeatures(listed, RECORDS, workflows, iso(nowMs)),
         workflows,
       );
-      // Fabricated: what the demo's sessions cost, as the status line would keep it.
-      const mark = (hoursAgo: number, costUsd: number) => ({
-        ts: iso(nowMs - hoursAgo * 3600_000),
-        costUsd,
-      });
       const costed = withCosts(
         { instances: costless, tickets: withTicketStages(TICKETS, costless) },
-        [
-          { session: 'demo-c1', instance: 'demo-0001', marks: [mark(30, 1.8), mark(1, 2.35)] },
-          { session: 'demo-c4', instance: 'demo-0004', marks: [mark(5, 0.6), mark(0.2, 1.15)] },
-          { session: 'demo-c7', instance: 'demo-0007', marks: [mark(50, 0.4), mark(2, 0.55)] },
-        ],
+        demoLedgers(nowMs),
         RECORDS,
         localDay,
         iso(nowMs),
@@ -1003,6 +1028,35 @@ export function demoSource(clock: () => number = Date.now): Source {
 
     addNote(note) {
       notes.push(note);
+      return Promise.resolve({ ok: true });
+    },
+
+    journal(day, today, needsYou) {
+      return Promise.resolve(
+        journalDay({
+          day,
+          today,
+          dayOf: localDay,
+          instances: RECORDS,
+          workflows,
+          notes,
+          ledgers: demoLedgers(clock()),
+          cards,
+          entries: journalEntries,
+          needsYou,
+        }),
+      );
+    },
+
+    writeJournal(apply) {
+      const result = apply(journalEntries);
+      if (!result.ok) {
+        return Promise.resolve({
+          ok: false,
+          error: { key: 'journal.refused', params: { reason: result.error } },
+        });
+      }
+      journalEntries = result.value;
       return Promise.resolve({ ok: true });
     },
 

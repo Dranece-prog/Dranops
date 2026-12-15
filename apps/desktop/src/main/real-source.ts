@@ -11,6 +11,8 @@ import {
   HOST,
   hookState,
   instancesSpec,
+  journalDay,
+  journalSpec,
   markSeen,
   projectsSpec,
   seenSpec,
@@ -364,6 +366,43 @@ export function realSource(options: {
             : [...items, template],
         ),
       );
+    },
+
+    async journal(day, today, needsYou) {
+      const [instances, workflows, notes, cards, entries, ledgers] = await Promise.all([
+        load(instancesSpec),
+        load(workflowsSpec),
+        load(notesSpec),
+        load(cardsSpec),
+        load(journalSpec),
+        readCostLedgers(dataDir),
+      ]);
+      return journalDay({
+        day,
+        today,
+        dayOf: localDay,
+        instances,
+        workflows,
+        notes,
+        ledgers,
+        cards,
+        entries,
+        needsYou,
+      });
+    },
+
+    async writeJournal(apply) {
+      let refusal: string | undefined;
+      const saved = await store.update(journalSpec, (items) => {
+        const result = apply(items);
+        if (result.ok) return result.value;
+        refusal = result.error;
+        return items;
+      });
+      if (!saved.ok) return stored(saved);
+      return refusal === undefined
+        ? { ok: true }
+        : { ok: false, error: { key: 'journal.refused', params: { reason: refusal } } };
     },
 
     async updateWorkflow(instanceId, apply) {

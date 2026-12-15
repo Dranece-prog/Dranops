@@ -8,6 +8,7 @@ import { LANGUAGES, type Language } from '@dranops/core';
 import type {
   AgentDraft,
   DesktopApi,
+  JournalView,
   LaunchChoice,
   MaskedView,
   Message,
@@ -28,6 +29,7 @@ import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
 import { cardChoice, cardDraft, cardServer, cardService, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
 import { FeaturePanel, MasterDialog } from './master.js';
+import { JournalDialog } from './journal.js';
 import { MaskedList, SupportDialog, SupportPanel, SupportRuns, supportSides } from './support.js';
 import { dockState, notDocked, OrchestratorButton, OrchestratorDock } from './dock.js';
 import { TemplateEditor, WorkflowPanel, type WorkflowActions } from './workflow.js';
@@ -72,6 +74,8 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [editingTemplates, setEditingTemplates] = useState(false);
   const [newMaster, setNewMaster] = useState(false);
   const [newSupport, setNewSupport] = useState(false);
+  /** Open with the journal of that day, read once it comes; closed when undefined. */
+  const [journal, setJournal] = useState<{ view?: JournalView } | undefined>();
   const [dockOpen, setDockOpen] = useState(true);
   /** The agents window: closed, reading, or showing what was read. */
   const [agents, setAgents] = useState<AgentsWindow | undefined>();
@@ -404,6 +408,13 @@ export function App({ api }: { readonly api: DesktopApi }) {
     setDockOpen(true);
     act.resume(key);
   };
+  const openJournal = (day: string | undefined) => {
+    setJournal((before) => before ?? {});
+    void api.invoke('journal:get', day).then((view) => {
+      setJournal({ view });
+    });
+  };
+
   const selectInstance = (key: string | undefined) => {
     setTicketId(undefined);
     setServiceId(undefined);
@@ -517,6 +528,15 @@ export function App({ api }: { readonly api: DesktopApi }) {
             }}
           >
             {t('support.new')}
+          </button>
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
+              openJournal(undefined);
+            }}
+          >
+            {t('journal.open')}
           </button>
           <OrchestratorButton
             state={dock}
@@ -927,6 +947,32 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onCancel={() => {
             setNewMaster(false);
+          }}
+        />
+      )}
+      {journal && (
+        <JournalDialog
+          view={journal.view}
+          t={t}
+          onDay={openJournal}
+          onAdd={async (kind, text, day) => {
+            const outcome = await api.invoke('journal:add', kind, text, day);
+            if (outcome.ok) openJournal(day);
+            else setNotice(outcome.error);
+            return outcome;
+          }}
+          onTick={(id) => {
+            void api.invoke('journal:tick', id).then((outcome) => {
+              if (outcome.ok) openJournal(journal.view?.day);
+              else setNotice(outcome.error);
+            });
+          }}
+          onOpen={(key) => {
+            setJournal(undefined);
+            selectInstance(key);
+          }}
+          onClose={() => {
+            setJournal(undefined);
           }}
         />
       )}
