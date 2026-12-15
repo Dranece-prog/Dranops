@@ -121,8 +121,8 @@ export interface InstanceView {
   readonly place?: { readonly environment: string; readonly path: string };
   /** The workflow it follows, if any. */
   readonly workflow?: WorkflowView;
-  /** A session that coordinates: it reads and proposes, and never changes a file. */
-  readonly role?: 'orchestrator' | 'master';
+  /** A session that coordinates or supports: it reads and proposes, and never changes a file. */
+  readonly role?: 'orchestrator' | 'master' | 'support';
   /** What a master groups, and where each of its children stands. */
   readonly feature?: FeatureView;
 }
@@ -233,7 +233,7 @@ export interface CardView {
   /** Its key in the list, when it is listed. */
   readonly fromKey?: string;
   /** Set when a session that coordinates proposed it; what a master proposes starts as its child. */
-  readonly fromRole?: 'orchestrator' | 'master';
+  readonly fromRole?: 'orchestrator' | 'master' | 'support';
   readonly reason: string;
   /** The tool's arguments, as the agent gave them. */
   readonly proposal: Readonly<Record<string, string | readonly string[]>>;

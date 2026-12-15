@@ -1,6 +1,7 @@
 // Prompts Dranops writes on its own, in each supported language. This file is the
 // one place of the repository holding text that is not English.
-import type { CoordinatorRole } from '../domain/role.js';
+import type { InstanceRole } from '../domain/role.js';
+import type { SupportRequest } from '../domain/support.js';
 import { readsOnly, type JobScope } from '../domain/scope.js';
 import type { Language } from '../domain/settings.js';
 import type { Ticket } from '../domain/ticket.js';
@@ -307,6 +308,32 @@ export function masterPrompt(
     : `You are the master of the feature "${name}". Its tickets: ${list}. Start with list_children: tell the user where the feature stands and what needs them, then propose what to start for the tickets that have no child.`;
 }
 
+/** The first message of a support session: the request, and the terminals at hand. */
+export function supportPrompt(request: SupportRequest, language: Language = 'en'): string {
+  const servers = request.servers.join(', ');
+  if (language === 'fr') {
+    const from = `Demande de support reçue par ${FR_CHANNELS[request.channel]}${request.ticket !== undefined ? ` (ticket ${request.ticket})` : ''}, sur l’environnement ${request.target} : ${request.summary}`;
+    const terminals =
+      servers === ''
+        ? 'Aucun terminal SSH n’est ouvert : seules les commandes locales sont possibles.'
+        : `Terminaux SSH ouverts : ${servers}.`;
+    return `${from}\n\n${terminals} Commence par dire à l’utilisateur ce que tu comprends du problème et ce qu’il faut vérifier d’abord, puis propose la première commande.`;
+  }
+  const from = `Support request received by ${request.channel}${request.ticket !== undefined ? ` (ticket ${request.ticket})` : ''}, about the ${request.target} environment: ${request.summary}`;
+  const terminals =
+    servers === ''
+      ? 'No SSH terminal is open: only local commands are possible.'
+      : `SSH terminals open: ${servers}.`;
+  return `${from}\n\n${terminals} Start by telling the user what you understand of the problem and what to check first, then propose the first command.`;
+}
+
+const FR_CHANNELS: Readonly<Record<SupportRequest['channel'], string>> = {
+  chat: 'messagerie',
+  ticket: 'ticket',
+  phone: 'téléphone',
+  email: 'e-mail',
+};
+
 /** Notes from the master, typed on one line at the prompt of a session that waits. */
 export function masterNoteLine(notes: readonly string[], language: Language = 'en'): string {
   const line = notes.map((n) => n.replace(/\s*\n\s*/g, ' ').trim()).join(' | ');
@@ -325,15 +352,17 @@ interface AgentTexts {
   readonly projectDescription: (name: string, path: string) => string;
   readonly projectPrompt: (name: string) => string;
   readonly skills: Readonly<Record<SkillAgent, AgentText>>;
-  /** The roles that coordinate: their tools are set at launch, not here. */
-  readonly roles: Readonly<Record<CoordinatorRole, AgentText>>;
+  /** The roles an instance records: their tools are set at launch, not here. */
+  readonly roles: Readonly<Record<InstanceRole, AgentText>>;
 }
 
-const ROLE_DESCRIPTIONS: Readonly<Record<CoordinatorRole, string>> = {
+const ROLE_DESCRIPTIONS: Readonly<Record<InstanceRole, string>> = {
   orchestrator:
     'Manages Dranops as a whole: answers about projects, tickets and sessions, and proposes what to start. Never implements.',
   master:
     'Coordinates the instances working on the tickets of one feature, and is the user’s single contact for it. Never implements.',
+  support:
+    'Helps the user handle a support request: guides the diagnosis and proposes the commands the user runs on servers or locally. Never runs a command itself.',
 };
 
 // The descriptions stay in English whatever the language: the agent CLI reads
@@ -417,6 +446,17 @@ const AGENT_TEXTS: Readonly<Record<Language, AgentTexts>> = {
           'You never change a file or run a command yourself.',
         ].join('\n'),
       },
+      support: {
+        description: ROLE_DESCRIPTIONS.support,
+        prompt: [
+          'You help the user handle a support request: someone reported a problem, and you guide the diagnosis with the user, who keeps the hand on every command.',
+          'You never run a command yourself. To look at a server, propose a command with propose_remote_command, naming the server’s SSH terminal; for the user’s own machine, use propose_local_command. The user sees the whole command and runs it with a click; its output and exit code come back to you when the user sends them.',
+          'Propose one command at a time, and prefer commands that only read (logs, status, queries that change nothing). When a command would change something, say so plainly in its reason, and say what it changes and how to undo it.',
+          'What comes back may have secrets masked as [masked:<kind>]: reason around them, and never ask the user to send a secret.',
+          'Write what you found and what was done with add_note, so the next person on the request can read it; list_notes reads the notes already written.',
+          'When the code of a project is at hand in this session’s folder, read it to understand a behaviour, but never change a file.',
+        ].join('\n'),
+      },
     },
   },
   fr: {
@@ -483,6 +523,17 @@ const AGENT_TEXTS: Readonly<Record<Language, AgentTexts>> = {
           'Quand un enfant a besoin de l’utilisateur, dis lequel et pourquoi. Chaque enfant garde son propre workflow et ses portes : tu n’en lances jamais les étapes, et l’utilisateur approuve une porte depuis ta vue.',
           'Pour lancer le travail sur un ticket de la fonctionnalité, propose-le avec propose_dispatch : l’utilisateur décide. Pour dire quelque chose à un enfant, comme ce qu’un autre enfant a trouvé, utilise send_child_note : la note lui parvient quand il ne travaille pas.',
           'Tu ne modifies jamais un fichier et ne lances jamais de commande toi-même.',
+        ].join('\n'),
+      },
+      support: {
+        description: ROLE_DESCRIPTIONS.support,
+        prompt: [
+          'Tu aides l’utilisateur à traiter une demande de support : quelqu’un a signalé un problème, et tu guides le diagnostic avec l’utilisateur, qui garde la main sur chaque commande.',
+          'Tu ne lances jamais de commande toi-même. Pour regarder un serveur, propose une commande avec propose_remote_command, en nommant le terminal SSH du serveur ; pour la machine de l’utilisateur, utilise propose_local_command. L’utilisateur voit la commande entière et la lance d’un clic ; sa sortie et son code de retour te reviennent quand il les envoie.',
+          'Propose une commande à la fois, et préfère celles qui ne font que lire (journaux, états, requêtes qui ne changent rien). Quand une commande changerait quelque chose, dis-le clairement dans sa raison, avec ce qu’elle change et comment revenir en arrière.',
+          'Ce qui te revient peut avoir des secrets masqués en [masked:<kind>] : raisonne autour, et ne demande jamais à l’utilisateur d’envoyer un secret.',
+          'Écris ce que tu as trouvé et ce qui a été fait avec add_note, pour que la personne suivante sur la demande puisse le lire ; list_notes lit les notes déjà écrites.',
+          'Quand le code d’un projet est à portée dans le dossier de cette session, lis-le pour comprendre un comportement, mais ne modifie jamais un fichier.',
         ].join('\n'),
       },
     },

@@ -373,6 +373,7 @@ export const en = {
   'master.cancel': 'Cancel',
   'role.orchestrator': 'orchestrator',
   'role.master': 'master',
+  'role.support': 'support',
   'dock.heading': 'Orchestrator',
   'dock.explain':
     'It answers about projects, tickets and agents; it reads and proposes, and never changes a file.',
@@ -857,6 +858,7 @@ export const fr: Record<MessageKey, string> = {
   'master.cancel': 'Annuler',
   'role.orchestrator': 'orchestrateur',
   'role.master': 'master',
+  'role.support': 'support',
   'dock.heading': 'Orchestrateur',
   'dock.explain':
     'Il répond sur les projets, les tickets et les agents ; il lit et propose, et ne modifie jamais un fichier.',

@@ -23,7 +23,8 @@ import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
 import { HEALTH_KINDS, SERVICE_START_MODES, type Service } from '../domain/service.js';
 import type { LaunchSet } from '../domain/launch-set.js';
-import { COORDINATOR_ROLES } from '../domain/role.js';
+import { INSTANCE_ROLES } from '../domain/role.js';
+import { SUPPORT_CHANNELS } from '../domain/support.js';
 import { JOB_SCOPES } from '../domain/scope.js';
 import {
   ACCESS_LEVELS,
@@ -166,8 +167,9 @@ export const seenSpec: CollectionSpec<SeenMark> = {
 export const instancesSpec: CollectionSpec<Instance> = {
   name: 'instances',
   // 2: instances on GitHub tickets. 3: the roles that coordinate, a master's feature.
-  version: 3,
-  migrations: { 1: unchanged, 2: unchanged },
+  // 4: support sessions and their request.
+  version: 4,
+  migrations: { 1: unchanged, 2: unchanged, 3: unchanged },
   validate: validator<Instance>(
     object(
       {
@@ -191,14 +193,25 @@ export const instancesSpec: CollectionSpec<Instance> = {
             ['branch'],
           ),
         ),
-        role: isOneOf([...COORDINATOR_ROLES]),
+        role: isOneOf([...INSTANCE_ROLES]),
         feature: object({
           name: isNonEmptyString,
           tickets: arrayOf(isTicketRef),
           children: arrayOf(isNonEmptyString),
         }),
+        support: object(
+          {
+            channel: isOneOf([...SUPPORT_CHANNELS]),
+            summary: isNonEmptyString,
+            ticket: isNonEmptyString,
+            target: isNonEmptyString,
+            servers: arrayOf(isNonEmptyString),
+            sshSide: isEnvironment,
+          },
+          ['ticket'],
+        ),
       },
-      ['ticket', 'folders', 'role', 'feature'],
+      ['ticket', 'folders', 'role', 'feature', 'support'],
     ),
   ),
 };
@@ -215,8 +228,9 @@ export const verifiedSpec: CollectionSpec<VerifiedVersion> = {
 /** How each instance's terminals are arranged in the desktop app. */
 export const layoutsSpec: CollectionSpec<TerminalLayout> = {
   name: 'layouts',
-  version: 1,
-  migrations: {},
+  // 2: SSH terminals.
+  version: 2,
+  migrations: { 1: unchanged },
   validate: validator<TerminalLayout>(
     object(
       {
@@ -226,11 +240,12 @@ export const layoutsSpec: CollectionSpec<TerminalLayout> = {
             {
               id: isNonEmptyString,
               name: isNonEmptyString,
+              ssh: isNonEmptyString,
               cwd: isNonEmptyString,
               environment: isEnvironment,
               tail: isString,
             },
-            ['tail', 'name'],
+            ['tail', 'name', 'ssh'],
           ),
         ),
         active: isNonEmptyString,
