@@ -237,3 +237,33 @@ describe('usage --probe', () => {
     expect(silent.errors.join(' ')).toContain('The agent CLI did not report the quotas.');
   });
 });
+
+describe('config quota-probe', () => {
+  it('is off until the user sets how often, and can be turned off again', async () => {
+    const ctx = testContext();
+    expect(await ok(ctx, 'config', 'quota-probe')).toEqual(['quota-probe  off']);
+    expect(await ok(ctx, 'config', 'quota-probe', '60')).toEqual([
+      'quota-probe  every 60 minutes, while no reading is newer (the desktop app runs it)',
+    ]);
+    expect(await ok(ctx, 'config')).toEqual([
+      'language  en',
+      'quota-probe  every 60 minutes, while no reading is newer (the desktop app runs it)',
+    ]);
+    expect(await ok(ctx, 'config', 'quota-probe', 'off')).toEqual(['quota-probe  off']);
+  });
+
+  it('refuses a probe more often than every quarter of an hour', async () => {
+    const ctx = testContext();
+    expect(await run(['config', 'quota-probe', '5'], ctx)).toBe(1);
+    expect(ctx.errors.join(' ')).toContain('Give a number of minutes, 15 or more, or off.');
+  });
+
+  it('is kept when the support template is cleared', async () => {
+    const ctx = testContext();
+    await ok(ctx, 'config', 'quota-probe', '30');
+    await ok(ctx, 'config', 'support-template', '--clear');
+    expect(await ok(ctx, 'config', 'quota-probe')).toEqual([
+      'quota-probe  every 30 minutes, while no reading is newer (the desktop app runs it)',
+    ]);
+  });
+});
