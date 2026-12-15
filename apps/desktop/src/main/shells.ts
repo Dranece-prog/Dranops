@@ -23,6 +23,8 @@ export interface ShellHost {
   readonly shell?: string;
   /** A Windows folder to start `wsl.exe` from. */
   readonly home?: string;
+  /** The variables Windows already passes into a distribution. */
+  readonly wslenv?: string;
 }
 
 /** Wraps the user's PowerShell prompt so it first reports the folder. */
@@ -63,6 +65,52 @@ export function shellProgram(environment: Environment, cwd: string, host: ShellH
     };
   }
   return { file: host.shell ?? '/bin/bash', args: [], cwd, env: { PROMPT_COMMAND: BASH_REPORT } };
+}
+
+/** Where a service runs: its side, and its folder there. */
+export interface ServicePlace {
+  readonly environment: Environment;
+  readonly cwd: string;
+}
+
+/**
+ * A service's command, run by the shell of its side. Its variables go into
+ * the process's environment, never on its command line; into a distribution
+ * through WSLENV, which names the variables Windows passes on.
+ */
+export function serviceProgram(
+  run: {
+    readonly command: string;
+    readonly place: ServicePlace;
+    readonly env: Readonly<Record<string, string>>;
+  },
+  host: ShellHost,
+): Program {
+  const { command, place, env } = run;
+  if (place.environment.kind === 'wsl') {
+    const names = Object.keys(env);
+    const shared = (host.wslenv ?? '').split(':').filter((v) => v !== '');
+    return {
+      file: 'wsl.exe',
+      args: ['-d', place.environment.distro, '--cd', place.cwd, '--exec', 'bash', '-lc', command],
+      cwd: host.home ?? 'C:\\',
+      env: names.length > 0 ? { ...env, WSLENV: [...shared, ...names].join(':') } : { ...env },
+    };
+  }
+  if (host.platform === 'win32') {
+    return {
+      file: host.pwsh ?? 'powershell.exe',
+      args: ['-NoLogo', '-Command', command],
+      cwd: place.cwd,
+      env: { ...env },
+    };
+  }
+  return {
+    file: host.shell ?? '/bin/bash',
+    args: ['-lc', command],
+    cwd: place.cwd,
+    env: { ...env },
+  };
 }
 
 const ST = '(?:\\x07|\\x1b\\\\)';
