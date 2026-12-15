@@ -319,6 +319,13 @@ export const TOOLS: readonly ToolDefinition[] = [
     },
     ['command', 'reason'],
   ),
+  tool(
+    'read_result',
+    'read',
+    'For a support session: reads what the user sent you, a command’s output and exit code or text the user selected in a terminal, secrets masked. Dranops tells you in this session when the user sends something, with its id.',
+    { result: text('The id Dranops gave: a card’s id, or that of text the user sent.') },
+    ['result'],
+  ),
 ];
 
 export function findTool(name: string): ToolDefinition | undefined {

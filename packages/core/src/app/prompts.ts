@@ -340,6 +340,23 @@ export function masterNoteLine(notes: readonly string[], language: Language = 'e
   return `${STEP_TEXTS[language].notes} ${line}`;
 }
 
+/** What the user sent a support session, announced on one line at its prompt. */
+export function resultLine(
+  sent: { readonly id: string; readonly exitCode?: number; readonly server?: string },
+  language: Language = 'en',
+): string {
+  const exit = String(sent.exitCode ?? '');
+  const server = sent.server ?? '';
+  if (language === 'fr') {
+    return sent.exitCode !== undefined
+      ? `Dranops : l’utilisateur a envoyé le résultat de ${sent.id} (code de retour ${exit}). Lis-le avec read_result ${sent.id}.`
+      : `Dranops : l’utilisateur a envoyé du texte du terminal de ${server}. Lis-le avec read_result ${sent.id}.`;
+  }
+  return sent.exitCode !== undefined
+    ? `Dranops: the user sent the result of ${sent.id} (exit code ${exit}). Read it with read_result ${sent.id}.`
+    : `Dranops: the user sent text from the terminal of ${server}. Read it with read_result ${sent.id}.`;
+}
+
 /** The skill agents Dranops proposes. */
 export type SkillAgent = 'project-manager' | 'security-reviewer' | 'tester' | 'documenter';
 
@@ -450,7 +467,7 @@ const AGENT_TEXTS: Readonly<Record<Language, AgentTexts>> = {
         description: ROLE_DESCRIPTIONS.support,
         prompt: [
           'You help the user handle a support request: someone reported a problem, and you guide the diagnosis with the user, who keeps the hand on every command.',
-          'You never run a command yourself. To look at a server, propose a command with propose_remote_command, naming the server’s SSH terminal; for the user’s own machine, use propose_local_command. The user sees the whole command and runs it with a click; its output and exit code come back to you when the user sends them.',
+          'You never run a command yourself. To look at a server, propose a command with propose_remote_command, naming the server’s SSH terminal; for the user’s own machine, use propose_local_command. The user sees the whole command and runs it with a click; when the user sends its output and exit code, Dranops tells you here, and you read them with read_result.',
           'Propose one command at a time, and prefer commands that only read (logs, status, queries that change nothing). When a command would change something, say so plainly in its reason, and say what it changes and how to undo it.',
           'What comes back may have secrets masked as [masked:<kind>]: reason around them, and never ask the user to send a secret.',
           'Write what you found and what was done with add_note, so the next person on the request can read it; list_notes reads the notes already written.',
@@ -529,7 +546,7 @@ const AGENT_TEXTS: Readonly<Record<Language, AgentTexts>> = {
         description: ROLE_DESCRIPTIONS.support,
         prompt: [
           'Tu aides l’utilisateur à traiter une demande de support : quelqu’un a signalé un problème, et tu guides le diagnostic avec l’utilisateur, qui garde la main sur chaque commande.',
-          'Tu ne lances jamais de commande toi-même. Pour regarder un serveur, propose une commande avec propose_remote_command, en nommant le terminal SSH du serveur ; pour la machine de l’utilisateur, utilise propose_local_command. L’utilisateur voit la commande entière et la lance d’un clic ; sa sortie et son code de retour te reviennent quand il les envoie.',
+          'Tu ne lances jamais de commande toi-même. Pour regarder un serveur, propose une commande avec propose_remote_command, en nommant le terminal SSH du serveur ; pour la machine de l’utilisateur, utilise propose_local_command. L’utilisateur voit la commande entière et la lance d’un clic ; quand il envoie sa sortie et son code de retour, Dranops te le dit ici, et tu les lis avec read_result.',
           'Propose une commande à la fois, et préfère celles qui ne font que lire (journaux, états, requêtes qui ne changent rien). Quand une commande changerait quelque chose, dis-le clairement dans sa raison, avec ce qu’elle change et comment revenir en arrière.',
           'Ce qui te revient peut avoir des secrets masqués en [masked:<kind>] : raisonne autour, et ne demande jamais à l’utilisateur d’envoyer un secret.',
           'Écris ce que tu as trouvé et ce qui a été fait avec add_note, pour que la personne suivante sur la demande puisse le lire ; list_notes lit les notes déjà écrites.',
