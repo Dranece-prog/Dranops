@@ -33,7 +33,7 @@ import type {
   Outcome,
   WorkspaceView,
 } from '../shared/contract.js';
-import { InputGate } from './input-gate.js';
+import { InputGate, unsentInput } from './input-gate.js';
 import type { HostEvent, TerminalSpec } from './pty-host.js';
 import type { Timers } from './scheduler.js';
 import { cwdFromOutput, type Launch, type Program } from './shells.js';
@@ -100,6 +100,8 @@ interface Session {
   readonly gate: InputGate;
   running: boolean;
   ready: boolean;
+  /** The user typed something at the prompt and has not sent it. */
+  unsent: boolean;
   /** The command line has marked where the agent's output starts. */
   agentStarted: boolean;
   quietTimer?: unknown;
@@ -217,6 +219,7 @@ export class Workspace {
   input(terminalId: string, data: string): void {
     for (const session of this.sessions.values()) {
       if (session.terminalId === terminalId) {
+        session.unsent = unsentInput(session.unsent, data);
         session.gate.write(data);
         return;
       }
@@ -451,7 +454,7 @@ export class Workspace {
   /** Whether a line typed now reaches the agent waiting in this session's terminal. */
   canType(key: string): boolean {
     const session = this.sessions.get(key);
-    return session?.running === true && session.ready;
+    return session?.running === true && session.ready && !session.unsent;
   }
 
   /** A message typed at the agent's prompt, then sent apart, so it is not read as a paste. */
@@ -499,7 +502,14 @@ export class Workspace {
       },
       timers: this.deps.timers,
     });
-    this.sessions.set(key, { terminalId, gate, running: true, ready: false, agentStarted: false });
+    this.sessions.set(key, {
+      terminalId,
+      gate,
+      running: true,
+      ready: false,
+      unsent: false,
+      agentStarted: false,
+    });
     return { ok: true };
   }
 
