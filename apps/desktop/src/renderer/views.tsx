@@ -293,12 +293,27 @@ export function QuotaLine({
 }
 
 export function Quotas({ overview, t }: { readonly overview: Overview; readonly t: Translate }) {
-  if (overview.quotas.length === 0) return <p className="muted">{t('quota.none')}</p>;
+  const costs = overview.costs;
   return (
-    <ul className="quotas" aria-label={t('quota.heading')}>
-      {overview.quotas.map((q) => (
-        <QuotaLine key={q.window} quota={q} now={overview.now} t={t} />
-      ))}
-    </ul>
+    <>
+      {overview.quotas.length === 0 ? (
+        <p className="muted">{t('quota.none')}</p>
+      ) : (
+        <ul className="quotas" aria-label={t('quota.heading')}>
+          {overview.quotas.map((q) => (
+            <QuotaLine key={q.window} quota={q} now={overview.now} t={t} />
+          ))}
+        </ul>
+      )}
+      {costs !== undefined && (
+        <p className="costs">
+          {t('cost.days', {
+            today: formatCost(costs.today, t),
+            yesterday: formatCost(costs.yesterday, t),
+            week: formatCost(costs.week, t),
+          })}
+        </p>
+      )}
+    </>
   );
 }

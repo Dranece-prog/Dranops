@@ -3,6 +3,7 @@
 // imports a module that could.
 
 import { EFFORT_LEVELS, MODELS, SHIPPED_TEMPLATES } from '@dranops/agent-claude';
+import { localDay } from '@dranops/node';
 import {
   branchName,
   isJobScope,
@@ -38,7 +39,7 @@ import type {
 } from '../shared/contract.js';
 import type { Snapshot, Source } from './source.js';
 import { serviceViews, withLaunchSets } from './service-views.js';
-import { cardViews, withFeatures, type FeatureRecord } from './views.js';
+import { cardViews, withCosts, withFeatures, type FeatureRecord } from './views.js';
 import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 
 /** Length of the script; it starts over after that. */
@@ -769,11 +770,28 @@ export function demoSource(clock: () => number = Date.now): Source {
           ...(view.lastAnswer !== undefined ? { lastAnswerAt: iso(since) } : {}),
         };
       });
-      const instances = withWorkflows(
+      const costless = withWorkflows(
         withFeatures(listed, RECORDS, workflows, iso(nowMs)),
         workflows,
       );
-      const tickets = withTicketStages(TICKETS, instances);
+      // Fabricated: what the demo's sessions cost, as the status line would keep it.
+      const mark = (hoursAgo: number, costUsd: number) => ({
+        ts: iso(nowMs - hoursAgo * 3600_000),
+        costUsd,
+      });
+      const costed = withCosts(
+        { instances: costless, tickets: withTicketStages(TICKETS, costless) },
+        [
+          { session: 'demo-c1', instance: 'demo-0001', marks: [mark(30, 1.8), mark(1, 2.35)] },
+          { session: 'demo-c4', instance: 'demo-0004', marks: [mark(5, 0.6), mark(0.2, 1.15)] },
+          { session: 'demo-c7', instance: 'demo-0007', marks: [mark(50, 0.4), mark(2, 0.55)] },
+        ],
+        RECORDS,
+        localDay,
+        iso(nowMs),
+      );
+      const instances = costed.instances;
+      const tickets = costed.tickets;
       instances.sort(
         (a, b) =>
           STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) ||
@@ -804,6 +822,7 @@ export function demoSource(clock: () => number = Date.now): Source {
         cards: cardViews(cards, instances),
         templates: templateViews(templates),
         models: [...MODELS],
+        ...(costed.costs ? { costs: costed.costs } : {}),
         quotas: [
           {
             window: 'five-hour',

@@ -95,7 +95,7 @@ export interface TicketCosts {
 
 /** Cost per ticket, from the instances that worked on it, and per feature. */
 export function ticketCosts(
-  instances: readonly Instance[],
+  instances: readonly Pick<Instance, 'id' | 'ticket' | 'feature'>[],
   byInstance: ReadonlyMap<string, number>,
 ): TicketCosts {
   const tickets: { ticket: TicketRef; costUsd: number }[] = [];

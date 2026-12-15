@@ -13,7 +13,7 @@ import {
 } from '@dranops/core';
 
 import type { Overview, TicketDetail, TicketSyncView, TicketView } from '../shared/contract.js';
-import { formatAge } from '../shared/format.js';
+import { formatAge, formatCost } from '../shared/format.js';
 import type { MessageKey, Translate } from '../shared/i18n.js';
 import { Data } from './views.js';
 
@@ -196,6 +196,12 @@ export function TicketPanel({
                 )}
                 {ticket.stage !== undefined && (
                   <span className="stage"> {t(`ticket-stage.${ticket.stage}` as MessageKey)}</span>
+                )}
+                {ticket.costUsd !== undefined && (
+                  <span className="cost" title={t('cost.ticket')}>
+                    {' '}
+                    {formatCost(ticket.costUsd, t)}
+                  </span>
                 )}
                 {ticket.labels.map((label) => (
                   <span key={label} className="label">

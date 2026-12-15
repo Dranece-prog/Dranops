@@ -10,6 +10,7 @@ import type {
   TicketView,
 } from '../shared/contract.js';
 import type { MessageKey, Translate } from '../shared/i18n.js';
+import { formatCost } from '../shared/format.js';
 import { Data } from './views.js';
 
 const FEATURE_STATUS: Readonly<Record<string, MessageKey>> = {
@@ -75,6 +76,9 @@ export function FeaturePanel({
           </>
         )}
       </h3>
+      {feature.costUsd !== undefined && (
+        <p className="muted">{t('cost.so-far', { cost: formatCost(feature.costUsd, t) })}</p>
+      )}
       {children.length === 0 ? (
         <p className="empty">{t('master.no-children')}</p>
       ) : (

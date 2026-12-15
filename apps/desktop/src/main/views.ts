@@ -399,7 +399,7 @@ const DAY_MS = 86_400_000;
 export function withCosts(
   views: { readonly instances: readonly InstanceView[]; readonly tickets: readonly TicketView[] },
   ledgers: readonly CostLedger[],
-  records: readonly Instance[],
+  records: readonly FeatureRecord[],
   dayOf: (iso: string) => string,
   now: string,
 ): { instances: InstanceView[]; tickets: TicketView[]; costs?: CostDaysView } {
