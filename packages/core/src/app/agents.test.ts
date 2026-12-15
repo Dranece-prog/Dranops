@@ -126,4 +126,19 @@ describe('roleDefinition', () => {
       roleDefinition('master', 'en').description,
     );
   });
+
+  it('tells the roles to read again before they say where things stand', () => {
+    expect(roleDefinition('master', 'en').prompt).toContain(
+      'Your children move without telling you: read list_children again before you say where one stands, rather than answer from what you read earlier.',
+    );
+    expect(roleDefinition('master', 'fr').prompt).toContain(
+      'Tes enfants avancent sans te prévenir : relis list_children avant de dire où en est l’un d’eux, plutôt que de répondre avec ce que tu as lu plus tôt.',
+    );
+    expect(roleDefinition('orchestrator', 'en').prompt).toContain(
+      'Sessions move without telling you: read again before you say where things stand, rather than answer from what you read earlier.',
+    );
+    expect(roleDefinition('orchestrator', 'fr').prompt).toContain(
+      'Les sessions avancent sans te prévenir : relis avant de dire où en sont les choses, plutôt que de répondre avec ce que tu as lu plus tôt.',
+    );
+  });
 });
