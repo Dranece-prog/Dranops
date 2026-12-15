@@ -104,6 +104,30 @@ describe('checkService', () => {
     expect(problems[0]?.params).toEqual({ name: 'API-KEY' });
   });
 
+  it('waits for a valid port, or for a pattern in the output of another service it knows', () => {
+    const db = service({ id: 'db', name: 'Database' });
+    const check = (waitFor: Service['waitFor']) =>
+      checkService(service({ ...(waitFor !== undefined ? { waitFor } : {}) }), {
+        others: [db],
+        projectIds: [],
+      }).map((p) => p.code);
+    expect(check({ kind: 'port', port: 5432 })).toEqual([]);
+    expect(check({ kind: 'port', port: 0 })).toEqual(['wait-port-invalid']);
+    expect(check({ kind: 'output', service: 'db', pattern: 'ready to accept' })).toEqual([]);
+    expect(check({ kind: 'output', service: 'gone', pattern: 'ready' })).toEqual([
+      'wait-service-unknown',
+    ]);
+    expect(check({ kind: 'output', service: 'svc-1', pattern: 'ready' })).toEqual([
+      'wait-service-unknown',
+    ]);
+    expect(check({ kind: 'output', service: 'db', pattern: '(' })).toEqual([
+      'wait-pattern-invalid',
+    ]);
+    expect(check({ kind: 'output', service: 'db', pattern: ' ' })).toEqual([
+      'wait-pattern-invalid',
+    ]);
+  });
+
   it('belongs to a project that exists, or to none', () => {
     expect(codes(service({ projectId: 'gone' }))).toEqual([['project', 'project-unknown']]);
   });
@@ -168,5 +192,11 @@ describe('servicesSpec', () => {
       ).ok,
     ).toBe(false);
     expect(servicesSpec.validate({ ...svc, health: { kind: 'guess' } }).ok).toBe(false);
+    expect(servicesSpec.validate({ ...svc, waitFor: { kind: 'port', port: 5432 } }).ok).toBe(true);
+    expect(
+      servicesSpec.validate({ ...svc, waitFor: { kind: 'output', service: 'db', pattern: 'ok' } })
+        .ok,
+    ).toBe(true);
+    expect(servicesSpec.validate({ ...svc, waitFor: { kind: 'output' } }).ok).toBe(false);
   });
 });
