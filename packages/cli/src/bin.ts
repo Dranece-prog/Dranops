@@ -15,7 +15,9 @@ import {
   findWslAgent,
   folderSize,
   hostAgentVersion,
+  localDay,
   readAllStatus,
+  readCostLedgers,
   readSessionStatus,
   appendRunLog,
   hostGhSide,
@@ -26,6 +28,7 @@ import {
   hostProcesses,
   nodeLockOps,
   readSessionEvents,
+  removeOldCostLedgers,
   removeOldSessionFiles,
   resolveDataDir,
   runInTerminal,
@@ -65,6 +68,7 @@ process.exitCode = await run(process.argv.slice(2), {
   git: (environment) => (environment.kind === 'wsl' ? wslGit(environment.distro) : hostGit()),
   runningDistros: distros,
   now: () => new Date().toISOString(),
+  dayOf: localDay,
   newId: () => randomUUID(),
   cwd,
   // Windows and default macOS file systems ignore letter case.
@@ -128,7 +132,11 @@ process.exitCode = await run(process.argv.slice(2), {
     events: (id) => readSessionEvents(dataDir, id),
     status: (id) => readSessionStatus(dataDir, id),
     allStatus: () => readAllStatus(dataDir),
-    cleanup: () => removeOldSessionFiles(dataDir, Date.now(), 24 * 3600 * 1000),
+    costs: () => readCostLedgers(dataDir),
+    cleanup: async () => {
+      await removeOldSessionFiles(dataDir, Date.now(), 24 * 3600 * 1000);
+      await removeOldCostLedgers(dataDir, Date.now(), 90 * 24 * 3600 * 1000);
+    },
   },
   definitions: {
     userFolder: async (environment) => {

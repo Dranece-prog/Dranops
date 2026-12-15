@@ -12,6 +12,7 @@ import type {
   Result,
   RunLogEntry,
   ChangeSummary,
+  CostLedger,
 } from '@dranops/core';
 
 export interface Io {
@@ -86,6 +87,8 @@ export interface Context {
   /** Names of the running WSL distributions; empty where WSL does not exist. */
   readonly runningDistros: () => Promise<readonly string[]>;
   readonly now: () => string;
+  /** The day a time falls in, `YYYY-MM-DD`, in the user's time zone. */
+  readonly dayOf: (iso: string) => string;
   readonly newId: () => string;
   readonly cwd: string;
   readonly rules: PathRules;
@@ -141,6 +144,8 @@ export interface Context {
     readonly status: (sessionId: string) => Promise<StatusFile | undefined>;
     /** The figures of every session that left some. */
     readonly allStatus: () => Promise<readonly StatusFile[]>;
+    /** What each session cost over time, as the status line kept it. */
+    readonly costs: () => Promise<readonly CostLedger[]>;
     /** Removes the files of sessions silent for a day. */
     readonly cleanup: () => Promise<void>;
   };
