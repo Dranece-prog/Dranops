@@ -147,7 +147,8 @@ export function checkService(
   return problems;
 }
 
-function validPort(port: number): boolean {
+/** A TCP port a service may listen on. */
+export function validPort(port: number): boolean {
   return Number.isInteger(port) && port >= 1 && port <= 65535;
 }
 

@@ -23,7 +23,7 @@ import { TerminalViews } from './terminal-views.js';
 import { TicketDetailView, TicketPanel } from './tickets.js';
 import { Data, InstanceDetail, InstanceList, MessageText, Quotas } from './views.js';
 import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
-import { cardChoice, cardDraft, CardsStrip } from './cards.js';
+import { cardChoice, cardDraft, cardService, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
 import { FeaturePanel, MasterDialog } from './master.js';
 import { dockState, notDocked, OrchestratorButton, OrchestratorDock } from './dock.js';
@@ -37,7 +37,13 @@ import {
   type TerminalActions,
 } from './workspace-pane.js';
 import { staleTerminals } from './workspace-state.js';
-import { ServiceDetail, ServiceEditor, ServiceList, type ServiceActions } from './services.js';
+import {
+  ServiceDetail,
+  ServiceEditor,
+  ServiceList,
+  type ServiceActions,
+  type ServiceForm,
+} from './services.js';
 import { TerminalPane } from './terminal-pane.js';
 
 const DONE = {
@@ -105,7 +111,14 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [serviceId, setServiceId] = useState<string | undefined>();
   /** The service editor: a new service, or the one with this id. */
   const [editingService, setEditingService] = useState<
-    { id?: string; problems: readonly ServiceProblemView[]; error?: Message } | undefined
+    | {
+        id?: string;
+        problems: readonly ServiceProblemView[];
+        error?: Message;
+        /** An agent's proposal: its card, approved once the service is saved. */
+        card?: { id: string; form: ServiceForm };
+      }
+    | undefined
   >();
   useEffect(() => {
     let live = true;
@@ -363,22 +376,26 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const saveService = (draft: ServiceDraftView) => {
     void api.invoke('service:save', draft).then((result) => {
       if (result.ok) {
+        const card = editingService?.card;
+        if (card !== undefined) decide(card.id, 'approved', `Saved the service ${draft.name}.`);
         setEditingService(undefined);
         setNotice({ key: 'services.saved' });
         setTicketId(undefined);
         setSelected(undefined);
         setServiceId(result.id);
       } else if ('problems' in result) {
-        setEditingService({
+        setEditingService((before) => ({
+          ...(before?.card !== undefined ? { card: before.card } : {}),
           ...(draft.id !== undefined ? { id: draft.id } : {}),
           problems: result.problems,
-        });
+        }));
       } else {
-        setEditingService({
+        setEditingService((before) => ({
+          ...(before?.card !== undefined ? { card: before.card } : {}),
           ...(draft.id !== undefined ? { id: draft.id } : {}),
           problems: [],
           error: result.error,
-        });
+        }));
       }
     });
   };
@@ -470,6 +487,8 @@ export function App({ api }: { readonly api: DesktopApi }) {
             setReviewing(card.id);
             setAgents({ opening: { mode: 'create', draft: cardDraft(card) } });
             readAgents();
+          } else if (card.kind === 'service') {
+            setEditingService({ problems: [], card: { id: card.id, form: cardService(card) } });
           } else if (card.kind === 'workflow') {
             void api.invoke('card:decide', card.id, 'approved').then((outcome) => {
               setNotice(outcome.ok ? { key: 'cards.approved' } : outcome.error);
@@ -789,6 +808,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
           services={overview.services}
           projects={overview.projects.map((p) => p.key)}
           editing={overview.services.find((s) => s.id === editingService.id)}
+          {...(editingService.card !== undefined ? { initial: editingService.card.form } : {})}
           t={t}
           problems={editingService.problems}
           {...(editingService.error !== undefined ? { error: editingService.error } : {})}

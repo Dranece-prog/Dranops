@@ -391,6 +391,7 @@ export function ServiceEditor({
   services,
   projects,
   editing,
+  initial,
   t,
   problems,
   error,
@@ -401,13 +402,17 @@ export function ServiceEditor({
   readonly projects: readonly string[];
   /** The service being changed; none for a new one. */
   readonly editing: ServiceView | undefined;
+  /** The fields to start from, such as an agent's proposal. */
+  readonly initial?: ServiceForm;
   readonly t: Translate;
   readonly problems: readonly ServiceProblemView[];
   readonly error?: Message;
   readonly onSave: (draft: ServiceDraftView) => void;
   readonly onClose: () => void;
 }) {
-  const [form, setForm] = useState<ServiceForm>(editing ? formOf(editing) : emptyForm());
+  const [form, setForm] = useState<ServiceForm>(
+    initial ?? (editing ? formOf(editing) : emptyForm()),
+  );
   const set = (patch: Partial<ServiceForm>) => {
     setForm({ ...form, ...patch });
   };

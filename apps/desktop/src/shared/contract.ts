@@ -213,7 +213,7 @@ export interface QuotaView {
 /** A proposal from an agent, waiting for the user. */
 export interface CardView {
   readonly id: string;
-  readonly kind: 'dispatch' | 'agent' | 'sync' | 'workflow';
+  readonly kind: 'dispatch' | 'agent' | 'sync' | 'workflow' | 'service';
   readonly createdAt: string;
   /** The instance that proposed it, as the list shows it. */
   readonly from?: string;

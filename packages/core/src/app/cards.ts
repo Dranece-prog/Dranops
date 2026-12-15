@@ -7,6 +7,7 @@ const KIND_OF_TOOL: Readonly<Record<string, CardKind>> = {
   propose_dispatch: 'dispatch',
   propose_agent: 'agent',
   propose_ticket_sync: 'sync',
+  propose_service: 'service',
 };
 
 /** The card a proposing tool call makes; undefined for a tool that does not propose. */

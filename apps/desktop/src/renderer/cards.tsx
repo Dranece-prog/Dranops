@@ -3,6 +3,7 @@
 
 import type { AgentDraft, CardView, LaunchChoice } from '../shared/contract.js';
 import type { Translate } from '../shared/i18n.js';
+import { emptyForm, type ServiceForm, type VariableRow } from './services.js';
 import { Data } from './views.js';
 
 const text = (card: CardView, name: string): string | undefined => {
@@ -49,11 +50,45 @@ export function cardDraft(card: CardView): AgentDraft {
   return draft as unknown as AgentDraft;
 }
 
+/** The service editor's fields from a proposed service: a secret's value is the user's to type. */
+export function cardService(card: CardView): ServiceForm {
+  const health = text(card, 'health');
+  const waitPort = text(card, 'wait_port');
+  const plain = (texts(card, 'variables') ?? []).flatMap((line): VariableRow[] => {
+    const at = line.indexOf('=');
+    if (at <= 0) return [];
+    return [
+      { name: line.slice(0, at).trim(), value: line.slice(at + 1), secret: false, kept: false },
+    ];
+  });
+  const secret = (texts(card, 'secret_variables') ?? []).map((name): VariableRow => ({
+    name,
+    value: '',
+    secret: true,
+    kept: false,
+  }));
+  return {
+    ...emptyForm(),
+    name: text(card, 'name') ?? '',
+    command: text(card, 'command') ?? '',
+    cwd: text(card, 'cwd') ?? '',
+    projectKey: text(card, 'project') ?? '',
+    start: text(card, 'start') === 'startup' ? 'startup' : 'manual',
+    port: text(card, 'port') ?? '',
+    health: health === 'port' || health === 'output' || health === 'command' ? health : 'process',
+    pattern: text(card, 'pattern') ?? '',
+    check: text(card, 'check') ?? '',
+    ...(waitPort !== undefined ? { wait: 'port' as const, waitPort } : {}),
+    variables: [...plain, ...secret],
+  };
+}
+
 const KIND_KEY = {
   dispatch: 'cards.kind-dispatch',
   agent: 'cards.kind-agent',
   sync: 'cards.kind-sync',
   workflow: 'cards.kind-workflow',
+  service: 'cards.kind-service',
 } as const;
 
 export function CardsStrip({

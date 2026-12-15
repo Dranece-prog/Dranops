@@ -159,6 +159,6 @@ describe('cardService', () => {
       <CardsStrip cards={[SERVICE]} t={en} onReview={noop} onReject={noop} />,
     );
     expect(markup).toContain('Service');
-    expect(markup).toContain('Orchestrator');
+    expect(markup).toContain('orchestrator');
   });
 });

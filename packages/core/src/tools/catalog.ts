@@ -155,6 +155,43 @@ export const TOOLS: readonly ToolDefinition[] = [
     ['name'],
   ),
   tool(
+    'list_services',
+    'read',
+    "Lists the user's services, the commands Dranops keeps running beside the work (a tunnel, a development server): each one's command, project, port, health check and variables. A secret variable is given by its name only.",
+    { project: PROJECT },
+  ),
+  tool(
+    'propose_service',
+    'propose',
+    'Proposes a new service: the user sees the service editor filled with it, may change it, and types any secret value there.',
+    {
+      name: text('Its name, as the services column shows it.'),
+      command: text('The command line, run by the shell of its side.'),
+      project: text(
+        'The project it belongs to, whose folder and side it runs in; absent: a service of its own on Windows.',
+      ),
+      cwd: text('A folder to run it in, instead of the project’s.'),
+      port: text('The port it listens on, as a number.'),
+      start: text('When it starts: when the user clicks Start, or with Dranops.', [
+        'manual',
+        'startup',
+      ]),
+      health: text(
+        'How Dranops knows it is healthy: its process runs, its port answers, its output shows a pattern, or a check command succeeds.',
+        ['process', 'port', 'output', 'command'],
+      ),
+      pattern: text('For health "output": the pattern its output shows when it is ready.'),
+      check: text('For health "command": the command that succeeds while it is healthy.'),
+      wait_port: text('A port that must answer before it starts.'),
+      variables: texts('Environment variables, each as NAME=value. Never a secret here.'),
+      secret_variables: texts(
+        'The names only of secret variables: the user types their values, which Dranops keeps in the system credential store.',
+      ),
+      reason: REASON,
+    },
+    ['name', 'command', 'reason'],
+  ),
+  tool(
     'propose_agent',
     'propose',
     "Proposes a new agent definition, for the user's agents, a project, or a part of a project (a folder). An existing definition is never replaced.",

@@ -120,6 +120,38 @@ describe('the tool catalog', () => {
           ],
         },
         {
+          "kind": "read",
+          "name": "list_services",
+          "properties": {
+            "project": "string",
+          },
+          "required": [],
+        },
+        {
+          "kind": "propose",
+          "name": "propose_service",
+          "properties": {
+            "check": "string",
+            "command": "string",
+            "cwd": "string",
+            "health": "process|port|output|command",
+            "name": "string",
+            "pattern": "string",
+            "port": "string",
+            "project": "string",
+            "reason": "string",
+            "secret_variables": "string[]",
+            "start": "manual|startup",
+            "variables": "string[]",
+            "wait_port": "string",
+          },
+          "required": [
+            "name",
+            "command",
+            "reason",
+          ],
+        },
+        {
           "kind": "propose",
           "name": "propose_agent",
           "properties": {
