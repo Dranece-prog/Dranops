@@ -4,6 +4,7 @@
 
 import {
   cloneRefusal,
+  formatEnvironment,
   supportClonePlace,
   type Environment,
   type Instance,
@@ -82,9 +83,12 @@ export async function restoreSupportClone(ctx: Context, instance: Instance): Pro
       `The support clone ${path} is gone and no support template is set to clone it again: set one with dranops config support-template.`,
     );
   }
-  if (template.environment.kind !== instance.environment.kind) {
+  // The clone's path belongs to the instance's side: another distribution is another side.
+  const from = formatEnvironment(template.environment);
+  const here = formatEnvironment(instance.environment);
+  if (from !== here) {
     throw new CommandError(
-      `The support clone ${path} is gone, and the support template is now on another side: it cannot be made again there.`,
+      `The support clone ${path} is gone, and the support template is now on another side (${from}): it cannot be made again in ${here}.`,
     );
   }
   await makeClone(ctx, template, path);

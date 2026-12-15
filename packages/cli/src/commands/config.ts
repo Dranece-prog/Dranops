@@ -71,6 +71,12 @@ async function supportTemplate(args: readonly string[], ctx: Context): Promise<v
       `Unknown environment "${values.environment ?? ''}": use host or wsl:<distro>.`,
     );
   }
+  // Like a project's: a stopped distribution is not started to look at the folder.
+  if (environment.kind === 'wsl' && !(await ctx.runningDistros()).includes(environment.distro)) {
+    throw new CommandError(
+      `The WSL distribution "${environment.distro}" is not running. Start it (wsl -d ${environment.distro}) and try again.`,
+    );
+  }
   // A folder of the host is resolved from here; one in a distribution is given as it is there.
   const folder =
     environment.kind === 'host'
