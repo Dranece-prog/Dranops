@@ -6,6 +6,8 @@ import { checkAgentName, defaultModel, MODELS, stepPermissions } from '@dranops/
 import {
   cardStatusText,
   changeMode,
+  classifyCommand,
+  SUPPORT_TOOLS,
   parseRecommendation,
   recommendWorkflow,
   type StepKind,
@@ -52,6 +54,8 @@ const str = (args: Args, name: string): string | undefined => {
   const value = args[name];
   return typeof value === 'string' ? value : undefined;
 };
+const isSupportTool = (name: string) => (SUPPORT_TOOLS as readonly string[]).includes(name);
+
 const list = (args: Args, name: string): readonly string[] | undefined => {
   const value = args[name];
   return Array.isArray(value) ? (value as readonly string[]) : undefined;
@@ -114,7 +118,43 @@ export async function answerTool(
     return instances.find((i) => i.instanceId === caller.instanceId);
   };
 
+  // A support session has its own tools, and those of development refuse it.
+  if (!isSupportTool(tool.name) && (await callerInstance())?.role === 'support') {
+    return refused(`A support session has the support tools only: ${listed([...SUPPORT_TOOLS])}.`);
+  }
+
   switch (tool.name) {
+    case 'propose_remote_command':
+    case 'propose_local_command': {
+      const support = (await callerInstance())?.support;
+      if (support === undefined) {
+        return refused('Only a support session proposes commands: this session is not one.');
+      }
+      const command = (str(args, 'command') ?? '').trim();
+      if (command === '') return refused('Give the whole command.');
+      const server = str(args, 'server');
+      if (tool.name === 'propose_remote_command' && !support.servers.includes(server ?? '')) {
+        return refused(
+          support.servers.length === 0
+            ? `No SSH terminal to ${String(server)}: this request has no server, only local commands.`
+            : `No SSH terminal to ${String(server)}: the servers of this request are ${listed(support.servers)}.`,
+        );
+      }
+      const card = proposalCard(
+        tool.name,
+        { ...args, command, class: classifyCommand(command) },
+        caller,
+        ctx.newId('card'),
+        ctx.now(),
+      );
+      if (!card) return refused(`Dranops has no tool ${name}.`);
+      const saved = await source.addCard(card);
+      if (!saved.ok) return failed(saved.error);
+      return {
+        text: `Proposed as card ${card.id}. The user sees the whole command and runs it with a click; its output and exit code come back to you in this session when the user sends them.`,
+      };
+    }
+
     case 'list_projects':
       return data((await source.collect()).projects);
 
