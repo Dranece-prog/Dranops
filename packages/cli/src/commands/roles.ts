@@ -33,7 +33,7 @@ export const ROLE_USAGE = [
 /** The orchestrator's folder, in the data directory: neutral, on Windows. */
 const ORCHESTRATOR_FOLDER = 'orchestrator';
 
-function checkEffort(effort: string | undefined): void {
+export function checkEffort(effort: string | undefined): void {
   if (effort !== undefined && !isEffortLevel(effort)) {
     throw new CommandError(`"${effort}" is not an effort level: ${EFFORT_LEVELS.join(', ')}.`);
   }
