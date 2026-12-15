@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { InstanceView } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
-import { FeaturePanel, masterChoice } from './master.js';
+import { childLine, FeaturePanel, masterChoice } from './master.js';
 
 const en = translator('en');
 const fr = translator('fr');
@@ -43,6 +43,20 @@ describe('FeaturePanel', () => {
     const markup = renderToStaticMarkup(<FeaturePanel instance={MASTER} t={fr} onSelect={noop} />);
     expect(markup).toContain('WEB-2 vous attend : l’étape plan attend à sa porte');
     expect(markup).toContain('Pas encore d’enfant : WEB-3');
+  });
+});
+
+describe('childLine', () => {
+  it('says that a child waits for its next step to be run', () => {
+    const paused = {
+      key: 'c1',
+      ticketId: 'WEB-1',
+      standing: 'needs-you',
+      why: 'paused',
+      step: 'review',
+    };
+    expect(childLine(paused, en)).toBe('WEB-1 needs you: step review waits to be run');
+    expect(childLine(paused, fr)).toBe('WEB-1 vous attend : l’étape review attend d’être lancée');
   });
 });
 

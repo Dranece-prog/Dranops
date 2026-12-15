@@ -87,6 +87,28 @@ describe('rollUp', () => {
     ]);
   });
 
+  it('counts a child whose next step nothing runs as needing the user, and names the step', () => {
+    const next = flow(step('analysis', 'done'), step('implementation', 'pending'));
+    // Between two steps, the session that ended is about to be followed by the next.
+    expect(rollUp([child(1, { status: 'ended', workflow: next })]).status).toBe('working');
+    const up = rollUp([child(1, { status: 'ended', paused: true, workflow: next })]);
+    expect(up.needsYou).toEqual([
+      {
+        instanceId: 'i1',
+        ticket: 'SHOP-1',
+        standing: 'needs-you',
+        why: 'paused',
+        step: 'implementation',
+      },
+    ]);
+    // A step that runs, a gate and a finished workflow say what they said.
+    const stands = (workflow: Workflow) =>
+      rollUp([child(1, { status: 'ended', paused: true, workflow })]).children[0];
+    expect(stands(flow(step('analysis', 'running')))?.standing).toBe('working');
+    expect(stands(flow(step('plan', 'waiting', 'human')))?.why).toBe('gate');
+    expect(stands(flow(step('analysis', 'done')))?.standing).toBe('done');
+  });
+
   it('puts what the session asks before where its workflow stands', () => {
     const up = rollUp([
       child(1, { status: 'needs-you:interrupted', workflow: flow(step('analysis', 'running')) }),

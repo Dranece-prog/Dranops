@@ -57,6 +57,40 @@ const list = (instances: InstanceView[], t = en) =>
   );
 
 describe('instance list', () => {
+  it("says on a master's row which of its children need the user", () => {
+    const master = (status: 'needs-you' | 'working') =>
+      view('m1', 'idle', {
+        instanceId: 'm1',
+        role: 'master',
+        title: 'Faster checkout',
+        feature: {
+          name: 'Faster checkout',
+          tickets: ['WEB-1', 'WEB-2', 'WEB-3'],
+          status,
+          children: [
+            { key: 'c1', ticketId: 'WEB-1', standing: 'working' },
+            ...(status === 'needs-you'
+              ? [
+                  {
+                    key: 'c2',
+                    ticketId: 'WEB-2',
+                    standing: 'needs-you',
+                    why: 'gate',
+                    step: 'plan',
+                  },
+                  { key: 'c3c3c3c3-0000', standing: 'needs-you', why: 'question' },
+                ]
+              : []),
+          ],
+        },
+      });
+    expect(list([master('needs-you')])).toContain('master needs you: WEB-2, c3c3c3c3');
+    expect(list([master('needs-you')], translator('fr'))).toContain(
+      'vous attend : WEB-2, c3c3c3c3',
+    );
+    expect(list([master('working')])).not.toContain('needs you');
+  });
+
   it("marks a free session: one of Dranops' instances with no project", () => {
     const free = view('i-free', 'idle', { instanceId: 'i-free', title: 'Sketch a plan' });
     const outside = view('s-out', 'idle', { title: 'Started elsewhere' });

@@ -287,6 +287,7 @@ describe('withFeatures', () => {
       [view('m', 'idle'), view('c1', 'working'), view('c2', 'ended'), view('o', 'idle')],
       records,
       [atGate],
+      NOW,
     );
     expect(shown[0]).toEqual({
       ...view('m', 'idle'),
@@ -306,8 +307,38 @@ describe('withFeatures', () => {
     expect(shown[3]).toEqual({ ...view('o', 'idle'), role: 'orchestrator' });
   });
 
+  it('counts a child as paused once its session has ended for a while with a step left to run', () => {
+    const toRun: Workflow = {
+      instanceId: 'c1',
+      steps: [
+        { ...(atGate.steps[0] as Workflow['steps'][number]), mode: 'auto', state: 'pending' },
+      ],
+      events: [],
+    };
+    const child = (since: string) =>
+      withFeatures(
+        [view('m', 'idle'), { ...view('c1', 'ended'), since }],
+        records,
+        [toRun],
+        '2026-01-01T10:01:00.000Z',
+      )[0]?.feature?.children[0];
+    // Ended a moment ago: the next step is starting.
+    expect(child('2026-01-01T10:00:50.000Z')).toEqual({
+      key: 'c1',
+      ticketId: 'WEB-1',
+      standing: 'working',
+    });
+    expect(child('2026-01-01T10:00:00.000Z')).toEqual({
+      key: 'c1',
+      ticketId: 'WEB-1',
+      standing: 'needs-you',
+      why: 'paused',
+      step: 'plan',
+    });
+  });
+
   it('says which card a master proposed, for its child to be started under it', () => {
-    const shown = withFeatures([view('m', 'idle')], records, []);
+    const shown = withFeatures([view('m', 'idle')], records, [], NOW);
     const card = {
       id: 'card-1',
       kind: 'dispatch' as const,
