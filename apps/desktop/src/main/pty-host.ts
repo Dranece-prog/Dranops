@@ -34,8 +34,9 @@ export interface Replay {
   readonly text: string;
   /** The number of the last batch the text holds: later batches come as events. */
   readonly seq: number;
-  /** The width the output was drawn for. */
+  /** The size the output was drawn for. */
   readonly cols: number;
+  readonly rows: number;
   readonly exitCode?: number;
 }
 
@@ -134,6 +135,7 @@ export function ptyHost(deps: {
         text: t.buffer.text(),
         seq: t.seq,
         cols: t.cols,
+        rows: t.rows,
         ...(t.exitCode !== undefined ? { exitCode: t.exitCode } : {}),
       };
     },

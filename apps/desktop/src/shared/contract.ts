@@ -299,8 +299,9 @@ export interface TerminalReplay {
   readonly text: string;
   /** Output batches numbered up to this one are in the text; later ones come as events. */
   readonly seq: number;
-  /** The width its output was drawn for. */
+  /** The size its output was drawn for. */
   readonly cols: number;
+  readonly rows: number;
   /** Set once the program has ended. */
   readonly exitCode?: number;
 }

@@ -263,7 +263,7 @@ function start(): void {
     screen: async (terminalId) => {
       const replay = await terminals.replay(terminalId);
       if (replay === undefined) return undefined;
-      return (await screenText(replay.text, replay.cols, CAPTURE_LINES)).split('\r\n');
+      return (await screenText(replay.text, replay, CAPTURE_LINES)).split('\r\n');
     },
     newCaptureId: () => randomUUID().replace(/-/g, '').slice(0, 12),
     newSentId: () => `sent-${randomUUID().slice(0, 8)}`,

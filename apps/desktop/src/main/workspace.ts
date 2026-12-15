@@ -73,7 +73,10 @@ export interface WorkspaceDeps {
   /** Runs `dranops <args>` without a terminal. */
   readonly runCli: (args: string[]) => Promise<Outcome>;
   /** The lines an output shows on a screen this wide. */
-  readonly screenText: (output: string, cols: number) => Promise<string>;
+  readonly screenText: (
+    output: string,
+    size: { readonly cols: number; readonly rows?: number },
+  ) => Promise<string>;
   readonly newId: () => string;
   readonly timers: Timers;
   readonly push: (view: WorkspaceView) => void;
@@ -441,7 +444,7 @@ export class Workspace {
     for (const [terminalId, shell] of this.shells) {
       const replay = await this.deps.terminals.replay(terminalId);
       if (replay === undefined) continue;
-      const now = await this.deps.screenText(replay.text, replay.cols);
+      const now = await this.deps.screenText(replay.text, replay);
       // What came before the last restart stays, under what this shell has shown since.
       const before = this.previous.get(shell.shellId);
       const text =

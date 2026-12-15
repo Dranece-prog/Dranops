@@ -9,14 +9,22 @@ const { Terminal } = headless;
 /** Lines kept: the end of the output is what matters. */
 export const SCREEN_LINES = 300;
 
+/** The height used when the one drawn for is not known. */
+const DEFAULT_ROWS = 40;
+
 export async function screenText(
   output: string,
-  cols: number,
+  /**
+   * The size the output was drawn for. The height counts too: a
+   * pseudo-console places lines by row, so at another height they land on
+   * other lines, cut and laid over each other.
+   */
+  size: { readonly cols: number; readonly rows?: number },
   maxLines: number = SCREEN_LINES,
 ): Promise<string> {
   const term = new Terminal({
-    cols: Math.max(1, Math.floor(cols)),
-    rows: 40,
+    cols: Math.max(1, Math.floor(size.cols)),
+    rows: Math.max(1, Math.floor(size.rows ?? DEFAULT_ROWS)),
     scrollback: maxLines + 40,
     allowProposedApi: true,
   });
