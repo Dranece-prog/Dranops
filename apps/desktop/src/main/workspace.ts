@@ -312,7 +312,11 @@ export class Workspace {
     return outcome;
   }
 
-  async openShell(key: string): Promise<Outcome> {
+  /** Opens a shell in the instance's folder; a launch terminal's has its name. */
+  async openShell(
+    key: string,
+    name?: string,
+  ): Promise<{ ok: true; terminalId: string } | { ok: false; error: Message }> {
     const place = this.views.get(key)?.place;
     const environment = place ? parseEnvironment(place.environment) : undefined;
     if (!place || !environment) return { ok: false, error: { key: 'error.gone' } };
@@ -320,9 +324,16 @@ export class Workspace {
     const shellId = this.deps.newId();
     const outcome = await this.startShell(key, shellId, environment, place.path);
     if (!outcome.ok) return outcome;
-    this.change(key, (l) => addShell(l, { id: shellId, cwd: place.path, environment }));
+    this.change(key, (l) =>
+      addShell(l, {
+        id: shellId,
+        ...(name !== undefined ? { name } : {}),
+        cwd: place.path,
+        environment,
+      }),
+    );
     this.publish();
-    return { ok: true };
+    return { ok: true, terminalId: shellTerminal(shellId) };
   }
 
   closeShell(key: string, shellId: string): void {
@@ -400,6 +411,7 @@ export class Workspace {
           return {
             id: s.id,
             terminalId,
+            ...(s.name !== undefined ? { name: s.name } : {}),
             cwd: s.cwd,
             running: this.shells.get(terminalId)?.running === true,
             ...(previous !== undefined ? { previous } : {}),

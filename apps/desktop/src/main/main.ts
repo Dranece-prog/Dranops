@@ -56,6 +56,8 @@ import type { Source } from './source.js';
 import { launchArgs, shellProgram } from './shells.js';
 import { draftFromView, problemViews, removeService, saveService } from './service-actions.js';
 import { serviceMachine } from './service-host.js';
+import { saveLaunchSet } from './launch-set-actions.js';
+import { startLaunchTerminals } from './launch-terminals.js';
 import { runViews } from './service-views.js';
 import { ServiceRunner } from './services.js';
 import { demoTerminals, type Terminals } from './terminals.js';
@@ -596,6 +598,38 @@ function start(): void {
         return { ok: false, problems: problemViews(saved.problems) };
       }
       return saved;
+    },
+    'project:terminals': async (projectKey, list) => {
+      const saved = await saveLaunchSet(
+        {
+          projects: () => source.serviceProjects(),
+          write: (apply) => source.writeLaunchSets(apply),
+          now: () => new Date().toISOString(),
+        },
+        projectKey,
+        list,
+      );
+      if (saved.ok) scheduler.trigger();
+      return saved;
+    },
+    'instance:launch-terminals': async (key) => {
+      if (!known(key)) return unknown();
+      const instance = latest?.instances.find((i) => i.key === key);
+      const project = latest?.projects.find((p) => p.key === instance?.projectKey);
+      if (project?.terminals === undefined) return { ok: false, error: { key: 'launch-set.none' } };
+      return startLaunchTerminals(project.terminals, {
+        open: (name) => workspace.openShell(key, name),
+        write: (id, data) => {
+          terminals.write(id, data);
+        },
+        output: async (id) => (await terminals.replay(id))?.text ?? '',
+        probe: machine.probe,
+        timers,
+        now: () => new Date().toISOString(),
+        notice: (message) => {
+          push(win?.webContents, 'workspace:notice', message);
+        },
+      });
     },
     'service:remove': async (id) => {
       services.stop(id);

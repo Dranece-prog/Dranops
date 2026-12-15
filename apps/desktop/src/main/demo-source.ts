@@ -13,6 +13,7 @@ import {
   STATUS_ORDER,
   type Card,
   type Language,
+  type LaunchSet,
   type Note,
   type Service,
   type SessionStatus,
@@ -36,7 +37,7 @@ import type {
   TicketView,
 } from '../shared/contract.js';
 import type { Snapshot, Source } from './source.js';
-import { serviceViews } from './service-views.js';
+import { serviceViews, withLaunchSets } from './service-views.js';
 import { cardViews, withFeatures, type FeatureRecord } from './views.js';
 import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 
@@ -107,7 +108,8 @@ export const DEMO_SERVICES: readonly Service[] = [
 /** What the demo's service terminals print when they open. */
 export const DEMO_SERVICE_SCREENS: Readonly<Record<string, string>> = {
   'service-svc-tunnel-1': 'Tunnel to db.example.com:5432 on localhost:5433.\r\n',
-  'service-svc-web-1': '\r\n  VITE v5.4.2  ready in 312 ms\r\n\r\n  ➜  Local:   http://localhost:5173/\r\n',
+  'service-svc-web-1':
+    '\r\n  VITE v5.4.2  ready in 312 ms\r\n\r\n  ➜  Local:   http://localhost:5173/\r\n',
 };
 
 const serviceProject = (p: ProjectView) => ({
@@ -645,6 +647,20 @@ export function demoSource(clock: () => number = Date.now): Source {
   let workflows: Workflow[] = [demoWorkflow(new Date(started - 900_000).toISOString())];
   let templates: WorkflowTemplate[] = [];
   let services: Service[] = [...DEMO_SERVICES];
+  let launchSets: LaunchSet[] = [
+    {
+      projectId: 'p-web',
+      terminals: [
+        { name: 'api', command: 'npm run api', waitFor: { kind: 'port', port: 5433 } },
+        {
+          name: 'web',
+          command: 'npm run dev',
+          waitFor: { kind: 'output', service: 'api', pattern: 'listening' },
+        },
+      ],
+      updatedAt: '2026-01-01T08:00:00.000Z',
+    },
+  ];
 
   return {
     demo: true,
@@ -686,7 +702,7 @@ export function demoSource(clock: () => number = Date.now): Source {
       return Promise.resolve({
         now: iso(nowMs),
         language,
-        projects: PROJECTS,
+        projects: withLaunchSets(PROJECTS, launchSets),
         tickets,
         ticketSyncs: [
           {
@@ -899,6 +915,11 @@ export function demoSource(clock: () => number = Date.now): Source {
 
     writeServices(apply) {
       services = apply(services);
+      return Promise.resolve({ ok: true });
+    },
+
+    writeLaunchSets(apply) {
+      launchSets = apply(launchSets);
       return Promise.resolve({ ok: true });
     },
 

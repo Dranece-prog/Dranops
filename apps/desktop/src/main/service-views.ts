@@ -2,12 +2,12 @@
 // value, and where each one stands, with the reason it fails as a message the
 // window translates.
 
-import { formatEnvironment, HOST, type Project, type Service } from '@dranops/core';
+import { formatEnvironment, HOST, type LaunchSet, type Project, type Service } from '@dranops/core';
 
 /** What a service needs of its project. */
 export type ServiceProject = Pick<Project, 'id' | 'key' | 'environment' | 'path'>;
 
-import type { ServiceRunView, ServiceView } from '../shared/contract.js';
+import type { ProjectView, ServiceRunView, ServiceView } from '../shared/contract.js';
 import type { ServiceRun } from './services.js';
 
 export function serviceViews(
@@ -51,5 +51,16 @@ export function runViews(runs: readonly ServiceRun[]): ServiceRunView[] {
         ? { reason: { key: `health.${run.health.reason.code}`, params: run.health.reason.params } }
         : {}),
     };
+  });
+}
+
+/** Each project with its launch terminals, when it has some. */
+export function withLaunchSets(
+  projects: readonly ProjectView[],
+  sets: readonly LaunchSet[],
+): ProjectView[] {
+  return projects.map((p) => {
+    const set = sets.find((s) => s.projectId === p.id);
+    return set !== undefined && set.terminals.length > 0 ? { ...p, terminals: set.terminals } : p;
   });
 }

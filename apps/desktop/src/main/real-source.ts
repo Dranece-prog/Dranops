@@ -27,6 +27,7 @@ import {
   workflowsSpec,
   templatesSpec,
   servicesSpec,
+  launchSetsSpec,
   parseTicketFilter,
   rememberFilter,
   type CollectionSpec,
@@ -55,7 +56,7 @@ import { createArgs, editArgs, parseAgents } from './agent-drafts.js';
 import { parsePreview, startArgs } from './launch-choice.js';
 import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 import type { Snapshot, Source } from './source.js';
-import { serviceViews } from './service-views.js';
+import { serviceViews, withLaunchSets } from './service-views.js';
 import { servedPorts, type PortReaders } from './session-ports.js';
 
 /** Windows, or a running distribution, as the port probe reads it; nothing elsewhere yet. */
@@ -148,6 +149,7 @@ export function realSource(options: {
         workflows,
         templates,
         services,
+        launchSets,
       ] = await Promise.all([
         load(projectsSpec),
         load(ticketsSpec),
@@ -161,6 +163,7 @@ export function realSource(options: {
         load(workflowsSpec),
         load(templatesSpec),
         load(servicesSpec),
+        load(launchSetsSpec),
       ]);
       const hooks = new Map<string, HookState>();
       const figures = new Map<string, StatusFile>();
@@ -195,7 +198,7 @@ export function realSource(options: {
       return {
         now,
         language: (settings[0] ?? DEFAULT_SETTINGS).language,
-        projects: projectViews(projects),
+        projects: withLaunchSets(projectViews(projects), launchSets),
         tickets: withTicketStages(ticketViews(tickets, projects), shown),
         ticketSyncs: ticketSyncViews(projects, syncs),
         ticketFilters: ticketFilterViews(projects, filters),
@@ -212,6 +215,10 @@ export function realSource(options: {
 
     async services() {
       return load(servicesSpec);
+    },
+
+    async writeLaunchSets(apply) {
+      return stored(await store.update(launchSetsSpec, (items) => apply(items)));
     },
 
     async writeServices(apply) {

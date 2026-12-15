@@ -4,6 +4,7 @@ import type {
   Card,
   CardState,
   Language,
+  LaunchSet,
   Note,
   Result,
   Service,
@@ -72,6 +73,8 @@ export interface Source {
   services(): Promise<readonly Service[]>;
   /** Changes the stored service definitions in one write. */
   writeServices(apply: (items: readonly Service[]) => Service[]): Promise<Outcome>;
+  /** Changes the projects' launch terminals in one write. */
+  writeLaunchSets(apply: (items: readonly LaunchSet[]) => LaunchSet[]): Promise<Outcome>;
   /** The projects services may belong to. */
   serviceProjects(): Promise<readonly ServiceProject[]>;
   /** Adds a template, or replaces the one with its id. */

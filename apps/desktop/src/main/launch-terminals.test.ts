@@ -17,7 +17,7 @@ function setup(options: { ports?: Record<number, ('open' | 'closed')[]>; refuse?
   const deps = {
     open: (name: string) => {
       if (name === options.refuse) {
-        return Promise.resolve({ ok: false as const, error: { key: 'error.terminal' } });
+        return Promise.resolve({ ok: false as const, error: { key: 'error.terminal' as const } });
       }
       opened.push(name);
       return Promise.resolve({ ok: true as const, terminalId: `shell-${name}` });
@@ -100,7 +100,7 @@ describe('startLaunchTerminals', () => {
     await t.later(2);
     expect(t.typed).toEqual([['shell-backend', 'npm run api\r']]);
     expect(t.notices).toEqual([
-      { key: 'launch.waited-port-closed', params: { name: 'backend', port: '5432' } },
+      { key: 'launch-set.waited-port-closed', params: { name: 'backend', port: '5432' } },
     ]);
   });
 

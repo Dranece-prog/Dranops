@@ -18,6 +18,17 @@ export interface ProjectView {
   /** `host` or `wsl:<distro>`. */
   readonly environment: string;
   readonly path: string;
+  /** The terminals opened together for its instances, if it has a set. */
+  readonly terminals?: readonly LaunchTerminalView[];
+}
+
+/** One of a project's launch terminals. */
+export interface LaunchTerminalView {
+  readonly name: string;
+  readonly command: string;
+  readonly waitFor?:
+    | { readonly kind: 'port'; readonly port: number }
+    | { readonly kind: 'output'; readonly service: string; readonly pattern: string };
 }
 
 export interface TicketView {
@@ -282,6 +293,8 @@ export interface InstanceTerminals {
   readonly shells: readonly {
     readonly id: string;
     readonly terminalId: string;
+    /** A launch terminal's name. */
+    readonly name?: string;
     /** The folder the shell is in. */
     readonly cwd: string;
     readonly running: boolean;
@@ -612,6 +625,19 @@ export interface Invokes {
       | { readonly ok: false; readonly problems: readonly ServiceProblemView[] }
       | { readonly ok: false; readonly error: Message };
   };
+  /** Saves a project's launch terminals in place of its set; none removes it. */
+  'project:terminals': {
+    args: [projectKey: string, terminals: readonly LaunchTerminalView[]];
+    result:
+      | { readonly ok: true }
+      | {
+          readonly ok: false;
+          readonly problems: readonly { readonly index: number; readonly message: Message }[];
+        }
+      | { readonly ok: false; readonly error: Message };
+  };
+  /** Opens the launch terminals of an instance's project in its shells. */
+  'instance:launch-terminals': { args: [key: string]; result: Outcome };
   /** Stops a service if it runs, then removes it and its secrets. */
   'service:remove': { args: [id: string]; result: Outcome };
   /** Keys and pasted text, as the terminal encodes them. */
@@ -680,6 +706,8 @@ export const INVOKE_CHANNELS = [
   'service:restart',
   'service:save',
   'service:remove',
+  'project:terminals',
+  'instance:launch-terminals',
 ] as const satisfies readonly InvokeChannel[];
 
 export const EVENT_CHANNELS = [

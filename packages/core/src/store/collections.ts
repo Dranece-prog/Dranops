@@ -225,11 +225,12 @@ export const layoutsSpec: CollectionSpec<TerminalLayout> = {
           object(
             {
               id: isNonEmptyString,
+              name: isNonEmptyString,
               cwd: isNonEmptyString,
               environment: isEnvironment,
               tail: isString,
             },
-            ['tail'],
+            ['tail', 'name'],
           ),
         ),
         active: isNonEmptyString,

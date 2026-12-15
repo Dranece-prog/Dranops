@@ -45,6 +45,7 @@ import {
   type ServiceForm,
 } from './services.js';
 import { TerminalPane } from './terminal-pane.js';
+import { LaunchSetEditor } from './launch-set.js';
 
 const DONE = {
   sleep: 'action.done-sleep',
@@ -105,6 +106,15 @@ export function App({ api }: { readonly api: DesktopApi }) {
     },
     [api, readAgents, reviewing, decide],
   );
+  /** The launch terminals editor of a project, with what was wrong at the last save. */
+  const [editingLaunch, setEditingLaunch] = useState<
+    | {
+        projectKey: string;
+        problems: readonly { index: number; message: Message }[];
+        error?: Message;
+      }
+    | undefined
+  >();
   /** Where each service stands, pushed by the main process. */
   const [runs, setRuns] = useState<readonly ServiceRunView[]>([]);
   /** The service shown in the detail pane, in place of an instance or a ticket. */
@@ -235,6 +245,14 @@ export function App({ api }: { readonly api: DesktopApi }) {
         void api.invoke('shell:open', key).then((outcome) => {
           report(outcome, undefined);
         });
+      },
+      launchTerminals: (key) => {
+        void api.invoke('instance:launch-terminals', key).then((outcome) => {
+          report(outcome, { key: 'launch-set.started' });
+        });
+      },
+      editLaunchTerminals: (projectKey) => {
+        setEditingLaunch({ projectKey, problems: [] });
       },
       closeShell: (key, shellId) => {
         void api.invoke('shell:close', key, shellId);
@@ -727,6 +745,9 @@ export function App({ api }: { readonly api: DesktopApi }) {
               api={api}
               t={t}
               act={act}
+              launchSet={
+                overview.projects.find((p) => p.key === current.projectKey)?.terminals !== undefined
+              }
             />
           )}
         </section>
@@ -800,6 +821,33 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onCancel={() => {
             setNewMaster(false);
+          }}
+        />
+      )}
+      {editingLaunch && (
+        <LaunchSetEditor
+          projectKey={editingLaunch.projectKey}
+          terminals={
+            overview.projects.find((p) => p.key === editingLaunch.projectKey)?.terminals ?? []
+          }
+          problems={editingLaunch.problems}
+          {...(editingLaunch.error !== undefined ? { error: editingLaunch.error } : {})}
+          t={t}
+          onSave={(list) => {
+            const projectKey = editingLaunch.projectKey;
+            void api.invoke('project:terminals', projectKey, list).then((result) => {
+              if (result.ok) {
+                setEditingLaunch(undefined);
+                setNotice({ key: 'launch-set.saved' });
+              } else if ('problems' in result) {
+                setEditingLaunch({ projectKey, problems: result.problems });
+              } else {
+                setEditingLaunch({ projectKey, problems: [], error: result.error });
+              }
+            });
+          }}
+          onClose={() => {
+            setEditingLaunch(undefined);
           }}
         />
       )}
