@@ -26,6 +26,7 @@ import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
 import { cardChoice, cardDraft, cardService, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
 import { FeaturePanel, MasterDialog } from './master.js';
+import { SupportDialog, SupportPanel, supportSides } from './support.js';
 import { dockState, notDocked, OrchestratorButton, OrchestratorDock } from './dock.js';
 import { TemplateEditor, WorkflowPanel, type WorkflowActions } from './workflow.js';
 import {
@@ -65,6 +66,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [launching, setLaunching] = useState<LaunchChoice | undefined>();
   const [editingTemplates, setEditingTemplates] = useState(false);
   const [newMaster, setNewMaster] = useState(false);
+  const [newSupport, setNewSupport] = useState(false);
   const [dockOpen, setDockOpen] = useState(true);
   /** The agents window: closed, reading, or showing what was read. */
   const [agents, setAgents] = useState<AgentsWindow | undefined>();
@@ -454,6 +456,15 @@ export function App({ api }: { readonly api: DesktopApi }) {
           >
             {t('master.new')}
           </button>
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
+              setNewSupport(true);
+            }}
+          >
+            {t('support.new')}
+          </button>
           <OrchestratorButton
             state={dock}
             t={t}
@@ -727,6 +738,17 @@ export function App({ api }: { readonly api: DesktopApi }) {
           {!shownService && !shownTicket && current?.feature !== undefined && (
             <FeaturePanel instance={current} t={t} onSelect={selectInstance} />
           )}
+          {!shownService && !shownTicket && current?.support !== undefined && (
+            <SupportPanel
+              instance={current}
+              t={t}
+              onOpenSsh={(server) => {
+                void api.invoke('shell:open-ssh', current.key, server).then((outcome) => {
+                  report(outcome, undefined);
+                });
+              }}
+            />
+          )}
           {!shownService && !shownTicket && current?.workflow !== undefined && (
             <WorkflowPanel
               key={current.key}
@@ -821,6 +843,22 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onCancel={() => {
             setNewMaster(false);
+          }}
+        />
+      )}
+      {newSupport && (
+        <SupportDialog
+          sides={supportSides(overview.projects)}
+          t={t}
+          onStart={(choice) => {
+            setNewSupport(false);
+            void api.invoke('instance:launch', choice).then((outcome) => {
+              if (outcome.ok) selectInstance(outcome.key);
+              else setNotice(outcome.error);
+            });
+          }}
+          onCancel={() => {
+            setNewSupport(false);
           }}
         />
       )}

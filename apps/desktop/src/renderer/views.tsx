@@ -130,27 +130,37 @@ export function InstanceList({
   if (overview.instances.length === 0) {
     return <p className="empty">{t('instances.empty')}</p>;
   }
+  const row = (instance: InstanceView) => (
+    <InstanceRow
+      key={instance.key}
+      instance={instance}
+      now={overview.now}
+      selected={instance.key === selected}
+      t={t}
+      onSelect={onSelect}
+    />
+  );
+  // Support has a track of its own, apart from development: the one needing the user first.
+  const support = overview.instances.filter((i) => i.role === 'support');
+  const development = overview.instances.filter((i) => i.role !== 'support');
   return (
     <>
-      {grouped(overview.instances).map(({ group, instances }) => (
+      {grouped(development).map(({ group, instances }) => (
         <section key={group} className={`group group-${group}`} aria-label={t(GROUP_KEY[group])}>
           <h3>
             {t(GROUP_KEY[group])} <Data>({instances.length})</Data>
           </h3>
-          <ul>
-            {instances.map((instance) => (
-              <InstanceRow
-                key={instance.key}
-                instance={instance}
-                now={overview.now}
-                selected={instance.key === selected}
-                t={t}
-                onSelect={onSelect}
-              />
-            ))}
-          </ul>
+          <ul>{instances.map(row)}</ul>
         </section>
       ))}
+      {support.length > 0 && (
+        <section className="track track-support" aria-label={t('support.track')}>
+          <h3>
+            {t('support.track')} <Data>({support.length})</Data>
+          </h3>
+          <ul>{grouped(support).flatMap(({ instances }) => instances.map(row))}</ul>
+        </section>
+      )}
     </>
   );
 }

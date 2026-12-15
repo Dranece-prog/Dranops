@@ -115,6 +115,13 @@ export function formatCost(usd: number, t: Translate): string {
 
 /** How an instance is named in a list or a notification. */
 export function instanceLabel(instance: InstanceView, t: Translate): string {
+  // A support session is named by its request.
+  const support = instance.support;
+  if (support !== undefined) {
+    return support.ticket !== undefined
+      ? `${support.ticket} · ${support.summary}`
+      : support.summary;
+  }
   const name = instance.ticketId ?? instance.title ?? t('status.untitled');
   return instance.projectKey !== undefined && instance.ticketId === undefined
     ? `${instance.projectKey} · ${name}`

@@ -321,6 +321,19 @@ const INSTANCES: readonly DemoInstance[] = [
   },
   {
     view: {
+      key: 'demo-0009',
+      instanceId: 'demo-0009',
+      sessionId: 'demo-session-0009',
+      title: 'Orders stay pending',
+      environment: 'host',
+      cwd: 'C:\\Users\\user\\.dranops\\free\\demo-009',
+      costUsd: 0.03,
+      lastAnswer: 'Let us read the worker log first: I proposed a command that only reads.',
+    },
+    steps: [{ at: 0, status: 'idle' }],
+  },
+  {
+    view: {
       key: 'demo-session-0005',
       sessionId: 'demo-session-0005',
       title: 'Exploring the build scripts',
@@ -373,6 +386,13 @@ export const DEMO_SCREENS: Readonly<Record<string, string>> = {
     bold('> What waits for me?'),
     '',
     'Three projects; WEB-2 waits for a start, and I proposed an analysis.',
+  ),
+  'session-demo-0009': screen(
+    dim('Demo session: support request HD-42, on production'),
+    '',
+    bold('> Orders stay pending since this morning.'),
+    '',
+    'Let us read the worker log first: I proposed a command that only reads.',
   ),
   'session-demo-0003': screen(
     dim('Demo session: docs, ticket DOCS-1'),
@@ -555,7 +575,8 @@ const RECORDS: readonly FeatureRecord[] = [
   ...INSTANCES.flatMap(({ view, steps }): FeatureRecord[] =>
     view.instanceId === undefined ||
     view.instanceId === 'demo-0007' ||
-    view.instanceId === 'demo-0008'
+    view.instanceId === 'demo-0008' ||
+    view.instanceId === 'demo-0009'
       ? []
       : [
           {
@@ -581,6 +602,19 @@ const RECORDS: readonly FeatureRecord[] = [
     },
   },
   { id: 'demo-0008', state: 'active', role: 'orchestrator' },
+  {
+    id: 'demo-0009',
+    state: 'active',
+    role: 'support',
+    support: {
+      channel: 'email',
+      summary: 'Orders stay pending since this morning',
+      ticket: 'HD-42',
+      target: 'production',
+      servers: ['app-1', 'db-1'],
+      sshSide: { kind: 'host' },
+    },
+  },
 ];
 
 /** The demo's workflow: API-1 on the standard template, its implementation running. */

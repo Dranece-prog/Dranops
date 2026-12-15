@@ -628,6 +628,8 @@ export interface Invokes {
     result: Outcome;
   };
   'shell:open': { args: [key: string]; result: Outcome };
+  /** Opens an SSH terminal to one of a support request's servers. */
+  'shell:open-ssh': { args: [key: string, server: string]; result: Outcome };
   'shell:close': { args: [key: string, shellId: string]; result: undefined };
   /** Shows a tab: `session` or a shell's id. */
   'layout:show': { args: [key: string, tab: string]; result: undefined };
@@ -720,6 +722,7 @@ export const INVOKE_CHANNELS = [
   'instance:stop-session',
   'instance:lifecycle',
   'shell:open',
+  'shell:open-ssh',
   'shell:close',
   'layout:show',
   'layout:pin',

@@ -695,6 +695,8 @@ function start(): void {
       return outcome;
     },
     'shell:open': (key) => (known(key) ? workspace.openShell(key) : unknown()),
+    'shell:open-ssh': (key, server) =>
+      known(key) && typeof server === 'string' ? workspace.openSsh(key, server) : unknown(),
     'shell:close': (key, shellId) => {
       workspace.closeShell(key, shellId);
       return undefined;
