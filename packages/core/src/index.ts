@@ -30,6 +30,7 @@ export * from './domain/workflow.js';
 export * from './domain/service.js';
 export * from './domain/launch-set.js';
 export * from './app/health.js';
+export * from './app/secret-filter.js';
 export * from './app/workflow.js';
 export * from './app/rollup.js';
 export * from './app/workflow-recommend.js';
