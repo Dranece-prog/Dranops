@@ -20,6 +20,11 @@ export type HealthCheck =
   | { readonly kind: 'output'; readonly pattern: string }
   | { readonly kind: 'command'; readonly command: string };
 
+/** What a service, or a launch, waits for before it starts: a port, or a pattern in a service's output. */
+export type WaitCondition =
+  | { readonly kind: 'port'; readonly port: number }
+  | { readonly kind: 'output'; readonly service: string; readonly pattern: string };
+
 /** A variable of the service's environment; a secret one keeps no value here. */
 export interface ServiceVariable {
   readonly name: string;

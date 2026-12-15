@@ -158,14 +158,12 @@ describe('waitDecision', () => {
 });
 
 describe('portConflict', () => {
-  const services = [
-    service({ id: 'db', name: 'Database', port: 5432 }),
-    service({ id: 'web', name: 'Web', port: 5173 }),
-  ];
+  const web = service({ id: 'web', name: 'Web', port: 5173 });
+  const services = [service({ id: 'db', name: 'Database', port: 5432 }), web];
 
   it('names the service of Dranops that runs on the port', () => {
     expect(
-      portConflict(services[1] as Service, {
+      portConflict(web, {
         services,
         running: ['db', 'web'],
         listeners: [],
