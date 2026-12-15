@@ -1,7 +1,7 @@
 // The one contract between the main process and the window. Both sides import
 // these types; the preload script only forwards the channels listed here.
 
-import type { Language, SessionStatus } from '@dranops/core';
+import type { Language, SecretKind, SessionStatus } from '@dranops/core';
 
 import type { MessageKey } from './i18n.js';
 
@@ -481,6 +481,31 @@ export type Outcome =
       readonly force?: true;
     };
 
+/** A secret the filter masked: its kind and line, never the secret. */
+export interface MaskedView {
+  readonly kind: SecretKind;
+  readonly line: number;
+}
+
+/** A command the user ran from a support session's card, as its panel shows it. */
+export interface RunView {
+  readonly card: string;
+  readonly server: string;
+  readonly command: string;
+  readonly writes: boolean;
+  /** Set once its result went to the session. */
+  readonly sent?: {
+    readonly exitCode: number;
+    readonly masked: readonly MaskedView[];
+    readonly filtered: boolean;
+  };
+}
+
+/** The answer to a send: what the filter masked, or why nothing was sent. */
+export type SendOutcome =
+  | { readonly ok: true; readonly masked: readonly MaskedView[]; readonly filtered: boolean }
+  | { readonly ok: false; readonly error: Message };
+
 /** A service's definition as the window shows it: secret variables by name only. */
 export interface ServiceView {
   readonly id: string;
@@ -631,6 +656,17 @@ export interface Invokes {
   /** Opens an SSH terminal to one of a support request's servers. */
   'shell:open-ssh': { args: [key: string, server: string]; result: Outcome };
   'shell:close': { args: [key: string, shellId: string]; result: undefined };
+  /** Types a command card's command in its server's SSH terminal: the user's click. */
+  'command:run': { args: [cardId: string]; result: Outcome };
+  /** Sends a run's output and exit code to its session, filtered unless the user turned it off. */
+  'command:send': { args: [cardId: string, filtered: boolean]; result: SendOutcome };
+  /** Sends text the user selected in an SSH terminal to its session. */
+  'command:send-text': {
+    args: [key: string, server: string, text: string, filtered: boolean];
+    result: SendOutcome;
+  };
+  /** The commands run from a session's cards. */
+  'command:runs': { args: [key: string]; result: readonly RunView[] };
   /** Shows a tab: `session` or a shell's id. */
   'layout:show': { args: [key: string, tab: string]; result: undefined };
   /** Pins a shell beside the session; undefined unpins. */
@@ -724,6 +760,10 @@ export const INVOKE_CHANNELS = [
   'shell:open',
   'shell:open-ssh',
   'shell:close',
+  'command:run',
+  'command:send',
+  'command:send-text',
+  'command:runs',
   'layout:show',
   'layout:pin',
   'launch:dismiss',

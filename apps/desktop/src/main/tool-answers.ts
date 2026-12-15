@@ -42,6 +42,8 @@ export interface ToolAnswerContext {
   readonly notify: (message: string, caller: ToolCaller) => void;
   readonly newId: (prefix: string) => string;
   readonly now: () => string;
+  /** What the user sent a support session, by its id; the session's own only. */
+  readonly readResult: (id: string, instanceId: string) => string | undefined;
 }
 
 type Args = Readonly<Record<string, string | readonly string[]>>;
@@ -153,6 +155,17 @@ export async function answerTool(
       return {
         text: `Proposed as card ${card.id}. The user sees the whole command and runs it with a click; its output and exit code come back to you in this session when the user sends them.`,
       };
+    }
+
+    case 'read_result': {
+      const id = str(args, 'result') ?? '';
+      const text =
+        caller.instanceId === undefined ? undefined : ctx.readResult(id, caller.instanceId);
+      return text !== undefined
+        ? { text }
+        : refused(
+            `Nothing was sent as ${id}: the user has not sent it yet, or Dranops restarted since; ask the user to send it again.`,
+          );
     }
 
     case 'list_projects':

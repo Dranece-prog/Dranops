@@ -93,6 +93,11 @@ export class TerminalViews {
   }
 
   /** The whole output, scrollback included, as plain text. */
+  /** What the user selected in a terminal; empty when nothing is. */
+  selection(id: string): string {
+    return this.entries.get(id)?.term.getSelection() ?? '';
+  }
+
   text(id: string): string {
     const entry = this.entries.get(id);
     if (!entry) return '';

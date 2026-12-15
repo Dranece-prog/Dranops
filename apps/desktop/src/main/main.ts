@@ -13,6 +13,7 @@ import {
   instancesSpec,
   layoutsSpec,
   parseEnvironment,
+  resultLine,
   type AlertMemory,
   type Language,
 } from '@dranops/core';
@@ -31,9 +32,18 @@ import { dueNotifications, notificationText, seenDue } from './attention.js';
 import { runCli, runCliOutput } from './cli-runner.js';
 import { cleanDraft } from './agent-drafts.js';
 import { cleanChoice } from './launch-choice.js';
+import { CommandRuns } from './command-runs.js';
+
+/** Lines of a terminal read for a command's output: what is beyond is reported lost. */
+const CAPTURE_LINES = 5000;
 import { notesToType } from './note-delivery.js';
 import { screenText } from './screen-text.js';
-import { DEMO_SCREENS, DEMO_SERVICE_SCREENS, demoSource } from './demo-source.js';
+import {
+  DEMO_SCREENS,
+  DEMO_SERVICE_SCREENS,
+  demoCommandOutput,
+  demoSource,
+} from './demo-source.js';
 import { appUserModelId } from './identity.js';
 import { handleAll, push } from './ipc.js';
 import { ptyClient, type HostPort } from './pty-client.js';
@@ -132,7 +142,7 @@ function start(): void {
   const scripted = demo
     ? demoTerminals((event) => {
         terminalEvent(event);
-      })
+      }, demoCommandOutput)
     : undefined;
   const terminals: Terminals =
     scripted ??
@@ -234,6 +244,20 @@ function start(): void {
   };
   const workspace = new Workspace(workspaceDeps);
   let workspaceReady: Promise<void> | undefined;
+  // The commands support sessions proposed, once the user runs them.
+  const commandRuns = new CommandRuns({
+    sshTerminal: (key, server) => workspace.sshTerminal(key, server),
+    write: (terminalId, data) => {
+      workspace.input(terminalId, data);
+    },
+    screen: async (terminalId) => {
+      const replay = await terminals.replay(terminalId);
+      if (replay === undefined) return undefined;
+      return (await screenText(replay.text, replay.cols, CAPTURE_LINES)).split('\r\n');
+    },
+    newCaptureId: () => randomUUID().replace(/-/g, '').slice(0, 12),
+    newSentId: () => `sent-${randomUUID().slice(0, 8)}`,
+  });
   const machine = serviceMachine({
     demo,
     projects: () => source.serviceProjects(),
@@ -382,6 +406,21 @@ function start(): void {
       const marked = await source.markNotesDelivered(due.ids, new Date().toISOString());
       if (marked.ok) workspace.typeLine(due.key, due.line);
     }
+    // What the user sent a support session is announced at its prompt once it waits.
+    const waiting = new Map(
+      instances
+        .filter((i) => i.instanceId !== undefined && (i.status === 'idle' || i.status === 'unread'))
+        .map((i) => [i.instanceId ?? '', i.key]),
+    );
+    for (const due of commandRuns.due((instanceId) => {
+      const key = waiting.get(instanceId);
+      return key !== undefined && workspace.canType(key);
+    })) {
+      const key = waiting.get(due.instanceId);
+      if (key === undefined) continue;
+      workspace.typeLine(key, resultLine(due.sent, latest.language));
+      commandRuns.delivered(due.sent.id);
+    }
     const attention = {
       focused: win?.isFocused() === true,
       ...(displayed !== undefined ? { displayed } : {}),
@@ -424,6 +463,7 @@ function start(): void {
         notify: notifyFromAgent,
         newId: (prefix) => `${prefix}-${randomUUID().slice(0, 8)}`,
         now: () => new Date().toISOString(),
+        readResult: (id, instanceId) => commandRuns.read(id, instanceId),
       });
       // A new card shows at once.
       // A new card, or a step's end, shows at once.
@@ -700,6 +740,53 @@ function start(): void {
     'shell:close': (key, shellId) => {
       workspace.closeShell(key, shellId);
       return undefined;
+    },
+    'command:run': async (cardId) => {
+      if (typeof cardId !== 'string') return unknown();
+      const card = (await source.cards()).find((c) => c.id === cardId);
+      const view = latest?.instances.find(
+        (i) => i.instanceId !== undefined && i.instanceId === card?.instanceId,
+      );
+      if (!card || !view) return unknown();
+      const ran = await commandRuns.run(card, view.key);
+      if (!ran.ok) return ran;
+      const server = typeof card.proposal.server === 'string' ? card.proposal.server : '';
+      const decided = await source.decideCard(
+        card.id,
+        'approved',
+        `Typed in the SSH terminal of ${server}.`,
+      );
+      scheduler.trigger();
+      return decided;
+    },
+    'command:send': async (cardId, filtered) => {
+      if (typeof cardId !== 'string') return { ok: false, error: { key: 'error.gone' } };
+      // Anything but an explicit false keeps the filter on.
+      const sent = await commandRuns.send(cardId, (filtered as unknown) !== false);
+      scheduler.trigger();
+      return sent;
+    },
+    'command:send-text': (key, server, text, filtered) => {
+      const view = latest?.instances.find((i) => i.key === key);
+      if (
+        view?.instanceId === undefined ||
+        view.support?.servers.includes(server) !== true ||
+        typeof text !== 'string'
+      ) {
+        return { ok: false, error: { key: 'error.gone' } };
+      }
+      const sent = commandRuns.sendText(
+        view.instanceId,
+        server,
+        text,
+        (filtered as unknown) !== false,
+      );
+      scheduler.trigger();
+      return sent;
+    },
+    'command:runs': (key) => {
+      const view = latest?.instances.find((i) => i.key === key);
+      return view?.instanceId === undefined ? [] : commandRuns.views(view.instanceId);
     },
     'layout:show': (key, tab) => {
       workspace.show(key, tab);

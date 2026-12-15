@@ -662,7 +662,53 @@ const DEMO_CARDS: readonly Omit<Card, 'createdAt'>[] = [
       tools: ['Read', 'Grep', 'Glob'],
     },
   },
+  {
+    id: 'card-demo-3',
+    kind: 'command',
+    state: 'waiting',
+    instanceId: 'demo-0009',
+    reason: 'The worker log says why orders stay pending.',
+    proposal: { server: 'app-1', command: 'tail -n 3 /var/log/orders/worker.log', class: 'read' },
+  },
+  {
+    id: 'card-demo-4',
+    kind: 'command',
+    state: 'waiting',
+    instanceId: 'demo-0009',
+    reason:
+      'Restarts the worker once its database password is fixed; it changes nothing else, and the pending orders are picked up again.',
+    proposal: { server: 'app-1', command: 'systemctl restart orders-worker', class: 'write' },
+  },
 ];
+
+/** What the worker log of the demo's support request shows: fabricated, its password too. */
+const DEMO_WORKER_LOG = [
+  '2026-01-01 09:58:01 worker: picking up order 1042',
+  '2026-01-01 09:58:02 worker: database refused the login, DB_PASSWORD=demo-only-value-17',
+  '2026-01-01 09:58:02 worker: order 1042 stays pending',
+];
+
+/**
+ * What a demo terminal answers to a command typed between capture marks: the
+ * marks, with a fabricated log for the demo's tail and nothing run otherwise.
+ */
+export function demoCommandOutput(line: string): string | undefined {
+  const match =
+    /^printf '=%s=%s=\\n' DRANOPS-BEGIN ([a-z0-9]+); (.*); printf '\\n=%s=%s=%s=\\n' DRANOPS-END \1 "\$\?"$/.exec(
+      line,
+    );
+  if (!match) return undefined;
+  const id = match[1] ?? '';
+  const reads = (match[2] ?? '').startsWith('tail ');
+  const output = reads ? DEMO_WORKER_LOG : ['Demo mode: nothing runs here.'];
+  return [
+    `=DRANOPS-BEGIN=${id}=`,
+    ...output,
+    '',
+    `=DRANOPS-END=${id}=${reads ? '0' : '1'}=`,
+    '',
+  ].join('\r\n');
+}
 
 export function demoSource(clock: () => number = Date.now): Source {
   const agents = demoAgents();

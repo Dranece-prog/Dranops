@@ -18,7 +18,11 @@ export interface Terminals {
  * Demo terminals: they print the text given for them and echo what is typed,
  * answering each line with a fixed sentence. No process of any kind.
  */
-export function demoTerminals(emit: (event: HostEvent) => void): Terminals & {
+export function demoTerminals(
+  emit: (event: HostEvent) => void,
+  /** What the demo answers to a typed line, when it has an answer. */
+  respond: (line: string) => string | undefined = () => undefined,
+): Terminals & {
   /** The opening text of the next terminal opened with this id. */
   script(id: string, text: string): void;
 } {
@@ -55,7 +59,8 @@ export function demoTerminals(emit: (event: HostEvent) => void): Terminals & {
         if (ch === '\r') {
           const line = t.line;
           t.line = '';
-          say(id, `\r\n${line === '' ? '' : 'Demo mode: nothing runs here.\r\n'}> `);
+          const answer = line === '' ? '' : (respond(line) ?? 'Demo mode: nothing runs here.\r\n');
+          say(id, `\r\n${answer}> `);
         } else if (ch === '\x7f') {
           if (t.line !== '') {
             t.line = t.line.slice(0, -1);

@@ -92,6 +92,33 @@ const KIND_KEY = {
   command: 'cards.kind-command',
 } as const;
 
+/** The server a command card's command runs on; undefined for the local shell. */
+export function cardServer(card: CardView): string | undefined {
+  return text(card, 'server');
+}
+
+/** Where a command card's command runs: its server, or the local shell. */
+function commandTarget(card: CardView, t: Translate): string {
+  return cardServer(card) ?? t('support.local');
+}
+
+/** A proposed command, shown in full: the user reads what one click types. */
+function CommandProposal({ card, t }: { readonly card: CardView; readonly t: Translate }) {
+  const writes = text(card, 'class') !== 'read';
+  return (
+    <>
+      <pre className="command" data-data="">
+        {text(card, 'command') ?? ''}
+      </pre>
+      <p>
+        <span className={writes ? 'tag writes' : 'tag'}>
+          {writes ? t('support.writes') : t('support.reads')}
+        </span>
+      </p>
+    </>
+  );
+}
+
 export function CardsStrip({
   cards,
   t,
@@ -129,16 +156,20 @@ export function CardsStrip({
             <p>
               <Data>{card.reason}</Data>
             </p>
-            <p className="proposal">
-              <Data>
-                {Object.entries(card.proposal)
-                  .map(
-                    ([name, value]) =>
-                      `${name}: ${Array.isArray(value) ? value.join(', ') : String(value)}`,
-                  )
-                  .join(' · ')}
-              </Data>
-            </p>
+            {card.kind === 'command' ? (
+              <CommandProposal card={card} t={t} />
+            ) : (
+              <p className="proposal">
+                <Data>
+                  {Object.entries(card.proposal)
+                    .map(
+                      ([name, value]) =>
+                        `${name}: ${Array.isArray(value) ? value.join(', ') : String(value)}`,
+                    )
+                    .join(' · ')}
+                </Data>
+              </p>
+            )}
             <button
               type="button"
               className="action primary"
@@ -150,7 +181,9 @@ export function CardsStrip({
                 ? t('cards.sync')
                 : card.kind === 'workflow'
                   ? t('cards.apply')
-                  : t('cards.review')}
+                  : card.kind === 'command'
+                    ? t('support.run', { server: commandTarget(card, t) })
+                    : t('cards.review')}
             </button>{' '}
             <button
               type="button"

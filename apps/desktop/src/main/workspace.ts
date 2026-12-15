@@ -371,6 +371,20 @@ export class Workspace {
     return { ok: true, terminalId: shellTerminal(shellId) };
   }
 
+  /** The running SSH terminal of a session's server; one is opened when there is none. */
+  async sshTerminal(
+    key: string,
+    server: string,
+  ): Promise<{ terminalId: string; opened: boolean } | undefined> {
+    for (const [terminalId, shell] of this.shells) {
+      if (shell.key === key && shell.ssh === server && shell.running) {
+        return { terminalId, opened: false };
+      }
+    }
+    const opened = await this.openSsh(key, server);
+    return opened.ok ? { terminalId: opened.terminalId, opened: true } : undefined;
+  }
+
   /** A new support session's SSH terminals, the first shown beside it. */
   private async openSshTerminals(key: string, servers: readonly string[]): Promise<void> {
     let first: string | undefined;

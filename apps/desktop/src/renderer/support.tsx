@@ -4,7 +4,7 @@
 import { checkSupportRequest, SUPPORT_CHANNELS, type SupportProblem } from '@dranops/core';
 import { useState } from 'react';
 
-import type { InstanceView, LaunchChoice, ProjectView } from '../shared/contract.js';
+import type { InstanceView, LaunchChoice, ProjectView, RunView } from '../shared/contract.js';
 import type { MessageKey, Translate } from '../shared/i18n.js';
 import { Data } from './views.js';
 
@@ -263,6 +263,89 @@ export function SupportPanel({
             </li>
           ))}
         </ul>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The commands run from a session's cards: each shown in full, with a button
+ * that sends its output and exit code, and what the filter masked once sent.
+ * The filter is on unless the user turns it off, and says so while off.
+ */
+export function SupportRuns({
+  runs,
+  filtered,
+  t,
+  onFilter,
+  onSend,
+}: {
+  readonly runs: readonly RunView[];
+  readonly filtered: boolean;
+  readonly t: Translate;
+  readonly onFilter: (enabled: boolean) => void;
+  readonly onSend: (card: string) => void;
+}) {
+  return (
+    <section className="support-runs" aria-label={t('support.commands')}>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={filtered}
+          onChange={(event) => {
+            onFilter(event.target.checked);
+          }}
+        />{' '}
+        {t('support.filter')}
+      </label>
+      {!filtered && <p className="warning">{t('support.filter-off')}</p>}
+      {runs.length > 0 && (
+        <>
+          <h3>{t('support.commands')}</h3>
+          <ul>
+            {runs.map((run) => (
+              <li key={run.card} className={run.writes ? 'run writes' : 'run'}>
+                <span className="muted">
+                  <Data>{run.server}</Data>
+                </span>
+                <pre className="command" data-data="">
+                  {run.command}
+                </pre>
+                {run.sent !== undefined && (
+                  <div className="sent">
+                    <p>{t('support.sent', { code: run.sent.exitCode })}</p>
+                    {!run.sent.filtered ? (
+                      <p className="warning">{t('support.not-filtered')}</p>
+                    ) : run.sent.masked.length === 0 ? (
+                      <p className="muted">{t('support.nothing-masked')}</p>
+                    ) : (
+                      <p>
+                        {t('support.masked')}{' '}
+                        {run.sent.masked.map((m, i) => (
+                          <span key={`${m.kind}-${String(m.line)}-${String(i)}`} className="tag">
+                            {t('support.masked-line', {
+                              kind: t(`secret.${m.kind}`),
+                              line: m.line,
+                            })}
+                          </span>
+                        ))}
+                      </p>
+                    )}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="action"
+                  onClick={() => {
+                    onSend(run.card);
+                  }}
+                >
+                  {t('support.send')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );
