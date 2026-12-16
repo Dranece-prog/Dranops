@@ -1,12 +1,13 @@
-export const TICKET_SOURCES = ['local', 'github'] as const;
+export const TICKET_SOURCES = ['local', 'github', 'linear', 'asana'] as const;
 
-/** Where a ticket lives: in Dranops' own store, or in a project's GitHub issues. */
+/** Where a ticket lives: in Dranops' own store, a project's GitHub issues, Linear or Asana. */
 export type TicketSourceKind = (typeof TICKET_SOURCES)[number];
 
 /**
  * Identifies a ticket. A local ticket is `<project key>-<n>`; a GitHub issue is
  * `<repository key>-<issue number>`, the repository key being chosen when the
- * project is linked to GitHub. Keys never repeat, so an id names one ticket.
+ * project is linked to GitHub. A Linear issue keeps its own id; an Asana task is
+ * `<key>-<n>`, numbered by Dranops. Keys never repeat, so an id names one ticket.
  */
 export interface TicketRef {
   readonly source: TicketSourceKind;
@@ -30,6 +31,8 @@ export interface Ticket {
   /** A GitHub milestone, used as the ticket's cycle. */
   readonly milestone?: string;
   readonly url?: string;
+  /** Linear and Asana: the ticket's id in the service (an Asana task's number there). */
+  readonly externalId?: string;
 }
 
 export const TICKET_CODE_PATTERN = /^([A-Z]{2,10})-(\d+)$/;

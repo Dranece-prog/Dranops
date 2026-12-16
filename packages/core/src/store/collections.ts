@@ -1,7 +1,12 @@
 import { parseEnvironment } from '../domain/environment.js';
 import type { VerifiedVersion } from '../app/doctor.js';
 import type { Instance } from '../domain/instance.js';
-import { AGENT_SIDES, PROJECT_KEY_PATTERN, type Project } from '../domain/project.js';
+import {
+  AGENT_SIDES,
+  PROJECT_KEY_PATTERN,
+  TRACKER_SERVICES,
+  type Project,
+} from '../domain/project.js';
 import type { PullRequest, TicketSync } from '../domain/pull-request.js';
 import { TICKET_CODE_PATTERN, TICKET_SOURCES, type Ticket } from '../domain/ticket.js';
 import type { TicketFilterSetting } from '../app/ticket-filter.js';
@@ -64,9 +69,9 @@ const isTicketRef: Check = object({
 
 export const projectsSpec: CollectionSpec<Project> = {
   name: 'projects',
-  // 2: the GitHub link.
-  version: 2,
-  migrations: { 1: unchanged },
+  // 2: the GitHub link. 3: the Linear or Asana link.
+  version: 3,
+  migrations: { 1: unchanged, 2: unchanged },
   validate: validator<Project>(
     object(
       {
@@ -78,9 +83,14 @@ export const projectsSpec: CollectionSpec<Project> = {
         baseBranch: isNonEmptyString,
         agentSide: isOneOf([...AGENT_SIDES]),
         github: object({ repo: isNonEmptyString, key: matches(PROJECT_KEY_PATTERN) }),
+        tracker: object({
+          service: isOneOf([...TRACKER_SERVICES]),
+          scope: isNonEmptyString,
+          key: matches(PROJECT_KEY_PATTERN),
+        }),
         createdAt: isNonEmptyString,
       },
-      ['baseBranch', 'agentSide', 'github'],
+      ['baseBranch', 'agentSide', 'github', 'tracker'],
     ),
   ),
 };
@@ -88,8 +98,9 @@ export const projectsSpec: CollectionSpec<Project> = {
 export const ticketsSpec: CollectionSpec<Ticket> = {
   name: 'tickets',
   // 2: GitHub issues, with their labels, assignees, milestone and address.
-  version: 2,
-  migrations: { 1: unchanged },
+  // 3: Linear issues and Asana tasks, with their id in the service.
+  version: 3,
+  migrations: { 1: unchanged, 2: unchanged },
   validate: validator<Ticket>(
     object(
       {
@@ -104,8 +115,9 @@ export const ticketsSpec: CollectionSpec<Ticket> = {
         assignees: arrayOf(isNonEmptyString),
         milestone: isNonEmptyString,
         url: isString,
+        externalId: isNonEmptyString,
       },
-      ['labels', 'assignees', 'milestone', 'url'],
+      ['labels', 'assignees', 'milestone', 'url', 'externalId'],
     ),
   ),
 };
@@ -141,8 +153,9 @@ export const pullsSpec: CollectionSpec<PullRequest> = {
 
 export const ticketSyncsSpec: CollectionSpec<TicketSync> = {
   name: 'ticket-syncs',
-  version: 1,
-  migrations: {},
+  // 2: records of Linear and Asana reads.
+  version: 2,
+  migrations: { 1: unchanged },
   validate: validator<TicketSync>(
     object(
       {
@@ -150,8 +163,9 @@ export const ticketSyncsSpec: CollectionSpec<TicketSync> = {
         syncedAt: isNonEmptyString,
         failure: object({ at: isNonEmptyString, reason: isString }),
         login: isNonEmptyString,
+        source: isOneOf([...TRACKER_SERVICES]),
       },
-      ['syncedAt', 'failure', 'login'],
+      ['syncedAt', 'failure', 'login', 'source'],
     ),
   ),
 };

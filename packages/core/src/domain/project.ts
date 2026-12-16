@@ -18,6 +18,8 @@ export interface Project {
   readonly agentSide?: AgentSide;
   /** Set when the project's tickets also come from its GitHub issues. */
   readonly github?: GithubLink;
+  /** Set when the project's tickets also come from a Linear team or an Asana project. */
+  readonly tracker?: TrackerLink;
   readonly createdAt: string;
 }
 
@@ -26,6 +28,20 @@ export interface GithubLink {
   /** `<owner>/<name>`. */
   readonly repo: string;
   /** Issue 12 is the ticket `<key>-12`; never a project key nor another link's. */
+  readonly key: string;
+}
+
+export const TRACKER_SERVICES = ['linear', 'asana'] as const;
+
+/** A ticket service the agent CLI reads with its own connector. */
+export type TrackerService = (typeof TRACKER_SERVICES)[number];
+
+/** A project's Linear team or Asana project, and the key of its tickets' ids. */
+export interface TrackerLink {
+  readonly service: TrackerService;
+  /** The Linear team key, or the Asana project's name or id. */
+  readonly scope: string;
+  /** Linear: the team key its issues carry. Asana: chosen when linked, tasks numbered by Dranops. */
   readonly key: string;
 }
 
@@ -38,6 +54,7 @@ export function takenTicketKeys(
   for (const p of projects) {
     taken.add(p.key);
     if (p.github) taken.add(p.github.key);
+    if (p.tracker) taken.add(p.tracker.key);
   }
   for (const id of ticketIds) {
     const key = ticketKey(id);

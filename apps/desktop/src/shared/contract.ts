@@ -9,6 +9,7 @@ import type {
   SecretKind,
   SessionStatus,
   SetupCheck,
+  TicketSourceKind,
 } from '@dranops/core';
 
 import type { MessageKey } from './i18n.js';
@@ -44,7 +45,7 @@ export interface TicketView {
   readonly title: string;
   readonly state: 'open' | 'closed';
   readonly projectKeys: readonly string[];
-  readonly source: 'local' | 'github';
+  readonly source: TicketSourceKind;
   readonly labels: readonly string[];
   readonly assignees: readonly string[];
   /** A GitHub milestone: the ticket's cycle. */

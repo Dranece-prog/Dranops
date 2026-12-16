@@ -1,3 +1,5 @@
+import type { TrackerService } from './project.js';
+
 export type PullRequestState = 'open' | 'closed' | 'merged';
 
 /** A pull request of a project's GitHub repository, as last synced. */
@@ -24,4 +26,6 @@ export interface TicketSync {
   readonly failure?: { readonly at: string; readonly reason: string };
   /** The GitHub login that read them, for `assignee:@me`. */
   readonly login?: string;
+  /** Set for a read of Linear or Asana; absent for GitHub's. */
+  readonly source?: TrackerService;
 }
