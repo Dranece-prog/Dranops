@@ -21,6 +21,7 @@ import { TABS_PANE, type TerminalLayout } from '../app/layouts.js';
 import { paneIds, parseLayoutTree } from '../app/layout-tree.js';
 import type { ScreenLayout } from '../app/windows.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
+import { COLOUR_PATTERN, SCHEME_COLOURS, THEMES } from '../domain/appearance.js';
 import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
 import { DAY_PATTERN, JOURNAL_ENTRY_KINDS, type JournalEntry } from '../domain/journal.js';
@@ -108,6 +109,9 @@ export const ticketsSpec: CollectionSpec<Ticket> = {
     ),
   ),
 };
+
+const isColour: Check = (v) =>
+  typeof v === 'string' && COLOUR_PATTERN.test(v) ? undefined : 'expected a colour like #1a2b3c';
 
 const isCount: Check = (v) =>
   typeof v === 'number' && Number.isInteger(v) && v > 0 ? undefined : 'expected a number';
@@ -321,8 +325,9 @@ export const windowsSpec: CollectionSpec<ScreenLayout> = {
 export const settingsSpec: CollectionSpec<Settings> = {
   name: 'settings',
   // 2: the template support sessions are cloned from. 3: how often to probe the quotas.
-  version: 3,
-  migrations: { 1: unchanged, 2: unchanged },
+  // 4: the appearance, and the welcome dismissed.
+  version: 4,
+  migrations: { 1: unchanged, 2: unchanged, 3: unchanged },
   validate: validator<Settings>(
     object(
       {
@@ -332,8 +337,27 @@ export const settingsSpec: CollectionSpec<Settings> = {
           ['prepare'],
         ),
         quotaProbeMinutes: isCount,
+        appearance: object(
+          {
+            theme: isOneOf([...THEMES]),
+            scheme: object(
+              {
+                name: isNonEmptyString,
+                background: isColour,
+                foreground: isColour,
+                cursor: isColour,
+                selection: isColour,
+                ...Object.fromEntries(SCHEME_COLOURS.map((c) => [c, isColour])),
+              },
+              ['cursor', 'selection'],
+            ),
+            sound: isBoolean,
+          },
+          ['scheme', 'sound'],
+        ),
+        welcomeDismissed: isBoolean,
       },
-      ['supportTemplate', 'quotaProbeMinutes'],
+      ['supportTemplate', 'quotaProbeMinutes', 'appearance', 'welcomeDismissed'],
     ),
   ),
 };

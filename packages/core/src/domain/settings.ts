@@ -1,3 +1,4 @@
+import type { Appearance } from './appearance.js';
 import type { Environment } from './environment.js';
 
 /** Languages of the prompts Dranops writes on its own. */
@@ -26,6 +27,10 @@ export interface Settings {
   readonly supportTemplate?: SupportTemplate;
   /** How often the desktop app reads the quotas with a probe; never when absent. */
   readonly quotaProbeMinutes?: number;
+  /** How the desktop app looks; its defaults when absent. */
+  readonly appearance?: Appearance;
+  /** Set once the user asked the desktop app's welcome not to show again. */
+  readonly welcomeDismissed?: boolean;
 }
 
 /** A probe uses the plan: never more often than this. */
