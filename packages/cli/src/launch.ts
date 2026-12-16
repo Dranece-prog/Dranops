@@ -284,3 +284,71 @@ export async function probeQuotas(): Promise<Result<string>> {
   }
   return ok(out);
 }
+
+/**
+ * The folder where the agent CLI reads Linear and Asana: the services' servers
+ * are registered there only, and the user's account-wide connectors are off,
+ * so the agent sees the workspace signed in to there and no other
+ * (docs/validation/v12.md). Made on first use; a settings file the user
+ * changed is left as it is.
+ */
+export async function trackerFolder(dataDir: string): Promise<string> {
+  const folder = path.join(dataDir, 'ticket-sources');
+  await fsp.mkdir(path.join(folder, '.claude'), { recursive: true });
+  const settings = path.join(folder, '.claude', 'settings.local.json');
+  try {
+    await fsp.writeFile(
+      settings,
+      `${JSON.stringify({ disableClaudeAiConnectors: true }, null, 2)}\n`,
+      {
+        flag: 'wx',
+      },
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
+  return folder;
+}
+
+/** Runs the agent CLI on this machine in the reads' folder; what it printed. */
+async function inTrackerFolder(
+  dataDir: string,
+  args: readonly string[],
+  timeoutMs: number,
+): Promise<Result<string>> {
+  const program = await hostAgentProgram();
+  if (program === undefined) {
+    return fail('The agent CLI "claude" is not on the PATH (or set DRANOPS_AGENT_PATH).');
+  }
+  let folder: string;
+  try {
+    folder = await trackerFolder(dataDir);
+  } catch (error) {
+    return fail(`Could not make the folder of the ticket reads: ${(error as Error).message}`);
+  }
+  let stderr = '';
+  // A read that failed still prints its result, with the reason: kept.
+  const out = await execRunner(program, args, {
+    cwd: folder,
+    env: agentEnvironment(process.env),
+    timeoutMs,
+    acceptFailure: true,
+    onError: (text) => {
+      stderr = text.trim().split('\n')[0] ?? '';
+    },
+  });
+  if (out === undefined || out.trim() === '') {
+    return fail(`The agent CLI failed${stderr !== '' ? `: ${stderr}` : '.'}`);
+  }
+  return ok(out);
+}
+
+/** A read of Linear or Asana: one non-interactive run, killed after three minutes. */
+export function readTracker(dataDir: string, args: readonly string[]): Promise<Result<string>> {
+  return inTrackerFolder(dataDir, args, 180_000);
+}
+
+/** `claude mcp list` in the reads' folder: no model call, each server's connection checked. */
+export function trackerServers(dataDir: string): Promise<Result<string>> {
+  return inTrackerFolder(dataDir, ['mcp', 'list'], 60_000);
+}

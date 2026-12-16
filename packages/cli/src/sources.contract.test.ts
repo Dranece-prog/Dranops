@@ -134,6 +134,10 @@ function next(fixture: Fixture, from: TestContext, items: readonly Item[] | Erro
   return ctx;
 }
 
+/** The order of a list is not part of the contract: by id. */
+const byId = (tickets: readonly Ticket[]): Ticket[] =>
+  [...tickets].sort((a, b) => a.ref.id.localeCompare(b.ref.id));
+
 async function stored(ctx: TestContext): Promise<Ticket[]> {
   const all = await ctx.store.load(ticketsSpec);
   if (!all.ok) throw new Error(all.error);
@@ -166,7 +170,7 @@ describe.each([github, linear, asana])('the $name ticket source', (fixture) => {
     const ctx = await synced();
     const source = fixture.source(ctx);
     const listed = await source.list();
-    expect(listed.ok && listed.value.map((t) => [t.ref.id, t.state, t.title])).toEqual([
+    expect(listed.ok && byId(listed.value).map((t) => [t.ref.id, t.state, t.title])).toEqual([
       [fixture.id(1), 'open', 'First'],
       [fixture.id(2), 'closed', 'Second'],
     ]);
@@ -195,7 +199,7 @@ describe.each([github, linear, asana])('the $name ticket source', (fixture) => {
       { n: 3, title: 'Third', done: false },
     ]);
     expect((await fixture.source(ctx).sync?.())?.ok).toBe(true);
-    const all = await stored(ctx);
+    const all = byId(await stored(ctx));
     expect(all.map((t) => [t.ref.id, t.state, t.title, t.projectIds.join(',')])).toEqual([
       [fixture.id(1), 'closed', 'First', 'p1'],
       [fixture.id(2), 'closed', 'Second, renamed', 'p1,p2'],

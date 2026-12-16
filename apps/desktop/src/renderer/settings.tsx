@@ -8,6 +8,7 @@ import {
   LANGUAGES,
   MIN_QUOTA_PROBE_MINUTES,
   THEMES,
+  trackerSetupCommand,
   type Appearance,
   type CheckArea,
   type CheckState,
@@ -77,6 +78,18 @@ export function checkMessage(check: SetupCheck, t: Translate): string {
       return check.state === 'missing'
         ? t('setup.code.gh.missing')
         : t('setup.code.gh.missing-optional');
+    case 'tickets.tracker':
+    case 'tickets.tracker-signed-out':
+    case 'tickets.tracker-failed':
+    case 'tickets.tracker-no-server':
+    case 'tickets.tracker-unknown': {
+      const service = params.service === 'asana' ? 'asana' : 'linear';
+      return t(`setup.code.${check.code}`, {
+        ...params,
+        what: t(`setup.tracker.${service}`, { scope: params.scope ?? '' }),
+        command: trackerSetupCommand(service),
+      });
+    }
     default:
       return t(`setup.code.${check.code}`, params);
   }

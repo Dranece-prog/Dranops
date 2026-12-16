@@ -45,7 +45,7 @@ import {
 } from '@dranops/node';
 
 import { run } from './index.js';
-import { hostLaunch, probeQuotas } from './launch.js';
+import { hostLaunch, probeQuotas, readTracker, trackerServers } from './launch.js';
 
 const cwd = process.cwd();
 const dataDir = resolveDataDir();
@@ -71,6 +71,9 @@ process.exitCode = await run(process.argv.slice(2), {
   now: () => new Date().toISOString(),
   dayOf: localDay,
   probeQuotas,
+  trackerFolder: path.join(dataDir, 'ticket-sources'),
+  readTracker: (args) => readTracker(dataDir, args),
+  trackerServers: () => trackerServers(dataDir),
   newId: () => randomUUID(),
   cwd,
   // Windows and default macOS file systems ignore letter case.

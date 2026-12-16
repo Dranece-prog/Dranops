@@ -98,9 +98,9 @@ describe('project set --linear and --asana', () => {
 
   it('refuses two links in one call and a Linear key that is not a team key', async () => {
     const ctx = await project();
-    expect(
-      await refused(ctx, 'project', 'set', 'web', '--linear', 'SHOP', '--asana', 'Web'),
-    ).toContain('one at a time');
+    ctx.errors.length = 0;
+    expect(await run(['project', 'set', 'web', '--linear', 'SHOP', '--asana', 'Web'], ctx)).toBe(2);
+    expect(ctx.errors.join(' / ')).toContain('one at a time');
     expect(await refused(ctx, 'project', 'set', 'web', '--linear', 'web shop')).toContain(
       'not a Linear team key',
     );

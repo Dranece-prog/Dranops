@@ -239,3 +239,31 @@ export function mergeTracker(
   const ours = (t: Ticket) => t.ref.source === link.service && t.ref.id.startsWith(`${link.key}-`);
   return mergeRead(stored, ours, read, now);
 }
+
+/** Whether the server of a service connects, as `claude mcp list` prints it in the reads' folder. */
+export type TrackerServerState = 'connected' | 'signed-out' | 'failed' | 'missing';
+
+/** The state of the server named after the service in `claude mcp list` output. */
+export function trackerServerState(output: string, service: TrackerService): TrackerServerState {
+  const line = output.split(/\r?\n/).find((l) => l.startsWith(`${service}: `));
+  if (line === undefined) return 'missing';
+  if (/✔|connected$/i.test(line) && !/failed/i.test(line)) return 'connected';
+  if (/needs authentication/i.test(line)) return 'signed-out';
+  return 'failed';
+}
+
+const SERVER_URLS: Readonly<Record<TrackerService, string>> = {
+  linear: 'https://mcp.linear.app/mcp',
+  asana: 'https://mcp.asana.com/v2/mcp',
+};
+
+/**
+ * The command that registers the service's server in the reads' folder.
+ * Asana's needs an app of the user's in its developer console, whose
+ * callback is http://localhost:8080/callback; the secret is asked for.
+ */
+export function trackerSetupCommand(service: TrackerService): string {
+  const options =
+    service === 'asana' ? '--client-id <app client id> --client-secret --callback-port 8080 ' : '';
+  return `claude mcp add --scope local --transport http ${options}${service} ${SERVER_URLS[service]}`;
+}

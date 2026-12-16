@@ -13,6 +13,8 @@ import {
   recordVerified,
   ROLE_AGENTS,
   setupChecks,
+  trackerServerState,
+  type Result,
   verifiedSpec,
   wsl,
   type Environment,
@@ -164,11 +166,24 @@ async function projectFindings(
   ctx: Context,
   project: Project,
   running: ReadonlySet<string>,
+  servers: () => Promise<Result<string>>,
 ): Promise<ProjectFindings> {
+  const link = project.tracker;
+  const listed = link ? await servers() : undefined;
   const base = {
     key: project.key,
     path: project.path,
     ...(project.github ? { github: project.github.repo } : {}),
+    ...(link
+      ? {
+          tracker: {
+            service: link.service,
+            scope: link.scope,
+            server: listed?.ok ? trackerServerState(listed.value, link.service) : 'unknown',
+            folder: ctx.trackerFolder,
+          } as const,
+        }
+      : {}),
   };
   const { environment } = project;
   if (environment.kind === 'wsl' && !running.has(environment.distro.toLowerCase())) {
@@ -263,6 +278,9 @@ export async function doctorCommand(args: readonly string[], ctx: Context): Prom
     }
   }
   const running = new Set((await ctx.runningDistros()).map((d) => d.toLowerCase()));
+  // Listed once, and only when a project reads Linear or Asana.
+  let listing: Promise<Result<string>> | undefined;
+  const servers = () => (listing ??= ctx.trackerServers());
   const inspections: Inspection[] = [await inspect(ctx, HOST)];
   const stopped: string[] = [];
   for (const [lower, distro] of distros) {
@@ -274,7 +292,7 @@ export async function doctorCommand(args: readonly string[], ctx: Context): Prom
     sides: inspections.map((i) => sideFindings(i, records)),
     stopped,
     gh: await ghFindings(ctx),
-    projects: await Promise.all(projects.map((p) => projectFindings(ctx, p, running))),
+    projects: await Promise.all(projects.map((p) => projectFindings(ctx, p, running, servers))),
     roles: await roleFindings(ctx),
   };
   const checks = setupChecks(findings);

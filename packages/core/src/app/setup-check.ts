@@ -3,7 +3,9 @@
 // they mean; the desktop app shows the same checks in the user's language.
 
 import { ROLE_AGENTS } from '../domain/role.js';
+import type { TrackerService } from '../domain/project.js';
 import type { HookVerification } from './doctor.js';
+import { TRACKER_NAMES, trackerSetupCommand, type TrackerServerState } from './trackers.js';
 
 /** The oldest Node.js major version the hooks run on. */
 export const HOOKS_NODE_MAJOR = 18;
@@ -42,6 +44,11 @@ export type CheckCode =
   | 'role.narrowed'
   | 'tickets.github'
   | 'tickets.no-gh'
+  | 'tickets.tracker'
+  | 'tickets.tracker-signed-out'
+  | 'tickets.tracker-failed'
+  | 'tickets.tracker-no-server'
+  | 'tickets.tracker-unknown'
   | 'tickets.local';
 
 export interface SetupCheck {
@@ -74,6 +81,15 @@ export interface ProjectFindings {
   readonly state: 'ok' | 'no-folder' | 'not-git' | 'unreachable';
   /** `<owner>/<name>` when its tickets also come from GitHub. */
   readonly github?: string;
+  /** Its Linear team or Asana project, and the state of the server it is read with. */
+  readonly tracker?: {
+    readonly service: TrackerService;
+    readonly scope: string;
+    /** `unknown`: the servers could not be listed. */
+    readonly server: TrackerServerState | 'unknown';
+    /** The folder where the agent CLI reads it, its servers registered there. */
+    readonly folder: string;
+  };
 }
 
 /** A definition of the user's own with a role's name. */
@@ -251,7 +267,23 @@ export function setupChecks(found: SetupFindings): SetupCheck[] {
         : { area: 'tickets', subject: p.key, state: 'missing', code: 'tickets.no-gh', params },
     );
   }
-  if (!needed) {
+  for (const p of found.projects) {
+    if (p.tracker === undefined) continue;
+    const { service, scope, server, folder } = p.tracker;
+    const params = { key: p.key, service, scope, folder };
+    const [state, code]: [CheckState, CheckCode] =
+      server === 'connected'
+        ? ['ok', 'tickets.tracker']
+        : server === 'signed-out'
+          ? ['missing', 'tickets.tracker-signed-out']
+          : server === 'failed'
+            ? ['missing', 'tickets.tracker-failed']
+            : server === 'missing'
+              ? ['missing', 'tickets.tracker-no-server']
+              : ['warn', 'tickets.tracker-unknown'];
+    checks.push({ area: 'tickets', subject: p.key, state, code, params });
+  }
+  if (!needed && !found.projects.some((p) => p.tracker !== undefined)) {
     checks.push({
       area: 'tickets',
       subject: 'local',
@@ -323,7 +355,29 @@ export function checkText(check: SetupCheck): string {
       return `GitHub issues of ${p('repo')}`;
     case 'tickets.no-gh':
       return `GitHub issues of ${p('repo')}: needs the GitHub CLI, signed in`;
+    case 'tickets.tracker':
+      return `${trackerWhat(check)}, read by the agent CLI`;
+    case 'tickets.tracker-signed-out':
+      return `${trackerWhat(check)}: its server is not signed in. Run claude in ${p('folder')}, then /mcp`;
+    case 'tickets.tracker-failed':
+      return `${trackerWhat(check)}: its server does not connect. Run claude in ${p('folder')}, then /mcp`;
+    case 'tickets.tracker-no-server':
+      return `${trackerWhat(check)}: no server to read it with. In ${p('folder')}, run ${trackerSetupCommand(trackerService(check))}, then sign in with /mcp`;
+    case 'tickets.tracker-unknown':
+      return `${trackerWhat(check)}: its server could not be checked`;
     case 'tickets.local':
       return 'local tickets only';
   }
+}
+
+const trackerService = (check: SetupCheck): TrackerService =>
+  check.params.service === 'asana' ? 'asana' : 'linear';
+
+/** "Linear team SHOP", "Asana project "Web shop"". */
+function trackerWhat(check: SetupCheck): string {
+  const service = trackerService(check);
+  const scope = check.params.scope ?? '';
+  return service === 'linear'
+    ? `${TRACKER_NAMES.linear} team ${scope}`
+    : `${TRACKER_NAMES.asana} project "${scope}"`;
 }

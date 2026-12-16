@@ -79,7 +79,12 @@ describe('setupChecks', () => {
             key: 'API',
             path: 'C:\\work\\api',
             state: 'ok',
-            tracker: { service: 'linear', scope: 'SHOP', server },
+            tracker: {
+              service: 'linear',
+              scope: 'SHOP',
+              server,
+              folder: 'C:\\data\\ticket-sources',
+            },
           },
         ],
       }).filter((c) => c.area === 'tickets');

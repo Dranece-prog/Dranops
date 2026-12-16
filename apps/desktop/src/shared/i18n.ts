@@ -332,6 +332,16 @@ export const en = {
   'setup.code.tickets.github': 'GitHub issues of {repo}',
   'setup.code.tickets.no-gh': 'GitHub issues of {repo}: needs the GitHub CLI, signed in',
   'setup.code.tickets.local': 'local tickets only',
+  'setup.code.tickets.tracker': '{what}, read by the agent CLI',
+  'setup.code.tickets.tracker-signed-out':
+    '{what}: its server is not signed in. Run claude in {folder}, then /mcp',
+  'setup.code.tickets.tracker-failed':
+    '{what}: its server does not connect. Run claude in {folder}, then /mcp',
+  'setup.code.tickets.tracker-no-server':
+    '{what}: no server to read it with. In {folder}, run {command}, then sign in with /mcp',
+  'setup.code.tickets.tracker-unknown': '{what}: its server could not be checked',
+  'setup.tracker.linear': 'Linear team {scope}',
+  'setup.tracker.asana': 'Asana project "{scope}"',
   'welcome.title': 'Welcome to Dranops',
   'welcome.intro': 'Dranops starts the agent CLI for your tickets, in terminals it keeps track of.',
   'welcome.missing': 'Before you start, these need a look:',
@@ -1031,6 +1041,16 @@ export const fr: Record<MessageKey, string> = {
   'setup.code.tickets.github': 'issues GitHub de {repo}',
   'setup.code.tickets.no-gh': 'issues GitHub de {repo} : demandent la CLI GitHub, connectée',
   'setup.code.tickets.local': 'tickets locaux seulement',
+  'setup.code.tickets.tracker': '{what}, lecture par la CLI de l’agent',
+  'setup.code.tickets.tracker-signed-out':
+    '{what} : son serveur n’est pas connecté. Lancez claude dans {folder}, puis /mcp',
+  'setup.code.tickets.tracker-failed':
+    '{what} : son serveur ne répond pas. Lancez claude dans {folder}, puis /mcp',
+  'setup.code.tickets.tracker-no-server':
+    '{what} : aucun serveur pour la lecture. Dans {folder}, lancez {command}, puis connectez-vous avec /mcp',
+  'setup.code.tickets.tracker-unknown': '{what} : son serveur n’a pas pu être vérifié',
+  'setup.tracker.linear': 'équipe Linear {scope}',
+  'setup.tracker.asana': 'projet Asana « {scope} »',
   'welcome.title': 'Bienvenue dans Dranops',
   'welcome.intro':
     'Dranops démarre la CLI de l’agent pour vos tickets, dans des terminaux dont il garde la trace.',
