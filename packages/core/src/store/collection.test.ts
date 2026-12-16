@@ -12,6 +12,7 @@ import {
   projectsSpec,
   settingsSpec,
   ticketsSpec,
+  ticketSyncsSpec,
 } from './collections.js';
 
 const project: Project = {
@@ -60,7 +61,7 @@ describe('collection codec', () => {
     const result = decodeCollection(projectsSpec, JSON.stringify({ version: 99, items: [] }));
     expect(result).toEqual({
       ok: false,
-      error: 'projects: written by a newer Dranops (format 99, this build reads up to 2)',
+      error: 'projects: written by a newer Dranops (format 99, this build reads up to 3)',
     });
   });
 
@@ -149,6 +150,38 @@ describe('format 2 of projects, tickets and instances', () => {
     expect(decodeCollection(projectsSpec, encodeCollection(projectsSpec, [linked]))).toEqual({
       ok: true,
       value: [linked],
+    });
+  });
+
+  it('keeps a Linear or Asana ticket with its id in the service, and a tracked project', () => {
+    const task: Ticket = {
+      ...local,
+      ref: { source: 'asana', id: 'WEB-3' },
+      url: 'https://asana.example.com/task/1100000000000003',
+      externalId: '1100000000000003',
+    };
+    expect(decodeCollection(ticketsSpec, encodeCollection(ticketsSpec, [task]))).toEqual({
+      ok: true,
+      value: [task],
+    });
+    const tracked: Project = {
+      ...project,
+      tracker: { service: 'asana', scope: 'Web shop', key: 'WEB' },
+    };
+    expect(decodeCollection(projectsSpec, encodeCollection(projectsSpec, [tracked]))).toEqual({
+      ok: true,
+      value: [tracked],
+    });
+    const unknown = { ...project, tracker: { service: 'other', scope: 'x', key: 'WEB' } };
+    const written = JSON.stringify({ version: 3, items: [unknown] });
+    expect(decodeCollection(projectsSpec, written).ok).toBe(false);
+  });
+
+  it('keeps which service a sync record is about', () => {
+    const sync = { projectId: 'p1', syncedAt: 'a', source: 'linear' as const };
+    expect(decodeCollection(ticketSyncsSpec, encodeCollection(ticketSyncsSpec, [sync]))).toEqual({
+      ok: true,
+      value: [sync],
     });
   });
 
