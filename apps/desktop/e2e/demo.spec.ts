@@ -299,6 +299,45 @@ test('the palette reaches an instance and an action by a few letters', async () 
   await expect(page.locator('.journal-dialog')).toContainText('Journal of');
 });
 
+test('the journal and a ticket go into windows of their own', async () => {
+  running = await launchDemo();
+  const { app, page } = running;
+  // The journal: its window shows today's work; the header's button brings it to the front.
+  await page.locator('header .action', { hasText: 'Journal' }).click();
+  let opened = app.waitForEvent('window');
+  await page
+    .locator('.journal-dialog')
+    .getByRole('button', { name: 'Open in a window of its own' })
+    .click();
+  const journal = await opened;
+  await expect(journal.locator('.journal-window')).toContainText('Waiting today');
+  await expect(page.locator('.journal-dialog')).toHaveCount(0);
+  await page.locator('header .action', { hasText: 'Journal' }).click();
+  await expect(page.locator('.journal-dialog')).toHaveCount(0);
+  // An entry added there is kept.
+  await journal.getByPlaceholder('What to remember').fill('Call the vendor');
+  await journal.getByRole('button', { name: 'Add' }).click();
+  await expect(journal.locator('.journal-window')).toContainText('Call the vendor');
+  await journal.close();
+  await page.locator('header .action', { hasText: 'Journal' }).click();
+  await expect(page.locator('.journal-dialog')).toContainText('Call the vendor');
+  await page.keyboard.press('Escape');
+  // A ticket: the main window says where it is, and brings it back.
+  await page.locator('.ticket-row', { hasText: 'SHOP-41' }).click();
+  opened = app.waitForEvent('window');
+  await page
+    .locator('.view-tools')
+    .getByRole('button', { name: 'Open in a window of its own' })
+    .click();
+  const ticket = await opened;
+  await expect(ticket.locator('.ticket-detail')).toContainText('SHOP-41');
+  await expect(page.locator('.detail.elsewhere')).toContainText('in a window of its own');
+  const closed = ticket.waitForEvent('close');
+  await page.getByRole('button', { name: 'Bring it back here' }).click();
+  await closed;
+  await expect(page.locator('.ticket-detail')).toContainText('SHOP-41');
+});
+
 test('stops a session after asking, and resumes it', async () => {
   running = await launchDemo();
   const { page } = running;
