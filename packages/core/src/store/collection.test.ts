@@ -327,6 +327,28 @@ describe('cards collection', () => {
   });
 });
 
+const SCHEME = {
+  name: 'Harbour',
+  background: '#101418',
+  foreground: '#d8dee9',
+  black: '#1c2127',
+  red: '#d06a6a',
+  green: '#8fbf7f',
+  yellow: '#e0c080',
+  blue: '#7aa2d6',
+  purple: '#b48ead',
+  cyan: '#7fc1c9',
+  white: '#d8dee9',
+  brightBlack: '#4c566a',
+  brightRed: '#e08585',
+  brightGreen: '#a3d18f',
+  brightYellow: '#ebcb8b',
+  brightBlue: '#8fb3e0',
+  brightPurple: '#c49ec0',
+  brightCyan: '#8fd0d8',
+  brightWhite: '#eceff4',
+};
+
 describe('settings collection', () => {
   it('reads the template that support sessions are cloned from, and the settings before it', () => {
     const settings = {
@@ -346,6 +368,28 @@ describe('settings collection', () => {
     const noPath = { ...settings, supportTemplate: { environment: { kind: 'host' } } };
     expect(
       decodeCollection(settingsSpec, JSON.stringify({ version: 2, items: [noPath] })),
+    ).toMatchObject({ ok: false });
+  });
+
+  it('reads the appearance and the welcome left behind', () => {
+    const settings = {
+      language: 'en',
+      appearance: { theme: 'dark', sound: false, scheme: SCHEME },
+      welcomeDismissed: true,
+    };
+    expect(
+      decodeCollection(settingsSpec, JSON.stringify({ version: 4, items: [settings] })),
+    ).toEqual({ ok: true, value: [settings] });
+    const wrong = { language: 'en', appearance: { theme: 'pink' } };
+    expect(
+      decodeCollection(settingsSpec, JSON.stringify({ version: 4, items: [wrong] })),
+    ).toMatchObject({ ok: false });
+    const badColour = {
+      language: 'en',
+      appearance: { theme: 'light', scheme: { ...SCHEME, red: 'red' } },
+    };
+    expect(
+      decodeCollection(settingsSpec, JSON.stringify({ version: 4, items: [badColour] })),
     ).toMatchObject({ ok: false });
   });
 });
