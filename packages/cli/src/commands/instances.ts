@@ -65,6 +65,7 @@ import { definedAgentNames, roleAgents, sessionAgent, unseenAgents } from './age
 import { allTemplates, findTemplate, runWorkflow, workflowFor } from './workflow.js';
 import { loadSettings } from './config.js';
 import { removeSupportClone, restoreSupportClone } from './support-clone.js';
+import { runsElsewhere } from './adopt.js';
 
 export const INSTANCE_USAGE = [
   'dranops start [--workflow <template> [--mode <step>=auto|human]... [--step-model <step>=<model>]...] [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
@@ -963,6 +964,12 @@ export async function resumeInstance(
 ): Promise<void> {
   const { instance, facts } = await sync(ctx, chosenInstance);
   const running = isRunning(instance, facts);
+  // A session adopted from another terminal is closed there first.
+  if (running && instance.adopted === true) {
+    throw new CommandError(
+      `Its session still runs in another terminal: ${runsElsewhere(short(instance.id))} Close it there, then resume it.`,
+    );
+  }
   // Refused before anything is made again.
   unwrap(transition(instance, 'resume', { running, now: ctx.now() }));
   await restoreWorktrees(ctx, instance);

@@ -1,5 +1,6 @@
 import { PROJECT_NAME, formatStatus } from '@dranops/core';
 
+import { adoptCommand, ADOPT_USAGE, focusCommand } from './commands/adopt.js';
 import { agentCommand, AGENT_USAGE } from './commands/agents.js';
 import { configCommand, CONFIG_USAGE } from './commands/config.js';
 import { doctorCommand, DOCTOR_USAGE } from './commands/doctor.js';
@@ -35,6 +36,7 @@ const HELP = [
   ...TICKET_USAGE.map((l) => `  ${l}`),
   ...SESSIONS_USAGE.map((l) => `  ${l}`),
   ...INSTANCE_USAGE.map((l) => `  ${l}`),
+  ...ADOPT_USAGE.map((l) => `  ${l}`),
   ...ROLE_USAGE.map((l) => `  ${l}`),
   ...SUPPORT_USAGE.map((l) => `  ${l}`),
   ...WORKFLOW_USAGE.map((l) => `  ${l}`),
@@ -98,6 +100,12 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
         return 0;
       case 'resume':
         await resumeCommand(rest, ctx);
+        return 0;
+      case 'adopt':
+        await adoptCommand(rest, ctx);
+        return 0;
+      case 'focus':
+        await focusCommand(rest, ctx);
         return 0;
       case 'sleep':
       case 'archive':

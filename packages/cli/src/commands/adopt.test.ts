@@ -52,12 +52,12 @@ describe('adopt', () => {
   it('makes an instance of a session started outside Dranops, on a ticket', async () => {
     const ctx = await withProject();
     expect(await ok(ctx, 'adopt', OUTSIDE.slice(0, 6), '--ticket', 'API-1')).toEqual([
-      'Instance id-3 adopted: session 5f2c9a1e, project API, ticket API-1.',
-      'It runs in another terminal: dranops focus id-3 brings that window to the front. Once it is closed there, dranops resume id-3 continues it here.',
+      'Instance id-2 adopted: session 5f2c9a1e, project API, ticket API-1.',
+      'It runs in another terminal: dranops focus id-2 brings that window to the front. Once it is closed there, dranops resume id-2 continues it here.',
     ]);
     expect(await instances(ctx)).toEqual([
       {
-        id: 'id-3',
+        id: 'id-2',
         projectIds: ['id-1'],
         ticket: { source: 'local', id: 'API-1' },
         sessionIds: [OUTSIDE],
@@ -75,10 +75,10 @@ describe('adopt', () => {
   it('adopts an ended session, to resume it in Dranops', async () => {
     const ctx = await withProject({ sessions: [facts(OUTSIDE, { alive: false, pids: [] })] });
     expect(await ok(ctx, 'adopt', OUTSIDE.slice(0, 8))).toEqual([
-      'Instance id-3 adopted: session 5f2c9a1e, project API.',
-      'Continue it here with: dranops resume id-3',
+      'Instance id-2 adopted: session 5f2c9a1e, project API.',
+      'Continue it here with: dranops resume id-2',
     ]);
-    await ok(ctx, 'resume', 'id-3');
+    await ok(ctx, 'resume', 'id-2');
     expect(ctx.launches.map((l) => [l.request.mode, l.request.sessionId])).toEqual([
       ['resume', OUTSIDE],
     ]);
@@ -87,8 +87,8 @@ describe('adopt', () => {
   it('refuses to resume an adopted session still running elsewhere, and says what to do', async () => {
     const ctx = await withProject();
     await ok(ctx, 'adopt', OUTSIDE.slice(0, 8));
-    expect(await refused(ctx, 'resume', 'id-3')).toBe(
-      'Its session still runs in another terminal: dranops focus id-3 brings that window to the front. Close it there, then resume it.',
+    expect(await refused(ctx, 'resume', 'id-2')).toBe(
+      'Its session still runs in another terminal: dranops focus id-2 brings that window to the front. Close it there, then resume it.',
     );
     expect(ctx.launches).toEqual([]);
   });
@@ -102,7 +102,7 @@ describe('adopt', () => {
     );
     await ok(ctx, 'adopt', '5f2c9');
     expect(await refused(ctx, 'adopt', '5f2c9')).toBe(
-      `Session ${OUTSIDE} already belongs to instance id-3.`,
+      `Session ${OUTSIDE} already belongs to instance id-2.`,
     );
   });
 
@@ -116,7 +116,7 @@ describe('focus', () => {
   it("brings an instance's session window to the front", async () => {
     const ctx = await withProject({ focus: 'front' });
     await ok(ctx, 'adopt', OUTSIDE.slice(0, 8));
-    expect(await ok(ctx, 'focus', 'id-3')).toEqual(['The window of session 5f2c9a1e is in front.']);
+    expect(await ok(ctx, 'focus', 'id-2')).toEqual(['The window of session 5f2c9a1e is in front.']);
     expect(ctx.focusCalls).toEqual([4242]);
   });
 
@@ -153,6 +153,6 @@ describe('focus', () => {
       sessions: [facts(OUTSIDE, { alive: false, pids: [] })],
     });
     await ok(ctx, 'adopt', OUTSIDE.slice(0, 8));
-    expect(await refused(ctx, 'focus', 'id-3')).toBe(`Session ${OUTSIDE} is not running.`);
+    expect(await refused(ctx, 'focus', 'id-2')).toBe(`Session ${OUTSIDE} is not running.`);
   });
 });

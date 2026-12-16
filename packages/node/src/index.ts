@@ -16,3 +16,4 @@ export * from './agent-files.js';
 export * from './tool-endpoint.js';
 export * from './secrets.js';
 export * from './ports.js';
+export * from './window-focus.js';

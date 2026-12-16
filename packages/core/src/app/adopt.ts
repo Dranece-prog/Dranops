@@ -69,6 +69,12 @@ export function adoptSession(input: {
   });
 }
 
+/**
+ * Bringing a window to the front: done, no window found for the process,
+ * refused by the system, or the attempt itself failed.
+ */
+export type FocusOutcome = 'front' | 'no-window' | 'refused' | 'failed';
+
 /** The process whose window shows a running session, when Windows can find it. */
 export function focusTarget(session: SessionFacts): Result<number> {
   if (session.alive === false) return fail(`Session ${session.sessionId} is not running.`);

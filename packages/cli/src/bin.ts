@@ -20,6 +20,7 @@ import {
   readCostLedgers,
   readSessionStatus,
   appendRunLog,
+  bringWindowToFront,
   hostGhSide,
   hostGitVersion,
   hostScratchFolder,
@@ -74,6 +75,9 @@ process.exitCode = await run(process.argv.slice(2), {
   trackerFolder: path.join(dataDir, 'ticket-sources'),
   readTracker: (args) => readTracker(dataDir, args),
   trackerServers: () => trackerServers(dataDir),
+  ...(process.platform === 'win32'
+    ? { focusWindow: (pid: number) => bringWindowToFront(pid) }
+    : {}),
   newId: () => randomUUID(),
   cwd,
   // Windows and default macOS file systems ignore letter case.
