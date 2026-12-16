@@ -323,6 +323,22 @@ describe('doctor beyond the tools', () => {
     expect((await checksOf(out)).find((c) => c.subject === 'gh')?.code).toBe('gh.signed-out');
   });
 
+  it('checks the server of a Linear or Asana project in its folder, without a model call', async () => {
+    const list = 'linear: https://mcp.linear.app/mcp (HTTP) - ! Needs authentication';
+    const ctx = await withProjects({ trackerServers: list });
+    await ok(ctx, 'project', 'set', 'API', '--linear', 'SHOP');
+    const lines = await ok(ctx, 'doctor');
+    expect(lines).toContain(
+      `  API        missing  Linear team SHOP: its server is not signed in. Run claude in ${ctx.trackerFolder}, then /mcp`,
+    );
+    expect(ctx.trackerCalls).toEqual([]);
+
+    const broken = await withProjects({ trackerServers: new Error('claude not found') });
+    await ok(broken, 'project', 'set', 'API', '--asana', 'Web shop', '--ticket-key', 'TASK');
+    const check = (await checksOf(broken)).find((c) => c.code.startsWith('tickets.tracker'));
+    expect(check).toMatchObject({ subject: 'API', state: 'warn', code: 'tickets.tracker-unknown' });
+  });
+
   it('flags a project folder that is gone or no longer a repository', async () => {
     const ctx = await withProjects({ repos: { 'host /work/web-shop': '/work/web-shop' } });
     ctx.forgetFolder('/work/web-shop');

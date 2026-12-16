@@ -70,6 +70,36 @@ describe('setupChecks', () => {
     expect(setupProblems(checks).map((c) => c.subject)).toEqual(['gh', 'WEB']);
   });
 
+  it('checks the server a Linear or Asana project is read with', () => {
+    const tracked = (server: 'connected' | 'signed-out' | 'failed' | 'missing' | 'unknown') =>
+      setupChecks({
+        ...FINE,
+        projects: [
+          {
+            key: 'API',
+            path: 'C:\\work\\api',
+            state: 'ok',
+            tracker: { service: 'linear', scope: 'SHOP', server },
+          },
+        ],
+      }).filter((c) => c.area === 'tickets');
+    const [fine] = tracked('connected');
+    expect(fine).toMatchObject({ subject: 'API', state: 'ok', code: 'tickets.tracker' });
+    expect(fine && checkText(fine)).toBe('Linear team SHOP, read by the agent CLI');
+    const [signedOut] = tracked('signed-out');
+    expect(signedOut?.state).toBe('missing');
+    expect(signedOut && checkText(signedOut)).toContain('/mcp');
+    const [missing] = tracked('missing');
+    expect(missing?.code).toBe('tickets.tracker-no-server');
+    expect(missing && checkText(missing)).toContain(
+      'claude mcp add --scope local --transport http linear https://mcp.linear.app/mcp',
+    );
+    expect(tracked('failed')[0]?.state).toBe('missing');
+    expect(tracked('unknown')[0]?.state).toBe('warn');
+    // No line about local tickets only.
+    expect(tracked('connected')).toHaveLength(1);
+  });
+
   it('only warns about gh when no project reads GitHub', () => {
     const checks = setupChecks({
       ...FINE,

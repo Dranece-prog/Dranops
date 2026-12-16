@@ -89,6 +89,18 @@ export interface Context {
   readonly now: () => string;
   /** Runs the quota probe, a short non-interactive run of the agent CLI; what it printed. */
   readonly probeQuotas: () => Promise<Result<string>>;
+  /**
+   * The folder where the agent CLI reads Linear and Asana with its own servers,
+   * registered there only (docs/validation/v12.md).
+   */
+  readonly trackerFolder: string;
+  /**
+   * Runs the agent CLI in that folder with these arguments, non-interactive;
+   * what it printed. Uses the network and some quota: run on request only.
+   */
+  readonly readTracker: (args: readonly string[]) => Promise<Result<string>>;
+  /** What `claude mcp list` prints in that folder: its servers and whether they connect. */
+  readonly trackerServers: () => Promise<Result<string>>;
   /** The day a time falls in, `YYYY-MM-DD`, in the user's time zone. */
   readonly dayOf: (iso: string) => string;
   readonly newId: () => string;

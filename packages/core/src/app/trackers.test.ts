@@ -5,6 +5,8 @@ import type { Ticket } from '../domain/ticket.js';
 import type { Result } from '../result.js';
 import {
   mergeTracker,
+  trackerServerState,
+  trackerSetupCommand,
   parseTrackerReply,
   trackerLink,
   trackerPrompt,
@@ -248,5 +250,34 @@ describe('mergeTracker', () => {
     // The other project the user added stays.
     expect(merged[1]?.projectIds).toEqual(['p1', 'p2']);
     expect(merged[2]?.updatedAt).toBe('2026-03-20T00:00:00Z');
+  });
+});
+
+describe('trackerServerState', () => {
+  // As `claude mcp list` prints it.
+  const LIST = [
+    'Checking MCP server health…',
+    '',
+    'linear: https://mcp.linear.app/mcp (HTTP) - ✔ Connected',
+    'asana: https://mcp.asana.com/v2/mcp (HTTP) - ! Needs authentication',
+    'other: npx other-server (stdio) - ✗ Failed to connect',
+  ].join('\n');
+
+  it('reads whether the server of the service connects', () => {
+    expect(trackerServerState(LIST, 'linear')).toBe('connected');
+    expect(trackerServerState(LIST, 'asana')).toBe('signed-out');
+    expect(trackerServerState(LIST.replace('linear:', 'other2:'), 'linear')).toBe('missing');
+    expect(trackerServerState(LIST.replace('✔ Connected', '✗ Failed to connect'), 'linear')).toBe(
+      'failed',
+    );
+    expect(trackerServerState('No MCP servers configured.', 'asana')).toBe('missing');
+  });
+
+  it('gives the command that registers the server', () => {
+    expect(trackerSetupCommand('linear')).toBe(
+      'claude mcp add --scope local --transport http linear https://mcp.linear.app/mcp',
+    );
+    expect(trackerSetupCommand('asana')).toContain('https://mcp.asana.com/v2/mcp');
+    expect(trackerSetupCommand('asana')).toContain('--client-id');
   });
 });

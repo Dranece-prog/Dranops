@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { agentArguments, EFFORT_LEVELS, isEffortLevel, PROBE_ARGUMENTS } from './command-line.js';
+import {
+  agentArguments,
+  EFFORT_LEVELS,
+  isEffortLevel,
+  PROBE_ARGUMENTS,
+  trackerReadArguments,
+} from './command-line.js';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 
@@ -311,6 +317,25 @@ describe('PROBE_ARGUMENTS', () => {
       '--strict-mcp-config',
       '--',
       'Reply with the single word ok.',
+    ]);
+  });
+});
+
+describe('trackerReadArguments', () => {
+  it('asks the cheapest model, allows only the given tools, bounds the turns and keeps nothing', () => {
+    expect(trackerReadArguments(['mcp__linear__list_issues'], 'List the issues.')).toEqual([
+      '-p',
+      '--model',
+      'haiku',
+      '--output-format',
+      'json',
+      '--max-turns',
+      '12',
+      '--no-session-persistence',
+      '--allowedTools',
+      'mcp__linear__list_issues',
+      '--',
+      'List the issues.',
     ]);
   });
 });

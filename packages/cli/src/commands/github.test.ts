@@ -161,7 +161,7 @@ describe('ticket sync', () => {
   it('says a project that was never synced is, and that none is linked', async () => {
     const plain = await linked();
     expect(await ok(plain, 'ticket', 'sync')).toEqual([
-      'No project is linked to GitHub. Link one with: dranops project set <project> --github origin',
+      'No project is linked to GitHub, Linear or Asana. Link one with: dranops project set <project> --github origin (or --linear <team key>, --asana <project>)',
     ]);
     const ctx = await synced([]);
     expect((await ok(ctx, 'ticket', 'list')).at(-1)).toBe(

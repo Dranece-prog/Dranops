@@ -66,6 +66,8 @@ function describePlan(plan: WorktreePlan): string {
 export interface TestContext extends Context {
   /** gh calls, as "<environment>: <arguments>", in order. */
   readonly ghCalls: string[];
+  /** The arguments of each read of Linear or Asana by the agent CLI, in order. */
+  readonly trackerCalls: string[][];
   /** The run log's lines, in order. */
   readonly runs: RunLogEntry[];
   /** Branch changes, worktrees and fetches asked of the fake git, in order. */
@@ -166,6 +168,14 @@ export interface TestSetup {
   readonly costLedgers?: readonly CostLedger[];
   /** What the quota probe prints, or why it fails. */
   readonly probeStream?: string | Error;
+  /**
+   * What the agent CLI prints when it reads Linear or Asana, or why the run
+   * fails, by service; read at each call, so a test may change it between two.
+   * A service without an answer fails.
+   */
+  readonly trackers?: Readonly<Record<string, string | Error>>;
+  /** `claude mcp list` in the folder of those reads, or why it fails. */
+  readonly trackerServers?: string | Error;
   /** Hook events per session id. */
   readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
@@ -206,6 +216,8 @@ export function testContext({
   wslAgents = {},
   onSleep,
   agentFiles = {},
+  trackers = {},
+  trackerServers = '',
 }: TestSetup = {}): TestContext {
   const files: Record<string, string> = { ...agentFiles };
   const lines: string[] = [];
@@ -287,10 +299,25 @@ export function testContext({
   const folderSizes = new Map<string, number>();
   const launches: TestContext['launches'] = [];
   const ghCalls: string[] = [];
+  const trackerCalls: string[][] = [];
   const runs: RunLogEntry[] = [];
   const ctx: TestContext = {
     launches,
     ghCalls,
+    trackerCalls,
+    trackerFolder: '/data/ticket-sources',
+    readTracker: (args) => {
+      trackerCalls.push([...args]);
+      const tools = args[args.indexOf('--allowedTools') + 1] ?? '';
+      const service = tools.startsWith('mcp__linear') ? 'linear' : 'asana';
+      const answer = trackers[service];
+      if (answer === undefined) return Promise.resolve(fail(`no answer for ${service}`));
+      return Promise.resolve(answer instanceof Error ? fail(answer.message) : ok(answer));
+    },
+    trackerServers: () =>
+      Promise.resolve(
+        trackerServers instanceof Error ? fail(trackerServers.message) : ok(trackerServers),
+      ),
     runs,
     runLog: (entry) => {
       runs.push(entry);
