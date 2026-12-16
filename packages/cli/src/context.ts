@@ -13,6 +13,7 @@ import type {
   RunLogEntry,
   ChangeSummary,
   CostLedger,
+  FocusOutcome,
 } from '@dranops/core';
 
 export interface Io {
@@ -101,6 +102,11 @@ export interface Context {
   readonly readTracker: (args: readonly string[]) => Promise<Result<string>>;
   /** What `claude mcp list` prints in that folder: its servers and whether they connect. */
   readonly trackerServers: () => Promise<Result<string>>;
+  /**
+   * Brings the window showing a process to the front; absent where Dranops
+   * cannot do it yet (outside Windows).
+   */
+  readonly focusWindow?: (pid: number) => Promise<FocusOutcome>;
   /** The day a time falls in, `YYYY-MM-DD`, in the user's time zone. */
   readonly dayOf: (iso: string) => string;
   readonly newId: () => string;

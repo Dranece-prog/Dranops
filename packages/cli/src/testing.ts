@@ -20,6 +20,7 @@ import {
   type SessionFacts,
   type CostLedger,
   type StatusFile,
+  type FocusOutcome,
 } from '@dranops/core';
 
 import type { Context, Git, LaunchPlace, Store, WslAgentFound } from './context.js';
@@ -68,6 +69,8 @@ export interface TestContext extends Context {
   readonly ghCalls: string[];
   /** The arguments of each read of Linear or Asana by the agent CLI, in order. */
   readonly trackerCalls: string[][];
+  /** The processes whose window was asked to the front, in order. */
+  readonly focusCalls: number[];
   /** The run log's lines, in order. */
   readonly runs: RunLogEntry[];
   /** Branch changes, worktrees and fetches asked of the fake git, in order. */
@@ -176,6 +179,8 @@ export interface TestSetup {
   readonly trackers?: Readonly<Record<string, string | Error>>;
   /** `claude mcp list` in the folder of those reads, or why it fails. */
   readonly trackerServers?: string | Error;
+  /** What bringing a window to the front gives; none: the system cannot. */
+  readonly focus?: FocusOutcome;
   /** Hook events per session id. */
   readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
@@ -218,6 +223,7 @@ export function testContext({
   agentFiles = {},
   trackers = {},
   trackerServers = '',
+  focus,
 }: TestSetup = {}): TestContext {
   const files: Record<string, string> = { ...agentFiles };
   const lines: string[] = [];
@@ -300,11 +306,21 @@ export function testContext({
   const launches: TestContext['launches'] = [];
   const ghCalls: string[] = [];
   const trackerCalls: string[][] = [];
+  const focusCalls: number[] = [];
   const runs: RunLogEntry[] = [];
   const ctx: TestContext = {
     launches,
     ghCalls,
     trackerCalls,
+    focusCalls,
+    ...(focus !== undefined
+      ? {
+          focusWindow: (pid: number) => {
+            focusCalls.push(pid);
+            return Promise.resolve(focus);
+          },
+        }
+      : {}),
     trackerFolder: '/data/ticket-sources',
     readTracker: (args) => {
       trackerCalls.push([...args]);
