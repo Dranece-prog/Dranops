@@ -4,11 +4,14 @@
 
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
-import { Terminal, type ITheme } from '@xterm/xterm';
+import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
+
+import type { ColourScheme } from '@dranops/core';
 
 import type { DesktopApi } from '../shared/contract.js';
 import { ReplayGate } from './replay-gate.js';
+import { terminalTheme } from './terminal-theme.js';
 import { keyAction, NEWLINE, pasteData } from './terminal-input.js';
 
 const PLATFORM = navigator.userAgent.includes('Mac') ? 'darwin' : 'other';
@@ -33,22 +36,7 @@ interface Entry extends TerminalView {
   visible: boolean;
 }
 
-function theme(): ITheme {
-  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  return dark
-    ? {
-        background: '#161615',
-        foreground: '#ececea',
-        cursor: '#ececea',
-        selectionBackground: '#3d5a8a',
-      }
-    : {
-        background: '#ffffff',
-        foreground: '#1d1d1b',
-        cursor: '#1d1d1b',
-        selectionBackground: '#bcd0f2',
-      };
-}
+const darkQuery = (): MediaQueryList => window.matchMedia('(prefers-color-scheme: dark)');
 
 export class TerminalViews {
   private readonly entries = new Map<string, Entry>();
@@ -61,7 +49,13 @@ export class TerminalViews {
     return this.generations.get(id) ?? 0;
   }
 
+  private scheme: ColourScheme | undefined;
+
   constructor(private readonly api: DesktopApi) {
+    // A theme chosen in the settings, or the system's changing, recolours them.
+    darkQuery().addEventListener('change', () => {
+      this.recolour();
+    });
     api.on('terminal:data', ({ id, data, seq }) => {
       this.entries.get(id)?.gate.data(data, seq);
     });
@@ -128,6 +122,18 @@ export class TerminalViews {
     return backwards ? entry.search.findPrevious(query) : entry.search.findNext(query);
   }
 
+  /** The imported colours, or none for the theme's own; every terminal follows. */
+  setScheme(scheme: ColourScheme | undefined): void {
+    if (JSON.stringify(scheme) === JSON.stringify(this.scheme)) return;
+    this.scheme = scheme;
+    this.recolour();
+  }
+
+  private recolour(): void {
+    const theme = terminalTheme(this.scheme, darkQuery().matches);
+    for (const entry of this.entries.values()) entry.term.options.theme = theme;
+  }
+
   get(id: string): TerminalView {
     return this.entry(id);
   }
@@ -140,7 +146,7 @@ export class TerminalViews {
       fontSize: 13,
       scrollback: 10_000,
       allowProposedApi: true,
-      theme: theme(),
+      theme: terminalTheme(this.scheme, darkQuery().matches),
     });
     const fit = new FitAddon();
     const search = new SearchAddon();

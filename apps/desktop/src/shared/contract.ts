@@ -1,7 +1,15 @@
 // The one contract between the main process and the window. Both sides import
 // these types; the preload script only forwards the channels listed here.
 
-import type { DropEdge, Language, LayoutNode, SecretKind, SessionStatus } from '@dranops/core';
+import type {
+  Appearance,
+  DropEdge,
+  Language,
+  LayoutNode,
+  SecretKind,
+  SessionStatus,
+  SetupCheck,
+} from '@dranops/core';
 
 import type { MessageKey } from './i18n.js';
 
@@ -330,6 +338,10 @@ export interface Overview {
   readonly costs?: CostDaysView;
   /** How often the quotas are probed when nothing newer reports them; never when absent. */
   readonly quotaProbeMinutes?: number;
+  /** How the app looks; the defaults when absent. */
+  readonly appearance?: Appearance;
+  /** Set once the user asked the welcome not to show again. */
+  readonly welcomeDismissed?: boolean;
   /** Proposals from agents waiting for the user, oldest first. */
   readonly cards: readonly CardView[];
   /** Workflow templates: the shipped ones, then the user's. */
@@ -669,6 +681,21 @@ export interface Invokes {
   'journal:tick': { args: [id: string]; result: Outcome };
   /** Reads the plan quotas with one short run of the agent CLI, through the command line. */
   'quotas:probe': { args: []; result: Outcome };
+  /** The setup check, run by the command line (`doctor --json`). */
+  'setup:check': {
+    args: [];
+    result:
+      | { readonly ok: true; readonly checks: readonly SetupCheck[] }
+      | { readonly ok: false; readonly error: Message };
+  };
+  'settings:appearance': { args: [appearance: Appearance]; result: Outcome };
+  /** Asks for a colour scheme file and keeps its colours for the terminals. */
+  'settings:import-scheme': { args: []; result: Outcome };
+  'settings:welcome-dismissed': { args: []; result: Outcome };
+  /** How often the quotas are read; never when undefined. Through the command line. */
+  'settings:quota-probe': { args: [minutes: number | undefined]; result: Outcome };
+  /** Asks for a folder and adds it as a project, through the command line. */
+  'project:add': { args: []; result: Outcome };
   'workspace:get': { args: []; result: WorkspaceView };
   /** Remembers a ticket list's filter: `*` or a project key. */
   'tickets:filter': { args: [scope: string, text: string]; result: Outcome };
@@ -839,6 +866,12 @@ export const INVOKE_CHANNELS = [
   'settings:language',
   'settings:support-template',
   'quotas:probe',
+  'setup:check',
+  'settings:appearance',
+  'settings:import-scheme',
+  'settings:welcome-dismissed',
+  'settings:quota-probe',
+  'project:add',
   'journal:get',
   'journal:add',
   'journal:tick',

@@ -3,6 +3,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { watch, mkdirSync, type FSWatcher } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,6 +21,9 @@ import {
   windowsSpec,
   parseEnvironment,
   resultLine,
+  DEFAULT_APPEARANCE,
+  parseColourScheme,
+  THEMES,
   type AlertMemory,
   type Language,
 } from '@dranops/core';
@@ -35,7 +39,9 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   Menu,
+  nativeTheme,
   Notification,
   screen,
   utilityProcess,
@@ -52,6 +58,7 @@ import {
 import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
 import { runCli, runCliOutput } from './cli-runner.js';
+import { DEMO_CHECKS, parseSetupOutput, quotaProbeArgs } from './setup-view.js';
 import { cleanDraft } from './agent-drafts.js';
 import { cleanChoice, templateArgs } from './launch-choice.js';
 import { CommandRuns } from './command-runs.js';
@@ -144,7 +151,7 @@ function start(): void {
     .join(here, '..', 'cli', 'bin.mjs')
     .replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
   const source: Source = demo
-    ? demoSource()
+    ? demoSource(Date.now, { firstRun: process.env.DRANOPS_DEMO_FIRST_RUN === '1' })
     : realSource({
         dataDir,
         terminal: { cli, dataDir, dataDirFromEnv: process.env.DRANOPS_DATA_DIR !== undefined },
@@ -403,13 +410,23 @@ function start(): void {
   function notify(instance: InstanceView): void {
     if (!Notification.isSupported()) return;
     const text = notificationText(instance, t());
-    const notification = new Notification({ title: text.title, body: text.body });
+    const notification = new Notification({
+      title: text.title,
+      body: text.body,
+      silent: latest?.appearance?.sound === false,
+    });
     shown.add(notification);
     notification.on('click', () => {
       focusInstance(instance.key);
     });
     notification.on('close', () => shown.delete(notification));
     notification.show();
+  }
+
+  /** The theme follows the settings, in every window: they read the system's colour scheme. */
+  function applyAppearance(): void {
+    const theme = latest?.appearance?.theme ?? 'system';
+    if (nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme;
   }
 
   /** When the scheduled quota probe last ran, whatever came of it. */
@@ -438,6 +455,7 @@ function start(): void {
       firstPass?.();
       return;
     }
+    applyAppearance();
     pushAll('overview:update', latest);
     firstPass?.();
     if (!demo && quotaProbeDue(latest, lastProbe)) {
@@ -599,6 +617,11 @@ function start(): void {
   }
 
   const unknown = (): Outcome => ({ ok: false, error: { key: 'error.gone' } });
+  /** A setting saved: the next pass shows it everywhere. */
+  const afterSettings = (outcome: Outcome): Outcome => {
+    scheduler.trigger();
+    return outcome;
+  };
   const workflowCtx = {
     source,
     newId: (prefix: string) => `${prefix}-${randomUUID().slice(0, 8)}`,
@@ -961,6 +984,87 @@ function start(): void {
       );
       scheduler.trigger();
       return outcome;
+    },
+    'setup:check': async () => {
+      if (demo) return { ok: true, checks: [...DEMO_CHECKS] };
+      const result = await runCliOutput(
+        {
+          node: found.node,
+          cli,
+          ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+        },
+        ['doctor', '--json'],
+      );
+      return result.ok ? parseSetupOutput(result.out) : { ok: false, error: result.error };
+    },
+    'settings:appearance': async (appearance) => {
+      // Only what the window may set, checked as the settings file would be.
+      const given: unknown = appearance;
+      if (typeof given !== 'object' || given === null) return unknown();
+      if (!THEMES.includes(appearance.theme)) return unknown();
+      const scheme =
+        appearance.scheme !== undefined
+          ? parseColourScheme(JSON.stringify(appearance.scheme))
+          : undefined;
+      if (scheme !== undefined && !scheme.ok) return unknown();
+      return afterSettings(
+        await source.setAppearance({
+          theme: appearance.theme,
+          ...(scheme?.ok ? { scheme: scheme.value } : {}),
+          ...(typeof appearance.sound === 'boolean' ? { sound: appearance.sound } : {}),
+        }),
+      );
+    },
+    'settings:import-scheme': async () => {
+      const chosen = await dialog.showOpenDialog({
+        properties: ['openFile'],
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      });
+      const file = chosen.filePaths[0];
+      if (chosen.canceled || file === undefined) return { ok: true };
+      let text: string;
+      try {
+        text = await readFile(file, 'utf8');
+      } catch (error) {
+        return { ok: false, error: { key: 'error.scheme', params: { reason: String(error) } } };
+      }
+      const scheme = parseColourScheme(text);
+      if (!scheme.ok)
+        return { ok: false, error: { key: 'error.scheme', params: { reason: scheme.error } } };
+      const appearance = latest?.appearance ?? DEFAULT_APPEARANCE;
+      return afterSettings(await source.setAppearance({ ...appearance, scheme: scheme.value }));
+    },
+    'settings:welcome-dismissed': async () => afterSettings(await source.dismissWelcome()),
+    'settings:quota-probe': async (minutes) => {
+      if (demo) return { ok: false, error: { key: 'error.demo' } };
+      const args = quotaProbeArgs(minutes);
+      if (args === undefined) return unknown();
+      return afterSettings(
+        await runCli(
+          {
+            node: found.node,
+            cli,
+            ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+          },
+          args,
+        ),
+      );
+    },
+    'project:add': async () => {
+      if (demo) return { ok: false, error: { key: 'error.demo' } };
+      const chosen = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+      const folder = chosen.filePaths[0];
+      if (chosen.canceled || folder === undefined) return { ok: true };
+      return afterSettings(
+        await runCli(
+          {
+            node: found.node,
+            cli,
+            ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+          },
+          ['project', 'add', folder],
+        ),
+      );
     },
     'settings:language': async (next) => {
       if (!LANGUAGES.includes(next)) return unknown();

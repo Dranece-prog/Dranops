@@ -16,6 +16,8 @@ import {
   type Card,
   type CostLedger,
   type JournalEntry,
+  DEFAULT_APPEARANCE,
+  type Appearance,
   type Language,
   type LaunchSet,
   type Note,
@@ -727,10 +729,16 @@ export function demoCommandOutput(line: string): string | undefined {
   ].join('\r\n');
 }
 
-export function demoSource(clock: () => number = Date.now): Source {
+export function demoSource(
+  clock: () => number = Date.now,
+  options: { readonly firstRun?: boolean } = {},
+): Source {
   const agents = demoAgents();
   const started = clock();
   let language: Language = 'en';
+  let appearance: Appearance = DEFAULT_APPEARANCE;
+  // The demo shows the welcome only when asked to: it is a tour, not a first run.
+  let welcomeDismissed = options.firstRun !== true;
   // The demo's GitHub project was read three hours before it started.
   let syncedAt = started - 3 * 3600_000;
   const filters: Record<string, string> = {};
@@ -825,6 +833,8 @@ export function demoSource(clock: () => number = Date.now): Source {
       return Promise.resolve({
         now: iso(nowMs),
         language,
+        appearance,
+        welcomeDismissed,
         // Fabricated: the demo clones nothing.
         supportTemplate: {
           path: '/home/user/support-kb',
@@ -876,6 +886,16 @@ export function demoSource(clock: () => number = Date.now): Source {
 
     setLanguage(next: Language): Promise<Outcome> {
       language = next;
+      return Promise.resolve({ ok: true });
+    },
+
+    setAppearance(next: Appearance): Promise<Outcome> {
+      appearance = next;
+      return Promise.resolve({ ok: true });
+    },
+
+    dismissWelcome(): Promise<Outcome> {
+      welcomeDismissed = true;
       return Promise.resolve({ ok: true });
     },
 

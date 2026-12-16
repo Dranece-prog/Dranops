@@ -1,6 +1,7 @@
 // Where the overview comes from: the user's real data, or the demo's script.
 
 import type {
+  Appearance,
   Card,
   CardState,
   Journal,
@@ -36,6 +37,9 @@ export interface Source {
   /** Marks these sessions as seen now. */
   markSeen(sessionIds: readonly string[]): Promise<void>;
   setLanguage(language: Language): Promise<Outcome>;
+  setAppearance(appearance: Appearance): Promise<Outcome>;
+  /** The welcome is not shown again. */
+  dismissWelcome(): Promise<Outcome>;
   openTerminal(instance: InstanceView): Promise<Outcome>;
   /** Remembers the filter of a ticket list: `*` or a project key. */
   setTicketFilter(scope: string, text: string): Promise<Outcome>;

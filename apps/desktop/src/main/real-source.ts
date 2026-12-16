@@ -34,7 +34,9 @@ import {
   rememberFilter,
   type CollectionSpec,
   type HookState,
+  type Appearance,
   type Language,
+  type Settings,
   type StatusFile,
   type Result,
   type Workflow,
@@ -125,6 +127,12 @@ export function realSource(options: {
     result.ok
       ? { ok: true }
       : { ok: false, error: { key: 'error.store', params: { reason: result.error } } };
+
+  async function changeSettings(change: (settings: Settings) => Settings): Promise<Outcome> {
+    return stored(
+      await store.update(settingsSpec, (items) => [change(items[0] ?? DEFAULT_SETTINGS)]),
+    );
+  }
 
   return {
     demo: false,
@@ -224,6 +232,8 @@ export function realSource(options: {
         ...(settings[0]?.quotaProbeMinutes !== undefined
           ? { quotaProbeMinutes: settings[0].quotaProbeMinutes }
           : {}),
+        ...(settings[0]?.appearance !== undefined ? { appearance: settings[0].appearance } : {}),
+        ...(settings[0]?.welcomeDismissed === true ? { welcomeDismissed: true } : {}),
         cards: cardViews(cards, shown),
         templates: templateViews(templates),
         models: [...MODELS],
@@ -254,13 +264,16 @@ export function realSource(options: {
       await store.update(seenSpec, (seen) => markSeen(seen, sessionIds, now));
     },
 
-    async setLanguage(language: Language): Promise<Outcome> {
-      const result = await store.update(settingsSpec, (items) => [
-        { ...(items[0] ?? DEFAULT_SETTINGS), language },
-      ]);
-      return result.ok
-        ? { ok: true }
-        : { ok: false, error: { key: 'error.store', params: { reason: result.error } } };
+    setLanguage(language: Language): Promise<Outcome> {
+      return changeSettings((settings) => ({ ...settings, language }));
+    },
+
+    setAppearance(appearance: Appearance): Promise<Outcome> {
+      return changeSettings((settings) => ({ ...settings, appearance }));
+    },
+
+    dismissWelcome(): Promise<Outcome> {
+      return changeSettings((settings) => ({ ...settings, welcomeDismissed: true }));
     },
 
     async setTicketFilter(scope, text) {

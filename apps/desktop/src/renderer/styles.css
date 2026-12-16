@@ -1170,3 +1170,101 @@ pre.command {
 .detail.elsewhere {
   padding: 12px;
 }
+
+/* The settings: the sections on the left, the chosen one on the right. */
+.dialog.settings {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  grid-template-rows: 1fr auto;
+  width: min(860px, 94vw);
+  height: min(620px, 88vh);
+  gap: 0 16px;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-right: 1px solid var(--line);
+  padding-right: 8px;
+}
+
+.settings-tab {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-tab.chosen {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  font-weight: 600;
+}
+
+.settings-body {
+  overflow: auto;
+  min-height: 0;
+}
+
+.settings-body h3 {
+  margin-top: 0;
+}
+
+.settings-body .field {
+  display: block;
+  margin: 10px 0;
+}
+
+.settings-close {
+  grid-column: 1 / -1;
+}
+
+.checks {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+
+.checks li {
+  padding: 2px 0;
+}
+
+.check-glyph {
+  display: inline-block;
+  width: 1.2em;
+  font-weight: 700;
+  text-align: center;
+}
+
+.check-ok .check-glyph,
+.check-ok.check-glyph {
+  color: var(--quiet);
+}
+
+.check-warn .check-glyph,
+span.check-warn {
+  color: var(--aside);
+}
+
+.check-missing .check-glyph,
+span.check-missing {
+  color: var(--needs);
+}
+
+.setup-list h4 {
+  margin: 12px 0 4px;
+}
+
+.settings-projects {
+  padding-left: 18px;
+}
+
+.dialog.welcome {
+  width: min(640px, 92vw);
+  max-height: 88vh;
+  overflow: auto;
+}

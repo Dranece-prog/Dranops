@@ -6,7 +6,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { Translate } from '../shared/i18n.js';
 import { Data } from './views.js';
 
-export const PALETTE_KINDS = ['action', 'instance', 'project', 'ticket', 'note'] as const;
+export const PALETTE_KINDS = [
+  'action',
+  'setting',
+  'instance',
+  'project',
+  'ticket',
+  'note',
+] as const;
 export type PaletteKind = (typeof PALETTE_KINDS)[number];
 
 export interface PaletteItem {
@@ -19,6 +26,7 @@ export interface PaletteItem {
 
 const KIND_KEY = {
   action: 'palette.kind.action',
+  setting: 'palette.kind.setting',
   instance: 'palette.kind.instance',
   project: 'palette.kind.project',
   ticket: 'palette.kind.ticket',

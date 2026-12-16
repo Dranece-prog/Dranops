@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { LANGUAGES, type Language } from '@dranops/core';
+import { DEFAULT_APPEARANCE, LANGUAGES, type Language } from '@dranops/core';
 
 import type {
   AgentDraft,
@@ -33,6 +33,13 @@ import { FeaturePanel, MasterDialog } from './master.js';
 import { instanceLabel } from '../shared/format.js';
 import { JournalDialog } from './journal.js';
 import { PaletteDialog, type PaletteItem } from './palette.js';
+import {
+  SETTINGS_SECTIONS,
+  SettingsDialog,
+  WelcomeDialog,
+  type SettingsSection,
+  type SetupResult,
+} from './settings.js';
 import { MaskedList, SupportDialog, SupportPanel, SupportRuns, supportSides } from './support.js';
 import { dockState, notDocked, OrchestratorButton, OrchestratorDock } from './dock.js';
 import { TemplateEditor, WorkflowPanel, type WorkflowActions } from './workflow.js';
@@ -80,20 +87,44 @@ export function App({ api }: { readonly api: DesktopApi }) {
   /** Open with the journal of that day, read once it comes; closed when undefined. */
   const [journal, setJournal] = useState<{ view?: JournalView } | undefined>();
   const [palette, setPalette] = useState(false);
-  // Ctrl+K (Cmd+K on macOS) opens the palette from anywhere, a terminal included.
+  /** The settings' section shown; closed when undefined. */
+  const [settings, setSettings] = useState<SettingsSection | undefined>();
+  const [setup, setSetup] = useState<SetupResult>();
+  /** Set once the user answered the welcome, for this run. */
+  const [welcomeDone, setWelcomeDone] = useState(false);
+  const checkSetup = useCallback(() => {
+    setSetup(undefined);
+    void api.invoke('setup:check').then((result) => {
+      setSetup(result.ok ? { checks: result.checks } : { error: result.error });
+    });
+  }, [api]);
+  const openSettings = useCallback(
+    (section: SettingsSection) => {
+      setSettings(section);
+      checkSetup();
+    },
+    [checkSetup],
+  );
+  // Ctrl+K (Cmd+K on macOS) opens the palette from anywhere, a terminal included;
+  // Ctrl+, (Cmd+,) the settings.
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey) return;
+      if (event.key.toLowerCase() === 'k') {
         event.preventDefault();
         event.stopPropagation();
         setPalette(true);
+      } else if (event.key === ',') {
+        event.preventDefault();
+        event.stopPropagation();
+        openSettings('setup');
       }
     };
     window.addEventListener('keydown', open, true);
     return () => {
       window.removeEventListener('keydown', open, true);
     };
-  }, []);
+  }, [openSettings]);
   const [dockOpen, setDockOpen] = useState(true);
   /** The agents window: closed, reading, or showing what was read. */
   const [agents, setAgents] = useState<AgentsWindow | undefined>();
@@ -177,6 +208,20 @@ export function App({ api }: { readonly api: DesktopApi }) {
   >();
   const views = useMemo(() => new TerminalViews(api), [api]);
   const shownWorkspace = useRef<WorkspaceView | undefined>(undefined);
+  const scheme = overview?.appearance?.scheme;
+  useEffect(() => {
+    views.setScheme(scheme);
+  }, [views, scheme]);
+  // The welcome comes until the user asks it not to; it shows the setup check.
+  const welcomeDue = overview !== undefined && overview.welcomeDismissed !== true && !welcomeDone;
+  const welcomeChecked = useRef(false);
+  useEffect(() => {
+    if (!welcomeDue || welcomeChecked.current) return;
+    welcomeChecked.current = true;
+    void api.invoke('setup:check').then((result) => {
+      setSetup(result.ok ? { checks: result.checks } : { error: result.error });
+    });
+  }, [api, welcomeDue]);
 
   useEffect(() => {
     let live = true;
@@ -483,6 +528,14 @@ export function App({ api }: { readonly api: DesktopApi }) {
         });
       },
     },
+    ...SETTINGS_SECTIONS.map((section): PaletteItem => ({
+      id: `settings-${section}`,
+      kind: 'setting',
+      label: `${t('settings.open')} ${t(`settings.section.${section}`)}`,
+      run: () => {
+        openSettings(section);
+      },
+    })),
     ...overview.instances.map((i): PaletteItem => ({
       id: i.key,
       kind: 'instance',
@@ -670,6 +723,16 @@ export function App({ api }: { readonly api: DesktopApi }) {
             }}
           >
             {t('palette.open')}
+          </button>
+          <button
+            type="button"
+            className="action"
+            title="Ctrl+,"
+            onClick={() => {
+              openSettings('setup');
+            }}
+          >
+            {t('settings.open')}
           </button>
           <OrchestratorButton
             state={dock}
@@ -1110,6 +1173,73 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onCancel={() => {
             setNewMaster(false);
+          }}
+        />
+      )}
+      {settings !== undefined && (
+        <SettingsDialog
+          section={settings}
+          setup={setup}
+          projects={overview.projects}
+          appearance={overview.appearance ?? DEFAULT_APPEARANCE}
+          language={overview.language}
+          quotaProbeMinutes={overview.quotaProbeMinutes}
+          demo={overview.demo}
+          t={t}
+          onSection={setSettings}
+          onClose={() => {
+            setSettings(undefined);
+          }}
+          onCheck={checkSetup}
+          onAppearance={(appearance) => {
+            void api.invoke('settings:appearance', appearance).then((outcome) => {
+              report(outcome, undefined);
+            });
+          }}
+          onImportScheme={() => {
+            void api.invoke('settings:import-scheme').then((outcome) => {
+              report(outcome, undefined);
+            });
+          }}
+          onLanguage={(language) => {
+            void api.invoke('settings:language', language).then((outcome) => {
+              report(outcome, undefined);
+            });
+          }}
+          onQuotaProbe={(minutes) => {
+            void api.invoke('settings:quota-probe', minutes).then((outcome) => {
+              report(outcome, undefined);
+            });
+          }}
+          onAddProject={() => {
+            void api.invoke('project:add').then((outcome) => {
+              report(outcome, outcome.ok ? { key: 'settings.projects.added' } : undefined);
+              if (outcome.ok) checkSetup();
+            });
+          }}
+          onOpenAgents={() => {
+            setSettings(undefined);
+            setAgents({});
+            readAgents();
+          }}
+        />
+      )}
+      {welcomeDue && settings === undefined && (
+        <WelcomeDialog
+          checks={setup?.checks ?? []}
+          t={t}
+          onConfigure={() => {
+            setWelcomeDone(true);
+            openSettings('setup');
+          }}
+          onSkip={() => {
+            setWelcomeDone(true);
+          }}
+          onDismiss={() => {
+            setWelcomeDone(true);
+            void api.invoke('settings:welcome-dismissed').then((outcome) => {
+              report(outcome, undefined);
+            });
           }}
         />
       )}
