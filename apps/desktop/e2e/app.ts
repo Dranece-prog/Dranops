@@ -27,9 +27,16 @@ export function launchArgs(profile: string, env: Record<string, string> = {}) {
   };
 }
 
-export async function launchDemo(env: Record<string, string> = {}): Promise<Running> {
+export async function launchDemo(
+  env: Record<string, string> = {},
+  /** The system's colour scheme rather than the light one Playwright emulates. */
+  { systemColours = false } = {},
+): Promise<Running> {
   const profile = mkdtempSync(path.join(os.tmpdir(), 'dranops-e2e-'));
-  const app = await _electron.launch(launchArgs(profile, env));
+  const app = await _electron.launch({
+    ...launchArgs(profile, env),
+    ...(systemColours ? { colorScheme: null } : {}),
+  });
   const page = await app.firstWindow();
   await page.waitForSelector('.instances li');
   return {

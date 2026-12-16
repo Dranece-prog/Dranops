@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { appFolder, electronPath, launchDemo, type Running } from './app.js';
 
@@ -68,24 +68,27 @@ test('switches the interface to French', async () => {
   );
 });
 
+/** Text outside data elements that is not marked as translated. */
+function untranslated(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const found: string[] = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const value = node.textContent?.trim() ?? '';
+      // Symbols on buttons that carry a translated label.
+      if (value === '' || /^[\s()·,+×⇹⧉—↑↓▶⋯✓✗!]*$/.test(value)) continue;
+      if (node.parentElement?.closest('[data-data]')) continue;
+      if (!value.includes('⟦')) found.push(value);
+    }
+    return found;
+  });
+}
+
 test('every visible string comes from the translations', async () => {
   running = await launchDemo({ DRANOPS_PSEUDO_TEXT: '1' });
   const { page } = running;
   await page.locator('.instances button.row').first().click();
-  // Text outside data elements must be marked as translated.
-  const bareText = () =>
-    page.evaluate(() => {
-      const found: string[] = [];
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const value = node.textContent?.trim() ?? '';
-        // Symbols on buttons that carry a translated label.
-        if (value === '' || /^[\s()·,+×⇹⧉—↑↓▶⋯]*$/.test(value)) continue;
-        if (node.parentElement?.closest('[data-data]')) continue;
-        if (!value.includes('⟦')) found.push(value);
-      }
-      return found;
-    });
+  const bareText = () => untranslated(page);
   expect(await bareText()).toEqual([]);
   // An instance following a workflow.
   await page.locator('.instances button.row', { hasText: 'API-1' }).click();
@@ -143,6 +146,20 @@ test('every visible string comes from the translations', async () => {
   await page.locator('.dialog.agents .proposals button').first().click();
   await expect(page.locator('.agent-form')).toBeVisible();
   expect(await bareText()).toEqual([]);
+});
+
+test('the welcome and every settings section come from the translations', async () => {
+  running = await launchDemo({ DRANOPS_PSEUDO_TEXT: '1', DRANOPS_DEMO_FIRST_RUN: '1' });
+  const { page } = running;
+  await expect(page.locator('.dialog.welcome .check-missing').first()).toBeVisible();
+  expect(await untranslated(page)).toEqual([]);
+  await page.locator('.dialog.welcome .action.primary').click();
+  await expect(page.locator('.dialog.settings .check').first()).toBeVisible();
+  for (const tab of await page.locator('.settings-tab').all()) {
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-current', 'page');
+    expect(await untranslated(page)).toEqual([]);
+  }
 });
 
 test("changes an instance's workflow, and saves it as a template for the editor", async () => {
@@ -280,6 +297,45 @@ test('a terminal goes into a window of its own, and comes back when it is closed
   await own.close();
   await expect(panel).not.toContainText('This terminal is in a window of its own.');
   await expect(panel.locator('.xterm-rows')).toContainText('Demo mode: nothing runs here.');
+});
+
+test('the welcome says what is missing, and the settings show the setup check', async () => {
+  running = await launchDemo({ DRANOPS_DEMO_FIRST_RUN: '1' }, { systemColours: true });
+  const { page } = running;
+  const welcome = page.getByRole('dialog', { name: 'Welcome to Dranops' });
+  await expect(welcome).toContainText('GitHub CLI');
+  await expect(welcome).toContainText('https://cli.github.com');
+  await welcome.getByRole('button', { name: 'Configure' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settings.locator('.check-missing').first()).toContainText('gh auth login');
+  // Appearance: the theme is kept, and the sections are reached from the palette too.
+  await settings.getByRole('button', { name: 'Appearance' }).click();
+  await settings.getByLabel('Theme').selectOption('dark');
+  await expect(settings.getByLabel('Theme')).toHaveValue('dark');
+  await expect
+    .poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches))
+    .toBe(true);
+  await settings.getByRole('button', { name: 'Close' }).click();
+  await expect(settings).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await page.getByRole('dialog', { name: 'Find' }).getByRole('textbox').fill('settings integ');
+  await page.keyboard.press('Enter');
+  await expect(settings.locator('h3')).toHaveText('Integrations');
+  await expect(settings).toContainText('example-owner/web-shop');
+  await page.keyboard.press('Escape');
+  // Answered, the welcome does not come back in this run.
+  await expect(welcome).toHaveCount(0);
+});
+
+test('the welcome can be told not to show again', async () => {
+  running = await launchDemo({ DRANOPS_DEMO_FIRST_RUN: '1' });
+  const { page } = running;
+  const welcome = page.getByRole('dialog', { name: 'Welcome to Dranops' });
+  await welcome.getByRole('button', { name: "Don't show again" }).click();
+  await expect(welcome).toHaveCount(0);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(welcome).toHaveCount(0);
 });
 
 test('the palette reaches an instance and an action by a few letters', async () => {
