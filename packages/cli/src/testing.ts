@@ -89,6 +89,8 @@ export interface TestContext extends Context {
   readonly cleanups: () => number;
   /** Throw-away folders removed so far. */
   readonly scratchRemoved: () => string[];
+  /** A folder removed behind Dranops' back. */
+  readonly forgetFolder: (folder: string) => void;
   /** Changes which WSL distributions are running. */
   readonly setDistros: (running: readonly string[]) => void;
   /** Pretends the agent CLI of a side was updated. */
@@ -382,6 +384,9 @@ export function testContext({
     git,
     emit: (sessionId, more) => {
       eventsNow[sessionId] = [...(eventsNow[sessionId] ?? []), ...more];
+    },
+    forgetFolder: (folder) => {
+      known.delete(folder);
     },
     setDistros: (running) => {
       runningNow = [...running];
