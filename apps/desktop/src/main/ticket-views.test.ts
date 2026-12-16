@@ -84,6 +84,28 @@ describe('ticket views', () => {
     ]);
   });
 
+  it('gives a line for a Linear or Asana link, apart from the GitHub one', () => {
+    const tracked: Project = { ...web, tracker: { service: 'linear', scope: 'SHOP', key: 'SHOP' } };
+    const failure = { at: '2026-01-02T00:00:00Z', reason: 'not signed in' };
+    expect(
+      ticketSyncViews(
+        [tracked],
+        [
+          { projectId: 'p1', syncedAt: '2026-01-01T00:00:00Z', login: 'user-a' },
+          { projectId: 'p1', source: 'linear', failure },
+        ],
+      ),
+    ).toEqual([
+      {
+        projectKey: 'WEB',
+        repo: 'example-owner/web',
+        syncedAt: '2026-01-01T00:00:00Z',
+        login: 'user-a',
+      },
+      { projectKey: 'WEB', repo: 'SHOP', source: 'linear', failure },
+    ]);
+  });
+
   it('names remembered filters by project key, forgetting removed projects', () => {
     expect(
       ticketFilterViews(

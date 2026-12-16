@@ -198,3 +198,43 @@ describe('TicketDetailView', () => {
     expect(shown).toContain('Assigned to user-a');
   });
 });
+
+describe('Linear and Asana in the ticket list', () => {
+  it('shows how the Linear team or the Asana project was last read', () => {
+    const shown = panel(
+      overview({
+        ticketSyncs: [
+          {
+            projectKey: 'WEB',
+            repo: 'SHOP',
+            source: 'linear',
+            syncedAt: '2026-01-01T09:00:00.000Z',
+          },
+          { projectKey: 'WEB', repo: 'Web shop', source: 'asana' },
+        ],
+      }),
+      'WEB',
+    );
+    expect(shown).toContain('WEB ( Linear team SHOP ) synced 1d ago');
+    expect(shown).toContain('WEB ( Asana project "Web shop" ) never synced');
+  });
+
+  it('names the source of a Linear issue and of an Asana task', () => {
+    const detail = (source: TicketView['source']) =>
+      text(
+        renderToStaticMarkup(
+          <TicketDetailView
+            ticket={ticket('SHOP-1', { source, url: 'https://tracker.example.com/1' })}
+            detail={undefined}
+            error={undefined}
+            t={en}
+            canStart
+            onStart={() => undefined}
+            onSelectInstance={() => undefined}
+          />,
+        ),
+      );
+    expect(detail('linear')).toContain('Source Linear issue');
+    expect(detail('asana')).toContain('Source Asana task');
+  });
+});
