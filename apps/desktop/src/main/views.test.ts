@@ -16,6 +16,7 @@ import {
   instanceView,
   listedRows,
   longestWait,
+  rememberOutside,
   stoppedDistroNotes,
   wantedSessions,
   quotaProbeDue,
@@ -137,6 +138,35 @@ describe('instanceView', () => {
     expect(rows.map((r) => instanceView(r).branch)).toEqual(['main', undefined]);
     expect(rows.map((r) => instanceView(r).key)).toEqual(['x', 'y']);
   });
+
+  it('says an instance was adopted, and whether its window can be brought to front', () => {
+    const rows = sessionRows(
+      [
+        facts('s-i1', { alive: true, pids: [42] }),
+        facts('outside', { alive: true, pids: [43] }),
+        facts('in-wsl', { alive: true, pids: [44], environment: wsl('Ubuntu') }),
+        facts('gone', { pids: [] }),
+      ],
+      [project],
+      [],
+      NOW,
+      rules,
+      [instance('i1', { adopted: true })],
+    );
+    const views = new Map(rows.map((r) => [r.facts.sessionId, instanceView(r, { focus: true })]));
+    expect(views.get('s-i1')).toMatchObject({ adopted: true, focusable: true });
+    expect(views.get('outside')?.focusable).toBe(true);
+    expect(views.get('outside')?.adopted).toBeUndefined();
+    expect(views.get('in-wsl')?.focusable).toBeUndefined();
+    expect(views.get('gone')?.focusable).toBeUndefined();
+    // Where the system cannot bring a window to front, nothing offers it.
+    expect(rows.map((r) => instanceView(r).focusable)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
 });
 
 describe('listedRows', () => {
@@ -155,6 +185,41 @@ describe('listedRows', () => {
         .sort(),
     ).toEqual(['free-live', 's-a']);
     expect(wantedSessions([instance('a'), instance('b', { state: 'archived' })])).toEqual(['s-a']);
+  });
+
+  it('keeps the ended sessions started outside Dranops that the app saw running', () => {
+    const rows = sessionRows([facts('seen'), facts('never')], [project], [], NOW, rules);
+    expect(listedRows(rows, new Set(['seen'])).map((r) => r.facts.sessionId)).toEqual(['seen']);
+  });
+});
+
+describe('rememberOutside', () => {
+  const later = (hours: number) => new Date(Date.parse(NOW) + hours * 3600_000).toISOString();
+
+  it('remembers the sessions seen running that belong to no instance, for a day', () => {
+    const seen = rememberOutside(
+      new Map(),
+      [facts('outside', { alive: true }), facts('s-a', { alive: true }), facts('ended')],
+      [instance('a')],
+      NOW,
+    );
+    expect([...seen]).toEqual([['outside', NOW]]);
+    // Still running an hour later: seen again then.
+    const again = rememberOutside(seen, [facts('outside', { alive: true })], [], later(1));
+    expect([...again]).toEqual([['outside', later(1)]]);
+    // Ended: kept a day after it was last seen running, then forgotten.
+    expect([...rememberOutside(again, [facts('outside')], [], later(24))]).toEqual([
+      ['outside', later(1)],
+    ]);
+    expect([...rememberOutside(again, [facts('outside')], [], later(25.5))]).toEqual([]);
+  });
+
+  it('forgets a session once an instance adopted it', () => {
+    const seen = new Map([['outside', NOW]]);
+    const adopted = instance('a', { sessionIds: ['outside'], adopted: true });
+    expect([...rememberOutside(seen, [facts('outside', { alive: true })], [adopted], NOW)]).toEqual(
+      [],
+    );
   });
 });
 

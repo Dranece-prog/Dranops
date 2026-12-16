@@ -58,6 +58,26 @@ const list = (instances: InstanceView[], t = en) =>
   );
 
 describe('instance list', () => {
+  it('folds the ended sessions started outside Dranops into one line', () => {
+    const shown = list([
+      view('d1', 'working', { instanceId: 'd1', ticketId: 'WEB-1' }),
+      view('x1', 'ended', { title: 'Old idea' }),
+      view('x2', 'ended', { title: 'Older idea' }),
+      view('x3', 'idle', { title: 'Still open' }),
+      view('d2', 'ended', { instanceId: 'd2', ticketId: 'WEB-2' }),
+    ]);
+    expect(shown).toContain('2 ended sessions started outside Dranops');
+    // A running one and the instances stay in their groups, before the folded line.
+    expect(shown.indexOf('Still open')).toBeLessThan(shown.indexOf('2 ended sessions'));
+    expect(shown.indexOf('WEB-2')).toBeLessThan(shown.indexOf('2 ended sessions'));
+    // Its rows are still there, under the line, to be opened.
+    expect(shown.indexOf('Old idea')).toBeGreaterThan(shown.indexOf('2 ended sessions'));
+    const fr = translator('fr');
+    expect(list([view('x1', 'ended')], fr)).toContain(
+      '1 session terminée lancée hors de Dranops',
+    );
+  });
+
   it('shows support sessions in a track of their own, named by their request', () => {
     const shown = list([
       view('d1', 'working', { instanceId: 'd1', ticketId: 'WEB-1' }),
@@ -178,6 +198,62 @@ describe('instance list', () => {
       <InstanceDetail instance={gate} now={NOW} t={en} onOpenTerminal={() => undefined} />,
     );
     expect(html).toContain('step review waits for your decision');
+  });
+
+  it('offers to adopt a session started outside Dranops, and to bring its window to front', () => {
+    const outside = view('x1', 'idle', { projectKey: 'WEB', focusable: true });
+    const html = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={outside}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+          tickets={[
+            { id: 'WEB-1', title: 'Fix the layout', state: 'open', projectKeys: ['WEB'], source: 'local', labels: [], assignees: [] },
+            { id: 'API-1', title: 'Other project', state: 'open', projectKeys: ['API'], source: 'local', labels: [], assignees: [] },
+            { id: 'WEB-2', title: 'Closed one', state: 'closed', projectKeys: ['WEB'], source: 'local', labels: [], assignees: [] },
+          ]}
+          onAdopt={() => undefined}
+          onFocus={() => undefined}
+        />,
+      ),
+    );
+    expect(html).toContain('Started outside Dranops');
+    expect(html).toContain('Adopt');
+    expect(html).toContain('WEB-1 Fix the layout');
+    expect(html).not.toContain('API-1');
+    expect(html).not.toContain('WEB-2');
+    expect(html).toContain('Bring its window to the front');
+    // Not offered where the window cannot be found.
+    const hidden = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={view('x1', 'idle')}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+          onAdopt={() => undefined}
+          onFocus={() => undefined}
+        />,
+      ),
+    );
+    expect(hidden).not.toContain('Bring its window to the front');
+  });
+
+  it('says an instance was adopted', () => {
+    const html = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={view('i1', 'idle', { instanceId: 'i1', adopted: true })}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+        />,
+      ),
+    );
+    expect(html).toContain('Adopted: started outside Dranops');
+    expect(html).not.toContain('Adopt ');
   });
 
   it('lists what needs the user by the oldest wait first, whatever the reason', () => {
