@@ -653,6 +653,20 @@ function start(): void {
       const instance = latest?.instances.find((i) => i.key === key);
       return instance ? source.openTerminal(instance) : unknown();
     },
+    'session:adopt': async (key, ticketId) => {
+      const row = latest?.instances.find((i) => i.key === key);
+      if (!row || row.instanceId !== undefined) return unknown();
+      const outcome = await source.adoptSession(
+        row.sessionId,
+        typeof ticketId === 'string' ? ticketId : undefined,
+      );
+      scheduler.trigger();
+      return outcome;
+    },
+    'session:focus': (key) => {
+      const row = latest?.instances.find((i) => i.key === key);
+      return row?.focusable === true ? source.focusSession(row.sessionId) : unknown();
+    },
     'instance:longest-wait': () => jumpToLongestWait(),
     'tickets:filter': async (scope, text) => {
       if (typeof scope !== 'string' || typeof text !== 'string') return unknown();

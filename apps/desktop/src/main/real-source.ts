@@ -78,6 +78,7 @@ import {
   cardViews,
   instanceView,
   listedRows,
+  rememberOutside,
   withCosts,
   withFeatures,
   projectViews,
@@ -106,6 +107,8 @@ export function realSource(options: {
 }): Source {
   const { dataDir } = options;
   const store = new FileStore(dataDir);
+  /** Sessions started outside Dranops seen running, so that they stay listed once ended. */
+  let outside = new Map<string, string>();
   const withWsl = process.platform === 'win32';
   const adapter = new ClaudeAdapter(
     agentHomes(
@@ -141,7 +144,9 @@ export function realSource(options: {
     async collect(): Promise<Snapshot> {
       const now = new Date().toISOString();
       const stored = await load(instancesSpec);
-      const facts = await adapter.snapshot({ include: wantedSessions(stored) });
+      const facts = await adapter.snapshot({
+        include: [...wantedSessions(stored), ...outside.keys()],
+      });
       let instances = stored;
       if (stored.some((i) => followMoves(i, facts, now) !== i)) {
         const updated = await store.update(instancesSpec, (fresh) =>
@@ -189,6 +194,7 @@ export function realSource(options: {
         if (status) figures.set(f.sessionId, status);
       }
       const rows = sessionRows(facts, projects, seen, now, rules, instances, hooks, figures);
+      outside = rememberOutside(outside, facts, instances, now);
       // The ports a session's background tasks serve: read only when one runs.
       const serving = facts.flatMap((f) =>
         (hooks.get(f.sessionId)?.background ?? 0) > 0 && f.pids !== undefined && f.alive === true
@@ -198,8 +204,8 @@ export function realSource(options: {
       const ports = await servedPorts(serving, PORT_READERS);
       const shown = withWorkflows(
         withFeatures(
-          listedRows(rows)
-            .map(instanceView)
+          listedRows(rows, new Set(outside.keys()))
+            .map((row) => instanceView(row, { focus: process.platform === 'win32' }))
             .map((v) => {
               const served = ports.get(v.sessionId);
               return served !== undefined ? { ...v, ports: served } : v;
@@ -451,6 +457,20 @@ export function realSource(options: {
       return detail
         ? { ok: true, detail }
         : { ok: false, error: { key: 'error.command', params: { reason: 'unexpected output' } } };
+    },
+
+    async adoptSession(sessionId, ticketId) {
+      const result = await options.cli([
+        'adopt',
+        sessionId,
+        ...(ticketId !== undefined ? ['--ticket', ticketId] : []),
+      ]);
+      return result.ok ? { ok: true } : result;
+    },
+
+    async focusSession(sessionId) {
+      const result = await options.cli(['focus', sessionId]);
+      return result.ok ? { ok: true } : result;
     },
 
     openTerminal(instance: InstanceView): Promise<Outcome> {

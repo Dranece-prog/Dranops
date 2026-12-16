@@ -41,6 +41,10 @@ export interface Source {
   /** The welcome is not shown again. */
   dismissWelcome(): Promise<Outcome>;
   openTerminal(instance: InstanceView): Promise<Outcome>;
+  /** Makes an instance of a session started outside Dranops, on a ticket or none. */
+  adoptSession(sessionId: string, ticketId: string | undefined): Promise<Outcome>;
+  /** Brings the window showing a session to the front, where the system allows it. */
+  focusSession(sessionId: string): Promise<Outcome>;
   /** Remembers the filter of a ticket list: `*` or a project key. */
   setTicketFilter(scope: string, text: string): Promise<Outcome>;
   /** Reads GitHub again for a project, or for all linked ones. */

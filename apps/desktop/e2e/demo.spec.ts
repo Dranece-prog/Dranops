@@ -499,6 +499,29 @@ test('shows messages over the window, without moving the terminals', async () =>
   expect(await page.locator('.terminals').boundingBox()).toEqual(before);
 });
 
+test('sessions started outside Dranops: one to adopt or bring to front, ended ones folded', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const list = page.locator('section.instances');
+  const folded = list.locator('details.group-outside');
+  await expect(folded.locator('summary')).toHaveText('1 ended session started outside Dranops');
+  await expect(folded.locator('button.row')).toBeHidden();
+  await folded.locator('summary').click();
+  await folded.locator('button.row', { hasText: 'Trying a stricter linter' }).click();
+  const detail = page.locator('.detail-pane');
+  await expect(detail).toContainText('Started outside Dranops');
+  // Its project's open tickets are offered; it has no window left to bring up.
+  await expect(detail.getByRole('combobox')).toContainText('WEB-1');
+  await expect(detail.getByRole('button', { name: 'Bring its window to the front' })).toHaveCount(
+    0,
+  );
+  await list.locator('button.row[data-key="demo-session-0005"]').click();
+  await detail.getByRole('button', { name: 'Bring its window to the front' }).click();
+  await expect(page.locator('.messages')).toContainText('demo');
+  await detail.getByRole('button', { name: 'Adopt', exact: true }).click();
+  await expect(page.locator('.messages')).toContainText('demo');
+});
+
 test('hides sleeping instances until asked', async () => {
   running = await launchDemo();
   const { page } = running;

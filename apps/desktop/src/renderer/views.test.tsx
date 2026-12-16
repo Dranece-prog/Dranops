@@ -73,9 +73,7 @@ describe('instance list', () => {
     // Its rows are still there, under the line, to be opened.
     expect(shown.indexOf('Old idea')).toBeGreaterThan(shown.indexOf('2 ended sessions'));
     const fr = translator('fr');
-    expect(list([view('x1', 'ended')], fr)).toContain(
-      '1 session terminée lancée hors de Dranops',
-    );
+    expect(list([view('x1', 'ended')], fr)).toContain('1 session terminée lancée hors de Dranops');
   });
 
   it('shows support sessions in a track of their own, named by their request', () => {
@@ -210,9 +208,33 @@ describe('instance list', () => {
           t={en}
           onOpenTerminal={() => undefined}
           tickets={[
-            { id: 'WEB-1', title: 'Fix the layout', state: 'open', projectKeys: ['WEB'], source: 'local', labels: [], assignees: [] },
-            { id: 'API-1', title: 'Other project', state: 'open', projectKeys: ['API'], source: 'local', labels: [], assignees: [] },
-            { id: 'WEB-2', title: 'Closed one', state: 'closed', projectKeys: ['WEB'], source: 'local', labels: [], assignees: [] },
+            {
+              id: 'WEB-1',
+              title: 'Fix the layout',
+              state: 'open',
+              projectKeys: ['WEB'],
+              source: 'local',
+              labels: [],
+              assignees: [],
+            },
+            {
+              id: 'API-1',
+              title: 'Other project',
+              state: 'open',
+              projectKeys: ['API'],
+              source: 'local',
+              labels: [],
+              assignees: [],
+            },
+            {
+              id: 'WEB-2',
+              title: 'Closed one',
+              state: 'closed',
+              projectKeys: ['WEB'],
+              source: 'local',
+              labels: [],
+              assignees: [],
+            },
           ]}
           onAdopt={() => undefined}
           onFocus={() => undefined}

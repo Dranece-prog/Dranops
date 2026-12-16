@@ -21,6 +21,8 @@ import { folderName } from './workspace-state.js';
 
 export interface TerminalActions {
   resume(key: string): void;
+  /** Brings the window of a session running outside the app to the front. */
+  focus(key: string): void;
   stopSession(key: string): void;
   lifecycle(key: string, action: LifecycleAction, force?: boolean): void;
   openShell(key: string): void;
@@ -201,7 +203,14 @@ export function TerminalsPanel({
         }
       : {};
   const running = session?.running === true;
-  const busy = running ? t('error.session-running') : undefined;
+  // An adopted session still running in the terminal it was started in: it is
+  // continued here once closed there. (A session the app just stopped keeps
+  // its status until the next pass: only adopted ones are taken as elsewhere.)
+  const outside =
+    instance.adopted === true &&
+    session === undefined &&
+    !['ended', 'sleeping', 'archived'].includes(instance.status);
+  const busy = running ? t('error.session-running') : outside ? t('session.outside') : undefined;
 
   /** The tabs' pane: the shell shown, or the session. */
   const tabsPane = (): ReactNode =>
@@ -229,6 +238,23 @@ export function TerminalsPanel({
           <p className="muted terminal-note">{t('session.waiting')}</p>
         )}
         <TerminalPane id={session.terminalId} views={views} api={api} wsl={sessionWsl} t={t} />
+      </div>
+    ) : outside ? (
+      <div className="empty">
+        <p>{t('session.outside')}</p>
+        {instance.focusable === true && (
+          <p>
+            <button
+              type="button"
+              className="action"
+              onClick={() => {
+                act.focus(key);
+              }}
+            >
+              {t('detail.focus')}
+            </button>
+          </p>
+        )}
       </div>
     ) : (
       <p className="empty">{t('session.closed')}</p>
@@ -442,6 +468,8 @@ export function TerminalsPanel({
             <button
               type="button"
               className="action"
+              disabled={outside}
+              title={busy}
               onClick={() => {
                 act.resume(key);
               }}
@@ -453,7 +481,7 @@ export function TerminalsPanel({
             <button
               type="button"
               className="action"
-              disabled={running}
+              disabled={running || outside}
               title={busy}
               onClick={() => {
                 act.lifecycle(key, 'sleep');
@@ -465,7 +493,7 @@ export function TerminalsPanel({
           <button
             type="button"
             className="action"
-            disabled={running}
+            disabled={running || outside}
             title={busy}
             onClick={() => {
               act.lifecycle(key, 'archive');
@@ -476,7 +504,7 @@ export function TerminalsPanel({
           <ConfirmButton
             label={t('action.forget')}
             confirm={t('action.forget-confirm')}
-            disabled={running}
+            disabled={running || outside}
             {...(busy !== undefined ? { title: busy } : {})}
             onConfirm={() => {
               act.lifecycle(key, 'forget');

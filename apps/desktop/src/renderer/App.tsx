@@ -72,6 +72,8 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [overview, setOverview] = useState<Overview | undefined>();
   const [project, setProject] = useState<string | undefined>();
   const [selected, setSelected] = useState<string | undefined>();
+  /** A session just adopted: its row comes back under the new instance's key. */
+  const [adopting, setAdopting] = useState<string | undefined>();
   const [notice, setNotice] = useState<Message | undefined>();
   const [probing, setProbing] = useState(false);
   /** What the filter masked in the selection last sent, shown with its notice. */
@@ -327,6 +329,11 @@ export function App({ api }: { readonly api: DesktopApi }) {
           report(outcome, undefined);
         });
       },
+      focus: (key) => {
+        void api.invoke('session:focus', key).then((outcome) => {
+          report(outcome, { key: 'detail.focused' });
+        });
+      },
       stopSession: (key) => {
         void api.invoke('instance:stop-session', key);
       },
@@ -457,6 +464,15 @@ export function App({ api }: { readonly api: DesktopApi }) {
   };
 
   if (!overview) return <p className="loading">{translator('en')('app.loading')}</p>;
+  // The adopted session's row comes back under its instance's key: selected again.
+  const adoptedRow =
+    adopting === undefined
+      ? undefined
+      : overview.instances.find((i) => i.sessionId === adopting && i.instanceId !== undefined);
+  if (adoptedRow) {
+    setAdopting(undefined);
+    setSelected(adoptedRow.key);
+  }
   const t = translator(overview.language, overview.pseudo);
   const listed = notDocked(overview.instances, workspace.launches);
   const dock = dockState(overview.instances, workspace);
@@ -1039,6 +1055,17 @@ export function App({ api }: { readonly api: DesktopApi }) {
                 void api.invoke('instance:open-terminal', key).then((outcome) => {
                   report(outcome, { key: 'detail.opened' });
                 });
+              }}
+              tickets={overview.tickets}
+              onAdopt={(key, ticket) => {
+                const sessionId = current?.sessionId;
+                void api.invoke('session:adopt', key, ticket).then((outcome) => {
+                  report(outcome, { key: 'detail.adopted-done' });
+                  if (outcome.ok) setAdopting(sessionId);
+                });
+              }}
+              onFocus={(key) => {
+                act.focus(key);
               }}
             />
           )}

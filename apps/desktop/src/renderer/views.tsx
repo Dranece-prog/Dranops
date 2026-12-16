@@ -2,9 +2,9 @@
 // translator they render the same text every time, so tests read that text.
 
 import { instancePane } from '@dranops/core';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
-import type { InstanceView, Message, Overview, QuotaView } from '../shared/contract.js';
+import type { InstanceView, Message, Overview, QuotaView, TicketView } from '../shared/contract.js';
 import {
   formatAge,
   formatCost,
@@ -149,9 +149,13 @@ export function InstanceList({
       onSelect={onSelect}
     />
   );
+  // Ended sessions started outside Dranops are kept to be adopted, folded on one line.
+  const endedOutside = (i: InstanceView) => i.instanceId === undefined && i.status === 'ended';
+  const folded = overview.instances.filter(endedOutside);
+  const listed = overview.instances.filter((i) => !endedOutside(i));
   // Support has a track of its own, apart from development: the one needing the user first.
-  const support = overview.instances.filter((i) => i.role === 'support');
-  const development = overview.instances.filter((i) => i.role !== 'support');
+  const support = listed.filter((i) => i.role === 'support');
+  const development = listed.filter((i) => i.role !== 'support');
   return (
     <>
       {grouped(development).map(({ group, instances }) => (
@@ -170,6 +174,16 @@ export function InstanceList({
           <ul>{grouped(support).flatMap(({ instances }) => instances.map(row))}</ul>
         </section>
       )}
+      {folded.length > 0 && (
+        <details className="group group-outside" open={folded.some((i) => i.key === selected)}>
+          <summary>
+            {folded.length === 1
+              ? t('instances.outside-ended-one')
+              : t('instances.outside-ended-many', { count: folded.length })}
+          </summary>
+          <ul>{folded.map(row)}</ul>
+        </details>
+      )}
     </>
   );
 }
@@ -183,16 +197,75 @@ function Field({ label, children }: { readonly label: string; readonly children:
   );
 }
 
+/** Adopting a session started outside Dranops: on one of its project's open tickets, or none. */
+function AdoptForm({
+  instance,
+  tickets,
+  t,
+  onAdopt,
+}: {
+  readonly instance: InstanceView;
+  readonly tickets: readonly TicketView[];
+  readonly t: Translate;
+  readonly onAdopt: (key: string, ticketId: string | undefined) => void;
+}) {
+  const [ticket, setTicket] = useState('');
+  const project = instance.projectKey;
+  const open =
+    project === undefined
+      ? []
+      : tickets.filter((k) => k.state === 'open' && k.projectKeys.includes(project));
+  return (
+    <div className="adopt">
+      <p className="muted">{t('detail.adopt-hint')}</p>
+      {open.length > 0 && (
+        <label>
+          {t('detail.adopt-ticket')}{' '}
+          <select
+            value={ticket}
+            onChange={(event) => {
+              setTicket(event.target.value);
+            }}
+          >
+            <option value="">{t('detail.adopt-no-ticket')}</option>
+            {open.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.id} {k.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}{' '}
+      <button
+        type="button"
+        className="action"
+        onClick={() => {
+          onAdopt(instance.key, ticket === '' ? undefined : ticket);
+        }}
+      >
+        {t('detail.adopt')}
+      </button>
+    </div>
+  );
+}
+
 export function InstanceDetail({
   instance,
   now,
   t,
   onOpenTerminal,
+  tickets = [],
+  onAdopt,
+  onFocus,
 }: {
   readonly instance: InstanceView | undefined;
   readonly now: string;
   readonly t: Translate;
   readonly onOpenTerminal: (key: string) => void;
+  /** The tickets a session started outside Dranops may be adopted on. */
+  readonly tickets?: readonly TicketView[];
+  readonly onAdopt?: (key: string, ticketId: string | undefined) => void;
+  readonly onFocus?: (key: string) => void;
 }) {
   if (!instance) return <p className="empty">{t('detail.none')}</p>;
   const none = t('detail.none-value');
@@ -205,6 +278,11 @@ export function InstanceDetail({
       {instance.title !== undefined && instance.ticketId !== undefined && (
         <p className="subtitle">
           <Data>{instance.title}</Data>
+        </p>
+      )}
+      {(instance.instanceId === undefined || instance.adopted === true) && (
+        <p className="muted origin">
+          {instance.instanceId === undefined ? t('detail.outside') : t('detail.adopted')}
         </p>
       )}
       <dl>
@@ -266,6 +344,20 @@ export function InstanceDetail({
           }}
         >
           {t('detail.open-terminal')}
+        </button>
+      )}
+      {instance.instanceId === undefined && onAdopt !== undefined && (
+        <AdoptForm instance={instance} tickets={tickets} t={t} onAdopt={onAdopt} />
+      )}
+      {instance.focusable === true && onFocus !== undefined && (
+        <button
+          type="button"
+          className="action"
+          onClick={() => {
+            onFocus(instance.key);
+          }}
+        >
+          {t('detail.focus')}
         </button>
       )}
     </article>

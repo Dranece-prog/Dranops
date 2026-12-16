@@ -142,6 +142,10 @@ export interface InstanceView {
   readonly feature?: FeatureView;
   /** A support session's request. */
   readonly support?: SupportView;
+  /** An instance made from a session started outside Dranops. */
+  readonly adopted?: true;
+  /** Its session runs and the window showing it can be brought to the front. */
+  readonly focusable?: true;
 }
 
 /** A support request, as a support session's detail shows it. */
@@ -669,6 +673,10 @@ export interface Invokes {
   /** Which instance the window displays (undefined: none), for "seen" and notifications. */
   'instance:show': { args: [key: string | undefined]; result: undefined };
   'instance:open-terminal': { args: [key: string]; result: Outcome };
+  /** Makes an instance of a session started outside Dranops, on a ticket or none. */
+  'session:adopt': { args: [key: string, ticketId: string | undefined]; result: Outcome };
+  /** Brings the window showing a session to the front. */
+  'session:focus': { args: [key: string]; result: Outcome };
   /** The key of the instance waiting the longest for the user, if any. */
   'instance:longest-wait': { args: []; result: string | undefined };
   'settings:language': { args: [language: Language]; result: Outcome };
@@ -867,6 +875,8 @@ export const INVOKE_CHANNELS = [
   'overview:get',
   'instance:show',
   'instance:open-terminal',
+  'session:adopt',
+  'session:focus',
   'instance:longest-wait',
   'settings:language',
   'settings:support-template',

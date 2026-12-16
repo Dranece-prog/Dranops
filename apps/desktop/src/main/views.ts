@@ -14,6 +14,7 @@ import {
   type Environment,
   type Instance,
   type Project,
+  type SessionFacts,
   type SessionRow,
   type StatusFile,
   type Ticket,
@@ -178,8 +179,21 @@ function branchOf(row: SessionRow): string | undefined {
   return recorded !== undefined && recorded !== 'HEAD' ? recorded : undefined;
 }
 
-export function instanceView(row: SessionRow): InstanceView {
+/**
+ * `focus`: the system can bring another application's window to the front
+ * (Windows for now); a running session's window is then offered, unless it
+ * runs inside WSL, whose processes lead to no Windows window.
+ */
+export function instanceView(
+  row: SessionRow,
+  options: { readonly focus?: boolean } = {},
+): InstanceView {
   const { facts, status, instance } = row;
+  const focusable =
+    options.focus === true &&
+    facts.alive === true &&
+    facts.environment.kind === 'host' &&
+    (facts.pids?.length ?? 0) > 0;
   const branch = branchOf(row);
   const cwd = instance?.cwd ?? facts.cwd;
   const main = instance?.folders?.[0];
@@ -211,17 +225,51 @@ export function instanceView(row: SessionRow): InstanceView {
     ...(facts.lastAnswerAt !== undefined ? { lastAnswerAt: facts.lastAnswerAt } : {}),
     ...(cwd !== undefined ? { cwd } : {}),
     ...(place ? { place } : {}),
+    ...(instance?.adopted === true ? { adopted: true as const } : {}),
+    ...(focusable ? { focusable: true as const } : {}),
   };
 }
 
 /**
  * The rows the overview lists: every instance not archived, and the other
- * sessions while they are not ended (like `dranops sessions`).
+ * sessions while they are not ended (like `dranops sessions`), or once ended
+ * if the app saw them running (`remembered`): they can still be adopted.
  */
-export function listedRows(rows: readonly SessionRow[]): SessionRow[] {
+export function listedRows(
+  rows: readonly SessionRow[],
+  remembered: ReadonlySet<string> = new Set(),
+): SessionRow[] {
   return rows.filter((r) =>
-    r.instance ? r.instance.state !== 'archived' : r.status.status !== 'ended',
+    r.instance
+      ? r.instance.state !== 'archived'
+      : r.status.status !== 'ended' || remembered.has(r.facts.sessionId),
   );
+}
+
+/** How long an ended session started outside Dranops stays listed after it was last seen running. */
+export const OUTSIDE_KEPT_MS = 24 * 3600 * 1000;
+
+/**
+ * The sessions started outside Dranops the app saw running, with when it last
+ * did: kept a day, forgotten once an instance owns them. Kept in memory only:
+ * the agent CLI forgets an ended session's process, so this is the only way to
+ * still list it.
+ */
+export function rememberOutside(
+  memory: ReadonlyMap<string, string>,
+  facts: readonly SessionFacts[],
+  instances: readonly Instance[],
+  now: string,
+): Map<string, string> {
+  const owned = new Set(instances.flatMap((i) => i.sessionIds));
+  const next = new Map<string, string>();
+  for (const [id, at] of memory) {
+    if (!owned.has(id) && Date.parse(now) - Date.parse(at) <= OUTSIDE_KEPT_MS) next.set(id, at);
+  }
+  for (const f of facts) {
+    if (f.alive === true && !owned.has(f.sessionId)) next.set(f.sessionId, now);
+  }
+  return next;
 }
 
 export function quotaViews(files: readonly StatusFile[], now: string): QuotaView[] {

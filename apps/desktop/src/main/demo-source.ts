@@ -345,8 +345,20 @@ const INSTANCES: readonly DemoInstance[] = [
       title: 'Exploring the build scripts',
       environment: 'host',
       cwd: 'C:\\work',
+      focusable: true,
     },
     steps: [{ at: 0, status: 'working', detail: '1 background task' }],
+  },
+  {
+    view: {
+      key: 'demo-session-0010',
+      sessionId: 'demo-session-0010',
+      title: 'Trying a stricter linter',
+      environment: 'host',
+      projectKey: 'WEB',
+      cwd: 'C:\\work\\web-shop',
+    },
+    steps: [{ at: 0, status: 'ended' }],
   },
 ];
 
@@ -900,6 +912,14 @@ export function demoSource(
     },
 
     openTerminal(): Promise<Outcome> {
+      return Promise.resolve({ ok: false, error: { key: 'error.demo' } });
+    },
+
+    adoptSession(): Promise<Outcome> {
+      return Promise.resolve({ ok: false, error: { key: 'error.demo' } });
+    },
+
+    focusSession(): Promise<Outcome> {
       return Promise.resolve({ ok: false, error: { key: 'error.demo' } });
     },
 
