@@ -10,6 +10,7 @@ import type {
   SessionStatus,
   SetupCheck,
   TicketSourceKind,
+  TrackerService,
 } from '@dranops/core';
 
 import type { MessageKey } from './i18n.js';
@@ -60,7 +61,10 @@ export interface TicketView {
 /** The GitHub side of a project's tickets: when they were read, and how it went. */
 export interface TicketSyncView {
   readonly projectKey: string;
+  /** The GitHub repository; for Linear the team key, for Asana the project. */
   readonly repo: string;
+  /** Set for a Linear or Asana link; absent for GitHub. */
+  readonly source?: TrackerService;
   /** Undefined until a sync worked. */
   readonly syncedAt?: string;
   /** Why the last attempt failed; cleared by one that works. */

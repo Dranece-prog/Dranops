@@ -68,23 +68,28 @@ export function ticketViews(
   }));
 }
 
-/** One line per project linked to GitHub, whether it was synced or not. */
+/** One line per link of a project, GitHub then Linear or Asana, whether it was synced or not. */
 export function ticketSyncViews(
   projects: readonly Project[],
   syncs: readonly TicketSync[],
 ): TicketSyncView[] {
+  const state = (sync: TicketSync | undefined) => ({
+    ...(sync?.syncedAt !== undefined ? { syncedAt: sync.syncedAt } : {}),
+    ...(sync?.failure ? { failure: sync.failure } : {}),
+    ...(sync?.login !== undefined ? { login: sync.login } : {}),
+  });
   return projects.flatMap((p) => {
-    if (!p.github) return [];
-    const sync = syncs.find((s) => s.projectId === p.id);
-    return [
-      {
-        projectKey: p.key,
-        repo: p.github.repo,
-        ...(sync?.syncedAt !== undefined ? { syncedAt: sync.syncedAt } : {}),
-        ...(sync?.failure ? { failure: sync.failure } : {}),
-        ...(sync?.login !== undefined ? { login: sync.login } : {}),
-      },
-    ];
+    const lines: TicketSyncView[] = [];
+    if (p.github) {
+      const sync = syncs.find((s) => s.projectId === p.id && s.source === undefined);
+      lines.push({ projectKey: p.key, repo: p.github.repo, ...state(sync) });
+    }
+    if (p.tracker) {
+      const { service, scope } = p.tracker;
+      const sync = syncs.find((s) => s.projectId === p.id && s.source === service);
+      lines.push({ projectKey: p.key, repo: scope, source: service, ...state(sync) });
+    }
+    return lines;
   });
 }
 

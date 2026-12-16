@@ -148,9 +148,9 @@ describe('TicketPanel', () => {
     expect(shown).not.toContain('hidden');
   });
 
-  it('has no sync button for a list without a GitHub project', () => {
-    expect(panel(overview(), 'API')).not.toContain('Sync with GitHub');
-    expect(panel(overview(), 'WEB')).toContain('Sync with GitHub');
+  it('has no sync button for a list without a linked project', () => {
+    expect(panel(overview(), 'API')).not.toMatch(/\bSync\b/);
+    expect(panel(overview(), 'WEB')).toMatch(/\bSync\b/);
   });
 });
 
@@ -215,8 +215,8 @@ describe('Linear and Asana in the ticket list', () => {
       }),
       'WEB',
     );
-    expect(shown).toContain('WEB ( Linear team SHOP ) synced 1d ago');
-    expect(shown).toContain('WEB ( Asana project "Web shop" ) never synced');
+    expect(shown).toContain('WEB (Linear team SHOP) synced 1d ago');
+    expect(shown).toContain('WEB (Asana project &quot;Web shop&quot;) never synced');
   });
 
   it('names the source of a Linear issue and of an Asana task', () => {

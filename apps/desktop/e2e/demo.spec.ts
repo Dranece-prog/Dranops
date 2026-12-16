@@ -540,7 +540,7 @@ test('filters the tickets, counts the hidden ones, and shows a ticket with its l
   await expect(detail).toContainText('#57 SHOP-41: cart total with two discounts (open, draft)');
 
   // Syncing is the only way the list gets younger.
-  await panel.getByRole('button', { name: 'Sync with GitHub' }).click();
+  await panel.getByRole('button', { name: 'Sync', exact: true }).click();
   await expect(panel).toContainText(/synced \d+s ago/);
 });
 
