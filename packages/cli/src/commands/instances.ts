@@ -47,6 +47,7 @@ import {
   type StartPlan,
   type Ticket,
   type WorktreePlan,
+  HOOKS_NODE_MAJOR,
 } from '@dranops/core';
 
 import {
@@ -142,7 +143,7 @@ export const UNC_WRITE_NOTE =
   'Note: the Windows agent CLI treats files inside a distribution as sensitive and does not change them unless you approve each change; the agent CLI of the distribution has no such limit.';
 
 /** Oldest Node.js the hook scripts run on. */
-export const MIN_HOOK_NODE = 18;
+export const MIN_HOOK_NODE = HOOKS_NODE_MAJOR;
 
 const otherSide = (projectKey: string | undefined): string =>
   projectKey === undefined

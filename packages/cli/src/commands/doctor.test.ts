@@ -21,6 +21,9 @@ async function refused(ctx: TestContext, ...argv: string[]): Promise<string> {
   return ctx.errors.join('\n');
 }
 
+/** The tools' lines: what comes before the GitHub section. */
+const tools = (lines: readonly string[]): string[] => lines.slice(0, lines.indexOf('GitHub'));
+
 const HOST_AGENT = { path: '/bin/claude', version: '2.1.345' };
 const base: TestSetup = {
   folders: ['/work', '/work/api'],
@@ -90,7 +93,7 @@ describe('doctor in WSL distributions', () => {
 
   it('checks every running distribution that holds a project', async () => {
     const ctx = await withWslProject();
-    expect(await ok(ctx, 'doctor')).toEqual([
+    expect(tools(await ok(ctx, 'doctor'))).toEqual([
       'host',
       '  agent CLI  ok       2.1.345 (/bin/claude)',
       '  git        ok       2.49.0',
@@ -110,7 +113,7 @@ describe('doctor in WSL distributions', () => {
       gitVersions: {},
       wslAgents: { Ubuntu: { node: '/usr/bin/node', nodeMajor: 12 } },
     });
-    expect((await ok(ctx, 'doctor')).slice(5)).toEqual([
+    expect(tools(await ok(ctx, 'doctor')).slice(5)).toEqual([
       'wsl:Ubuntu',
       '  agent CLI  missing  not found in Ubuntu (looked on the PATH of an interactive bash and where its installers put it)',
       '  git        missing  not found in Ubuntu',
@@ -122,7 +125,7 @@ describe('doctor in WSL distributions', () => {
   it('does not start a stopped distribution', async () => {
     const ctx = await withWslProject();
     ctx.setDistros([]);
-    expect((await ok(ctx, 'doctor')).slice(5)).toEqual([
+    expect(tools(await ok(ctx, 'doctor')).slice(5)).toEqual([
       'wsl:Ubuntu',
       '  not running: not checked (start it, then run doctor again)',
     ]);
@@ -130,7 +133,7 @@ describe('doctor in WSL distributions', () => {
 
   it('leaves out distributions that hold no project', async () => {
     const ctx = testContext({ ...wsl });
-    expect(await ok(ctx, 'doctor')).toHaveLength(5);
+    expect(tools(await ok(ctx, 'doctor'))).toHaveLength(5);
   });
 });
 

@@ -1,15 +1,27 @@
 import { parseArgs } from 'node:util';
 
+import { parseAgentFile } from '@dranops/agent-claude';
+
 import {
+  checkText,
   checkVerification,
   formatEnvironment,
   hookVerification,
   HOST,
+  parseVersion,
   projectsSpec,
   recordVerified,
+  ROLE_AGENTS,
+  setupChecks,
   verifiedSpec,
   wsl,
   type Environment,
+  type Project,
+  type ProjectFindings,
+  type RoleFindings,
+  type SetupCheck,
+  type SetupFindings,
+  type VerifiedVersion,
 } from '@dranops/core';
 
 import {
@@ -19,9 +31,9 @@ import {
   type Context,
   type WslAgentFound,
 } from '../context.js';
-import { MIN_HOOK_NODE, wslTools } from './instances.js';
+import { folderExists, MIN_HOOK_NODE, wslTools } from './instances.js';
 
-export const DOCTOR_USAGE = ['dranops doctor [--verify]'];
+export const DOCTOR_USAGE = ['dranops doctor [--verify] [--json]'];
 
 const VERIFY_PROMPT = 'Reply with the single word: ok';
 
@@ -76,64 +88,108 @@ async function inspect(ctx: Context, environment: Environment): Promise<Inspecti
 const row = (label: string, status: string, text: string): string =>
   `  ${label.padEnd(9)}  ${status.padEnd(7)}  ${text}`;
 
-function report(inspection: Inspection, ctxVerified: Parameters<typeof hookVerification>[2]) {
-  const { environment, agent, git, node } = inspection;
-  const where = environment.kind === 'host' ? 'on the PATH' : `in ${environment.distro}`;
-  const lines: string[] = [inspection.side];
-  if (agent) {
-    lines.push(row('agent CLI', 'ok', `${agent.version ?? 'version unknown'} (${agent.path})`));
-  } else if (environment.kind === 'host') {
-    lines.push(
-      row('agent CLI', 'missing', 'not found on the PATH (install it, or set DRANOPS_AGENT_PATH)'),
-    );
-  } else {
-    lines.push(
-      row(
-        'agent CLI',
-        'missing',
-        `not found in ${environment.distro} (looked on the PATH of an interactive bash and where its installers put it)`,
-      ),
-    );
+const LABELS: Readonly<Record<string, string>> = {
+  agent: 'agent CLI',
+  git: 'git',
+  node: 'Node.js',
+  hooks: 'hooks',
+  gh: 'gh',
+};
+
+/** The word of the second column: the state, or what to do about it. */
+function statusWord(check: SetupCheck): string {
+  switch (check.code) {
+    case 'node.old':
+      return 'old';
+    case 'hooks.changed':
+    case 'hooks.never':
+      return 'verify';
+    case 'hooks.unknown':
+      return '-';
+    default:
+      return check.state;
   }
-  lines.push(
-    git !== undefined ? row('git', 'ok', git) : row('git', 'missing', `not found ${where}`),
-  );
-  if (node === undefined) lines.push(row('Node.js', 'missing', `not found ${where}`));
-  else if (node.recent) lines.push(row('Node.js', 'ok', node.text));
-  else
-    lines.push(
-      row('Node.js', 'old', `${node.text}: the hooks need ${String(MIN_HOOK_NODE)} or later`),
-    );
-  const verification = hookVerification(inspection.side, agent?.version, ctxVerified);
-  switch (verification.state) {
-    case 'verified':
-      lines.push(
-        row(
-          'hooks',
-          'ok',
-          `verified with ${verification.version} on ${verification.at.slice(0, 10)}`,
-        ),
-      );
-      break;
-    case 'changed':
-      lines.push(
-        row(
-          'hooks',
-          'verify',
-          `the agent CLI is ${agent?.version ?? '?'}, hooks were verified with ${verification.version}: run \`dranops doctor --verify\``,
-        ),
-      );
-      break;
-    case 'never':
-      lines.push(
-        row('hooks', 'verify', 'never verified with this agent CLI: run `dranops doctor --verify`'),
-      );
-      break;
-    case 'unknown':
-      lines.push(row('hooks', '-', 'needs the agent CLI'));
-      break;
+}
+
+const HEADINGS: Readonly<Record<string, string>> = {
+  github: 'GitHub',
+  projects: 'projects',
+  roles: 'roles',
+  tickets: 'tickets',
+};
+
+/** The checks as text: one heading per side, then one per area. */
+function render(checks: readonly SetupCheck[]): string[] {
+  const lines: string[] = [];
+  let heading: string | undefined;
+  for (const check of checks) {
+    const next = check.area === 'tools' ? (check.side ?? 'host') : (HEADINGS[check.area] ?? '');
+    if (next !== heading) {
+      lines.push(next);
+      heading = next;
+    }
+    if (check.code === 'distro.stopped') lines.push(`  ${checkText(check)}`);
+    else
+      lines.push(row(LABELS[check.subject] ?? check.subject, statusWord(check), checkText(check)));
   }
   return lines;
+}
+
+function sideFindings(inspection: Inspection, records: readonly VerifiedVersion[]) {
+  const { environment, agent, git, node } = inspection;
+  return {
+    side: inspection.side,
+    ...(environment.kind === 'wsl' ? { distro: environment.distro } : {}),
+    ...(agent ? { agent } : {}),
+    ...(git !== undefined ? { git } : {}),
+    ...(node ? { node: { text: node.text, recent: node.recent } } : {}),
+    hooks: hookVerification(inspection.side, agent?.version, records),
+  };
+}
+
+/** gh on this machine, and whether it is signed in: read from its configuration, offline. */
+async function ghFindings(ctx: Context): Promise<SetupFindings['gh']> {
+  const version = await ctx.gh(HOST, ['--version']);
+  if (!version.ok) return { found: false };
+  const user = await ctx.gh(HOST, ['config', 'get', '-h', 'github.com', 'user']);
+  const parsed = parseVersion(version.value.out);
+  return {
+    found: true,
+    ...(parsed !== undefined ? { version: parsed } : {}),
+    signedIn: user.ok && user.value.out.trim() !== '',
+  };
+}
+
+async function projectFindings(
+  ctx: Context,
+  project: Project,
+  running: ReadonlySet<string>,
+): Promise<ProjectFindings> {
+  const base = {
+    key: project.key,
+    path: project.path,
+    ...(project.github ? { github: project.github.repo } : {}),
+  };
+  const { environment } = project;
+  if (environment.kind === 'wsl' && !running.has(environment.distro.toLowerCase())) {
+    return { ...base, state: 'unreachable' };
+  }
+  if (!(await folderExists(ctx, environment, project.path))) return { ...base, state: 'no-folder' };
+  const root = await ctx.git(environment).root(project.path);
+  return { ...base, state: root === undefined ? 'not-git' : 'ok' };
+}
+
+/** The user's own definitions named after a role, with the tools each lists. */
+async function roleFindings(ctx: Context): Promise<RoleFindings[]> {
+  const folder = await ctx.definitions.userFolder(HOST);
+  if (folder === undefined) return [];
+  const names = new Set(Object.values(ROLE_AGENTS));
+  return (await ctx.definitions.list(folder)).flatMap(({ file, text }) => {
+    const parsed = parseAgentFile(text);
+    if (!parsed.ok || !names.has(parsed.value.definition.name)) return [];
+    const { name, tools } = parsed.value.definition;
+    return [{ name, file, tools: tools ?? [] }];
+  });
 }
 
 /** One short non-interactive session with the hooks, in a throw-away folder. */
@@ -194,7 +250,10 @@ async function verify(ctx: Context, inspection: Inspection): Promise<string | un
 export async function doctorCommand(args: readonly string[], ctx: Context): Promise<void> {
   const { values } = parseArgs({
     args: [...args],
-    options: { verify: { type: 'boolean', default: false } },
+    options: {
+      verify: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+    },
   });
   const projects = await loadOrFail(ctx.store, projectsSpec);
   const distros = new Map<string, string>();
@@ -211,14 +270,16 @@ export async function doctorCommand(args: readonly string[], ctx: Context): Prom
     else stopped.push(distro);
   }
   const records = await loadOrFail(ctx.store, verifiedSpec);
-  for (const inspection of inspections) {
-    for (const line of report(inspection, records)) ctx.io.out(line);
-    if (inspection.environment.kind === 'wsl') continue;
-  }
-  for (const distro of stopped) {
-    ctx.io.out(`wsl:${distro}`);
-    ctx.io.out('  not running: not checked (start it, then run doctor again)');
-  }
+  const findings: SetupFindings = {
+    sides: inspections.map((i) => sideFindings(i, records)),
+    stopped,
+    gh: await ghFindings(ctx),
+    projects: await Promise.all(projects.map((p) => projectFindings(ctx, p, running))),
+    roles: await roleFindings(ctx),
+  };
+  const checks = setupChecks(findings);
+  if (values.json) ctx.io.out(JSON.stringify({ checks }));
+  else for (const line of render(checks)) ctx.io.out(line);
   if (!values.verify) return;
   const failures: string[] = [];
   for (const inspection of inspections) {
