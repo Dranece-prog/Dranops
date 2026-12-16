@@ -87,3 +87,39 @@ describe('shiftDay', () => {
     expect(shiftDay('2026-03-01', -1)).toBe('2026-02-28');
   });
 });
+
+describe('JournalDialog in a window of its own', () => {
+  it('fills the window, without the overlay or a close button', () => {
+    const markup = renderToStaticMarkup(
+      <JournalDialog
+        view={TODAY}
+        t={en}
+        inline
+        onDay={noop}
+        onAdd={() => Promise.resolve({ ok: true })}
+        onTick={noop}
+        onOpen={noop}
+        onClose={noop}
+      />,
+    );
+    expect(markup).not.toContain('overlay');
+    expect(markup).toContain('journal-window');
+    expect(text(markup)).not.toContain('Close');
+  });
+
+  it('offers a window of its own from the dialog', () => {
+    const markup = renderToStaticMarkup(
+      <JournalDialog
+        view={TODAY}
+        t={en}
+        onDay={noop}
+        onAdd={() => Promise.resolve({ ok: true })}
+        onTick={noop}
+        onOpen={noop}
+        onClose={noop}
+        onDetach={noop}
+      />,
+    );
+    expect(markup).toContain('aria-label="Open in a window of its own"');
+  });
+});

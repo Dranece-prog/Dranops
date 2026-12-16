@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { InstanceTerminals } from '../shared/contract.js';
-import { detachedTarget, detachedTerminal } from './detached.js';
+import { detachedTarget, detachedTerminal, detachedView, VIEW_KEY } from './detached.js';
 
 const terminals: InstanceTerminals = {
   session: { terminalId: 'session-i1', running: true, ready: true },
@@ -43,5 +43,17 @@ describe('detachedTerminal', () => {
     expect(detachedTerminal(undefined, 'session')).toBeUndefined();
     expect(detachedTerminal(terminals, 'gone')).toBeUndefined();
     expect(detachedTerminal({ shells: [], active: 'session' }, 'session')).toBeUndefined();
+  });
+});
+
+describe('detachedView', () => {
+  it('names the journal and a ticket, and nothing for a terminal', () => {
+    expect(detachedView({ key: VIEW_KEY, pane: 'journal' })).toEqual({ kind: 'journal' });
+    expect(detachedView({ key: VIEW_KEY, pane: 'ticket:WEB-1' })).toEqual({
+      kind: 'ticket',
+      id: 'WEB-1',
+    });
+    expect(detachedView({ key: VIEW_KEY, pane: 'ticket:' })).toBeUndefined();
+    expect(detachedView({ key: 'i1', pane: 'session' })).toBeUndefined();
   });
 });
