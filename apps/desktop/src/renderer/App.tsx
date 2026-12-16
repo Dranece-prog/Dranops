@@ -21,6 +21,7 @@ import type {
   TicketDetail,
   WorkspaceView,
 } from '../shared/contract.js';
+import { VIEW_WINDOW_KEY } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { TerminalViews } from './terminal-views.js';
 import { TicketDetailView, TicketPanel } from './tickets.js';
@@ -521,7 +522,16 @@ export function App({ api }: { readonly api: DesktopApi }) {
     setDockOpen(true);
     act.resume(key);
   };
+  const awayViews = new Set(workspace.views ?? []);
+  /** A view in a window of its own comes to the front; otherwise it is shown here. */
+  const detachView = (pane: string) => {
+    void api.invoke('window:detach', VIEW_WINDOW_KEY, pane);
+  };
   const openJournal = (day: string | undefined) => {
+    if (awayViews.has('journal')) {
+      detachView('journal');
+      return;
+    }
     setJournal((before) => before ?? {});
     void api.invoke('journal:get', day).then((view) => {
       setJournal({ view });
@@ -913,22 +923,50 @@ export function App({ api }: { readonly api: DesktopApi }) {
               }}
             />
           )}
-          {shownService ? null : shownTicket ? (
-            <TicketDetailView
-              ticket={shownTicket}
-              detail={ticketDetail?.id === shownTicket.id ? ticketDetail.detail : undefined}
-              error={
-                ticketDetail?.id === shownTicket.id && ticketDetail.error
-                  ? t(ticketDetail.error.key, ticketDetail.error.params)
-                  : undefined
-              }
-              t={t}
-              canStart
-              onStart={startTicket}
-              onSelectInstance={(key) => {
-                selectInstance(key);
-              }}
-            />
+          {shownService ? null : shownTicket && awayViews.has(`ticket:${shownTicket.id}`) ? (
+            <div className="detail elsewhere">
+              <p className="muted">{t('layout.view-detached')}</p>
+              <button
+                type="button"
+                className="action"
+                onClick={() => {
+                  void api.invoke('window:bring-back', VIEW_WINDOW_KEY, `ticket:${shownTicket.id}`);
+                }}
+              >
+                {t('layout.bring-back')}
+              </button>
+            </div>
+          ) : shownTicket ? (
+            <>
+              <div className="view-tools">
+                <button
+                  type="button"
+                  className="tab-tool"
+                  title={t('layout.detach')}
+                  aria-label={t('layout.detach')}
+                  onClick={() => {
+                    detachView(`ticket:${shownTicket.id}`);
+                  }}
+                >
+                  ⧉
+                </button>
+              </div>
+              <TicketDetailView
+                ticket={shownTicket}
+                detail={ticketDetail?.id === shownTicket.id ? ticketDetail.detail : undefined}
+                error={
+                  ticketDetail?.id === shownTicket.id && ticketDetail.error
+                    ? t(ticketDetail.error.key, ticketDetail.error.params)
+                    : undefined
+                }
+                t={t}
+                canStart
+                onStart={startTicket}
+                onSelectInstance={(key) => {
+                  selectInstance(key);
+                }}
+              />
+            </>
           ) : (
             <InstanceDetail
               instance={current}
@@ -1107,6 +1145,10 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onClose={() => {
             setJournal(undefined);
+          }}
+          onDetach={() => {
+            setJournal(undefined);
+            detachView('journal');
           }}
         />
       )}

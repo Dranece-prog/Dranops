@@ -400,9 +400,17 @@ export interface LaunchView {
   readonly choice: LaunchChoice;
 }
 
+/**
+ * The key a view's window is kept under, in place of an instance's: its pane
+ * is `journal`, or `ticket:<id>`.
+ */
+export const VIEW_WINDOW_KEY = 'view';
+
 export interface WorkspaceView {
   /** By instance key. */
   readonly instances: Readonly<Record<string, InstanceTerminals>>;
+  /** The views in windows of their own: `journal`, `ticket:<id>`. */
+  readonly views?: readonly string[];
   readonly launches: readonly LaunchView[];
 }
 
@@ -760,6 +768,8 @@ export interface Invokes {
   'window:detach': { args: [key: string, pane: string]; result: undefined };
   /** Closes that window: the terminal is shown in the main window again. */
   'window:bring-back': { args: [key: string, pane: string]; result: undefined };
+  /** From a window of its own: shows an instance in the main window. */
+  'window:show-instance': { args: [key: string]; result: undefined };
   /** Puts a placed terminal back among the tabs, or out of view. */
   'layout:unplace': { args: [key: string, pane: string]; result: undefined };
   /** Moves a handle of the tree: the split at `path`, between child `index` and the next. */
@@ -871,6 +881,7 @@ export const INVOKE_CHANNELS = [
   'layout:resize',
   'window:detach',
   'window:bring-back',
+  'window:show-instance',
   'launch:dismiss',
   'launch:preview',
   'services:get',

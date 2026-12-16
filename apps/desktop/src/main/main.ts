@@ -41,12 +41,13 @@ import {
   utilityProcess,
 } from 'electron';
 
-import type {
-  InstanceTerminals,
-  InstanceView,
-  Outcome,
-  Overview,
-  WorkspaceView,
+import {
+  VIEW_WINDOW_KEY,
+  type InstanceTerminals,
+  type InstanceView,
+  type Outcome,
+  type Overview,
+  type WorkspaceView,
 } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { dueNotifications, notificationText, seenDue } from './attention.js';
@@ -178,7 +179,8 @@ function start(): void {
       const panes = detached.panes(key);
       instances[key] = panes.length > 0 ? { ...terminals, detached: panes } : terminals;
     }
-    return { ...view, instances };
+    const views = detached.panes(VIEW_WINDOW_KEY);
+    return { ...view, instances, ...(views.length > 0 ? { views } : {}) };
   };
   const scripted = demo
     ? demoTerminals((event) => {
@@ -878,6 +880,10 @@ function start(): void {
       if (typeof key === 'string' && typeof pane === 'string') detached?.bringBack(key, pane);
       return undefined;
     },
+    'window:show-instance': (key) => {
+      if (typeof key === 'string') focusInstance(key);
+      return undefined;
+    },
     'layout:unplace': (key, pane) => {
       if (typeof key === 'string' && typeof pane === 'string') workspace.unplace(key, pane);
       return undefined;
@@ -1091,7 +1097,9 @@ function start(): void {
     // The detached terminals of last time, once the workspace knows the instances.
     void ready
       .then(() => workspaceReady)
-      .then(() => detached?.start((key) => key in workspace.view().instances));
+      .then(() =>
+        detached?.start((key) => key === VIEW_WINDOW_KEY || key in workspace.view().instances),
+      );
     win.on('focus', () => {
       scheduler.trigger();
     });

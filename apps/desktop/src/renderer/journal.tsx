@@ -79,6 +79,8 @@ export function JournalDialog({
   onTick,
   onOpen,
   onClose,
+  inline = false,
+  onDetach,
 }: {
   /** Undefined while it is read. */
   readonly view: JournalView | undefined;
@@ -88,11 +90,16 @@ export function JournalDialog({
   readonly onTick: (id: string) => void;
   readonly onOpen: (key: string) => void;
   readonly onClose: () => void;
+  /** In a window of its own: it fills the window, which the user closes. */
+  readonly inline?: boolean;
+  /** Given in the main window: opens it in a window of its own. */
+  readonly onDetach?: () => void;
 }) {
   const [draft, setDraft] = useState('');
   const [meeting, setMeeting] = useState(false);
   // Escape closes it wherever the focus is, as after an entry is added.
   useEffect(() => {
+    if (inline) return undefined;
     const close = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
@@ -100,24 +107,45 @@ export function JournalDialog({
     return () => {
       document.removeEventListener('keydown', close);
     };
-  }, [onClose]);
-  const frame = (content: ReactNode) => (
-    <div className="overlay" role="presentation">
-      <div
-        className="dialog journal-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('journal.open')}
-      >
+  }, [inline, onClose]);
+  const frame = (content: ReactNode) =>
+    inline ? (
+      <div className="journal-window" aria-label={t('journal.open')}>
         {content}
       </div>
-    </div>
-  );
+    ) : (
+      <div className="overlay" role="presentation">
+        <div
+          className="dialog journal-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('journal.open')}
+        >
+          {content}
+        </div>
+      </div>
+    );
   if (!view) return frame(<p className="muted">…</p>);
   const waiting = view.waiting;
   return frame(
     <>
-      <h2>{t('journal.heading', { day: view.day })}</h2>
+      <h2>
+        {t('journal.heading', { day: view.day })}
+        {onDetach && (
+          <>
+            {' '}
+            <button
+              type="button"
+              className="tab-tool"
+              title={t('layout.detach')}
+              aria-label={t('layout.detach')}
+              onClick={onDetach}
+            >
+              ⧉
+            </button>
+          </>
+        )}
+      </h2>
       <div className="tools">
         <button
           type="button"
@@ -249,11 +277,13 @@ export function JournalDialog({
           {t('journal.add')}
         </button>
       </form>
-      <div className="buttons">
-        <button type="button" className="action" onClick={onClose}>
-          {t('journal.close')}
-        </button>
-      </div>
+      {!inline && (
+        <div className="buttons">
+          <button type="button" className="action" onClick={onClose}>
+            {t('journal.close')}
+          </button>
+        </div>
+      )}
     </>,
   );
 }
