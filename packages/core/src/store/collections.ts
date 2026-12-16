@@ -20,6 +20,7 @@ import {
   validator,
   type Check,
   isBoolean,
+  isTrue,
 } from './check.js';
 import type { SeenMark } from '../app/sessions.js';
 import { TABS_PANE, type TerminalLayout } from '../app/layouts.js';
@@ -189,8 +190,9 @@ export const instancesSpec: CollectionSpec<Instance> = {
   name: 'instances',
   // 2: instances on GitHub tickets. 3: the roles that coordinate, a master's feature.
   // 4: support sessions and their request. 5: the clone a support session works in.
-  version: 5,
-  migrations: { 1: unchanged, 2: unchanged, 3: unchanged, 4: unchanged },
+  // 6: instances adopted from sessions started outside Dranops.
+  version: 6,
+  migrations: { 1: unchanged, 2: unchanged, 3: unchanged, 4: unchanged, 5: unchanged },
   validate: validator<Instance>(
     object(
       {
@@ -232,8 +234,9 @@ export const instancesSpec: CollectionSpec<Instance> = {
           ['ticket'],
         ),
         supportClone: isNonEmptyString,
+        adopted: isTrue,
       },
-      ['ticket', 'folders', 'role', 'feature', 'support', 'supportClone'],
+      ['ticket', 'folders', 'role', 'feature', 'support', 'supportClone', 'adopted'],
     ),
   ),
 };

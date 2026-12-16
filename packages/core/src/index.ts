@@ -61,6 +61,7 @@ export * from './domain/wsl-path.js';
 export * from './domain/instance.js';
 export * from './agent/launch.js';
 export * from './app/instances.js';
+export * from './app/adopt.js';
 export * from './app/layout-tree.js';
 export * from './app/layouts.js';
 export * from './app/windows.js';
