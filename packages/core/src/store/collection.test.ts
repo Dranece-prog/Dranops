@@ -279,6 +279,16 @@ describe('instances collection', () => {
     expect(decodeCollection(older, text)).toMatchObject({ ok: false });
   });
 
+  it('reads an instance adopted from a session started outside Dranops', () => {
+    const adopted = { ...stored, adopted: true };
+    const text = JSON.stringify({ version: 6, items: [adopted] });
+    expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [adopted] });
+    const older = { ...instancesSpec, version: 5 };
+    expect(decodeCollection(older, text)).toMatchObject({ ok: false });
+    const wrong = JSON.stringify({ version: 6, items: [{ ...stored, adopted: 'yes' }] });
+    expect(decodeCollection(instancesSpec, wrong)).toMatchObject({ ok: false });
+  });
+
   it('is refused by a build that reads instances without support', () => {
     const older = { ...instancesSpec, version: 3 };
     expect(
