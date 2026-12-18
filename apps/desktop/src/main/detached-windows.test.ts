@@ -18,7 +18,12 @@ interface FakeWindow extends WindowHandle {
   userMove(bounds: WindowBounds): void;
 }
 
-function setup(stored: ScreenLayout[] = [], screens: WindowBounds[] = [wide]) {
+function setup(
+  stored: ScreenLayout[] = [],
+  screens: WindowBounds[] = [wide],
+  /** Pixels the system adds when a window is placed, as rounding does at some display scales. */
+  rounding = 0,
+) {
   const opened: FakeWindow[] = [];
   const written: ScreenLayout[][] = [];
   let changes = 0;
@@ -35,7 +40,7 @@ function setup(stored: ScreenLayout[] = [], screens: WindowBounds[] = [wide]) {
       focused: 0,
       bounds: () => w.current,
       setBounds: (b) => {
-        w.current = b;
+        w.current = { ...b, width: b.width + rounding, height: b.height + rounding };
       },
       focus: () => {
         w.focused += 1;
@@ -151,6 +156,24 @@ describe('DetachedWindows', () => {
     await t.windows.start((key) => key !== 'gone');
     expect(t.opened.map((w) => [w.key, w.pane, w.current.x])).toEqual([['i1', 'session', 2700]]);
     expect(t.main.current.x).toBe(2600);
+  });
+
+  it('keeps the places it restored when the system rounds them by a pixel or two', async () => {
+    const main = { x: 2600, y: 420, width: 1200, height: 800 };
+    const stored: ScreenLayout[] = [{ screens: office, main, detached: [] }];
+    const t = setup(stored, [wide, laptop], 1);
+    await t.windows.start(() => true);
+    expect(t.main.current.width).toBe(1201);
+    // The resize the placing itself caused, then a restart's worth of saves.
+    t.windows.moved();
+    t.windows.leave();
+    expect(t.last()[0]?.main).toEqual(main);
+    // A real move is still kept.
+    const t2 = setup(stored, [wide, laptop], 1);
+    await t2.windows.start(() => true);
+    t2.main.current = { x: 2650, y: 420, width: 1300, height: 800 };
+    t2.windows.moved();
+    expect(t2.last()[0]?.main).toEqual({ x: 2650, y: 420, width: 1300, height: 800 });
   });
 
   it('keeps the main window where it is when its place is on a screen that is gone', async () => {
