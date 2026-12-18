@@ -49,6 +49,14 @@ export function notificationText(
   };
 }
 
+/** A notification's options: silent once the user turned the sound off. */
+export function notificationOptions(
+  text: { readonly title: string; readonly body: string },
+  appearance: { readonly sound?: boolean } | undefined,
+): { readonly title: string; readonly body: string; readonly silent: boolean } {
+  return { ...text, silent: appearance?.sound === false };
+}
+
 /** The seen time is written at most this often for one session. */
 export const SEEN_WRITE_MS = 5000;
 

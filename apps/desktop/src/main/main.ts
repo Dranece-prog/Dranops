@@ -56,7 +56,7 @@ import {
   type WorkspaceView,
 } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
-import { dueNotifications, notificationText, seenDue } from './attention.js';
+import { dueNotifications, notificationOptions, notificationText, seenDue } from './attention.js';
 import { runCli, runCliOutput } from './cli-runner.js';
 import { DEMO_CHECKS, parseSetupOutput, quotaProbeArgs } from './setup-view.js';
 import { cleanDraft } from './agent-drafts.js';
@@ -340,13 +340,18 @@ function start(): void {
     notify: (service, reason) => {
       if (!Notification.isSupported()) return;
       const tr = t();
-      const notification = new Notification({
-        title: 'Dranops',
-        body: tr('service.failing', {
-          name: service.name,
-          reason: tr(`health.${reason.code}`, reason.params),
-        }),
-      });
+      const notification = new Notification(
+        notificationOptions(
+          {
+            title: 'Dranops',
+            body: tr('service.failing', {
+              name: service.name,
+              reason: tr(`health.${reason.code}`, reason.params),
+            }),
+          },
+          latest?.appearance,
+        ),
+      );
       shown.add(notification);
       notification.on('click', showWindow);
       notification.on('close', () => shown.delete(notification));
@@ -410,11 +415,7 @@ function start(): void {
   function notify(instance: InstanceView): void {
     if (!Notification.isSupported()) return;
     const text = notificationText(instance, t());
-    const notification = new Notification({
-      title: text.title,
-      body: text.body,
-      silent: latest?.appearance?.sound === false,
-    });
+    const notification = new Notification(notificationOptions(text, latest?.appearance));
     shown.add(notification);
     notification.on('click', () => {
       focusInstance(instance.key);
@@ -531,7 +532,9 @@ function start(): void {
       (i) => i.instanceId !== undefined && i.instanceId === caller.instanceId,
     );
     const title = [instance?.ticketId, instance?.title].filter((x) => x !== undefined).join(' · ');
-    const notification = new Notification({ title: title || 'Dranops', body: message });
+    const notification = new Notification(
+      notificationOptions({ title: title || 'Dranops', body: message }, latest?.appearance),
+    );
     shown.add(notification);
     notification.on('click', () => {
       if (instance) focusInstance(instance.key);
