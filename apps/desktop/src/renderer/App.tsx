@@ -1067,6 +1067,9 @@ export function App({ api }: { readonly api: DesktopApi }) {
               onFocus={(key) => {
                 act.focus(key);
               }}
+              sessionInApp={
+                current !== undefined && workspace.instances[current.key]?.session !== undefined
+              }
             />
           )}
           {!shownService && !shownTicket && current?.feature !== undefined && (

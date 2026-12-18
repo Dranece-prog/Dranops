@@ -257,6 +257,7 @@ export function InstanceDetail({
   tickets = [],
   onAdopt,
   onFocus,
+  sessionInApp = false,
 }: {
   readonly instance: InstanceView | undefined;
   readonly now: string;
@@ -266,6 +267,8 @@ export function InstanceDetail({
   readonly tickets?: readonly TicketView[];
   readonly onAdopt?: (key: string, ticketId: string | undefined) => void;
   readonly onFocus?: (key: string) => void;
+  /** The session runs in a terminal of the app: its window is this one. */
+  readonly sessionInApp?: boolean;
 }) {
   if (!instance) return <p className="empty">{t('detail.none')}</p>;
   const none = t('detail.none-value');
@@ -349,7 +352,7 @@ export function InstanceDetail({
       {instance.instanceId === undefined && onAdopt !== undefined && (
         <AdoptForm instance={instance} tickets={tickets} t={t} onAdopt={onAdopt} />
       )}
-      {instance.focusable === true && onFocus !== undefined && (
+      {instance.focusable === true && !sessionInApp && onFocus !== undefined && (
         <button
           type="button"
           className="action"
