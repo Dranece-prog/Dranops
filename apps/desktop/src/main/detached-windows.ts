@@ -49,6 +49,20 @@ interface Open {
 }
 
 const id = (key: string, pane: string) => `${key}\n${pane}`;
+const MAIN = 'main';
+
+/**
+ * Pixels by which the system may change a place it was given: at some display
+ * scales a window put at a size reads back one pixel larger. Within them, the
+ * place given is what is kept, or it would grow at every start.
+ */
+const ROUNDING = 2;
+
+const near = (a: WindowBounds, b: WindowBounds): boolean =>
+  Math.abs(a.x - b.x) <= ROUNDING &&
+  Math.abs(a.y - b.y) <= ROUNDING &&
+  Math.abs(a.width - b.width) <= ROUNDING &&
+  Math.abs(a.height - b.height) <= ROUNDING;
 
 /** Where a window lands on a screen when its place is lost: centred, no larger than it. */
 function within(bounds: WindowBounds, screen: WindowBounds): WindowBounds {
@@ -66,6 +80,8 @@ export class DetachedWindows {
   private layouts: ScreenLayout[] = [];
   private signature = '';
   private readonly open = new Map<string, Open>();
+  /** The places this class gave windows, by window: see `ROUNDING`. */
+  private readonly placed = new Map<string, WindowBounds>();
   private leaving = false;
 
   constructor(private readonly deps: DetachedDeps) {}
@@ -78,7 +94,7 @@ export class DetachedWindows {
     const layout = layoutForScreens(this.layouts, this.signature);
     if (layout === undefined) return;
     const main = this.deps.main();
-    if (main && layout.main && onScreen(layout.main, screens)) main.setBounds(layout.main);
+    if (main && layout.main && onScreen(layout.main, screens)) this.place(MAIN, main, layout.main);
     let opened = false;
     for (const d of layout.detached) {
       if (!exists(d.instanceId) || this.open.has(id(d.instanceId, d.pane))) continue;
@@ -126,10 +142,12 @@ export class DetachedWindows {
     const layout = layoutForScreens(this.layouts, signature);
     const main = this.deps.main();
     if (layout) {
-      if (main && layout.main && onScreen(layout.main, screens)) main.setBounds(layout.main);
+      if (main && layout.main && onScreen(layout.main, screens))
+        this.place(MAIN, main, layout.main);
       for (const d of layout.detached) {
-        const there = this.open.get(id(d.instanceId, d.pane));
-        if (there && onScreen(d.bounds, screens)) there.handle.setBounds(d.bounds);
+        const key = id(d.instanceId, d.pane);
+        const there = this.open.get(key);
+        if (there && onScreen(d.bounds, screens)) this.place(key, there.handle, d.bounds);
       }
     }
     // What is left on a screen that is gone comes onto the first one.
@@ -137,7 +155,9 @@ export class DetachedWindows {
     if (first !== undefined) {
       for (const handle of [main, ...[...this.open.values()].map((o) => o.handle)]) {
         if (handle && !onScreen(handle.bounds(), screens)) {
-          handle.setBounds(within(handle.bounds(), first));
+          const key = handle === main ? MAIN : this.keyOf(handle);
+          if (key !== undefined) this.place(key, handle, within(handle.bounds(), first));
+          else handle.setBounds(within(handle.bounds(), first));
         }
       }
     }
@@ -162,11 +182,32 @@ export class DetachedWindows {
       },
     });
     this.open.set(id(key, pane), { key, pane, handle });
+    if (bounds !== undefined) this.placed.set(id(key, pane), bounds);
+  }
+
+  private place(key: string, handle: WindowHandle, bounds: WindowBounds): void {
+    handle.setBounds(bounds);
+    this.placed.set(key, bounds);
+  }
+
+  private keyOf(handle: WindowHandle): string | undefined {
+    for (const [key, o] of this.open) if (o.handle === handle) return key;
+    return undefined;
+  }
+
+  /** Where a window is, or the place it was given if the system only rounded it. */
+  private where(key: string, handle: WindowHandle): WindowBounds {
+    const now = handle.bounds();
+    const given = this.placed.get(key);
+    if (given !== undefined && near(now, given)) return given;
+    this.placed.delete(key);
+    return now;
   }
 
   private closed(key: string, pane: string): void {
     if (this.leaving) return;
     if (!this.open.delete(id(key, pane))) return;
+    this.placed.delete(id(key, pane));
     this.save();
     this.deps.changed();
   }
@@ -176,11 +217,15 @@ export class DetachedWindows {
     const main = this.deps.main();
     let layout: ScreenLayout = {
       screens: this.signature,
-      ...(main ? { main: main.bounds() } : {}),
+      ...(main ? { main: this.where(MAIN, main) } : {}),
       detached: [],
     };
-    for (const o of this.open.values()) {
-      layout = detach(layout, { instanceId: o.key, pane: o.pane, bounds: o.handle.bounds() });
+    for (const [key, o] of this.open) {
+      layout = detach(layout, {
+        instanceId: o.key,
+        pane: o.pane,
+        bounds: this.where(key, o.handle),
+      });
     }
     this.layouts = rememberLayout(this.layouts, layout);
     this.deps.write(this.layouts);
