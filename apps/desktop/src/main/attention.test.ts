@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { InstanceView } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
-import { dueNotifications, notificationText, seenDue } from './attention.js';
+import { dueNotifications, notificationOptions, notificationText, seenDue } from './attention.js';
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, seconds)).toISOString();
 
@@ -102,5 +102,14 @@ describe('seenDue', () => {
     const writes = new Map([['s-a', 10_000]]);
     expect(seenDue(unread, { focused: true, displayed: 'a' }, writes, 14_999)).toBeUndefined();
     expect(seenDue(unread, { focused: true, displayed: 'a' }, writes, 15_000)).toBe('s-a');
+  });
+});
+
+describe('notificationOptions', () => {
+  it('is silent once the sound is turned off, whatever raised it', () => {
+    const text = { title: 'Dranops', body: 'The api service fails' };
+    expect(notificationOptions(text, { sound: false })).toEqual({ ...text, silent: true });
+    expect(notificationOptions(text, { sound: true })).toEqual({ ...text, silent: false });
+    expect(notificationOptions(text, undefined)).toEqual({ ...text, silent: false });
   });
 });
