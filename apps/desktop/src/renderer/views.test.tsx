@@ -261,6 +261,20 @@ describe('instance list', () => {
       ),
     );
     expect(hidden).not.toContain('Bring its window to the front');
+    // Nor once the session runs in the app's own terminal: its window is this one.
+    const inApp = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={view('i1', 'idle', { instanceId: 'i1', adopted: true, focusable: true })}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+          onFocus={() => undefined}
+          sessionInApp
+        />,
+      ),
+    );
+    expect(inApp).not.toContain('Bring its window to the front');
   });
 
   it('says an instance was adopted', () => {
