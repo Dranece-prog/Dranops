@@ -39,6 +39,26 @@ describe('parseColourScheme', () => {
     expect(parsed.ok && parsed.value.name).toBe('One');
   });
 
+  it('reads a settings file with comments and trailing commas, as terminals write them', () => {
+    const list = Object.entries(colours)
+      .map(([key, value]) => `"${key}": "${value}"`)
+      .join(',\n');
+    const text = `// Exported by hand
+{
+  /* the schemes */
+  "schemes": [
+    {
+      "name": "Night // shift", // a slash pair inside a string stays
+      "background": "#000000",
+      "foreground": "#ffffff",
+      ${list},
+    },
+  ],
+}`;
+    const parsed = parseColourScheme(text);
+    expect(parsed.ok && parsed.value.name).toBe('Night // shift');
+  });
+
   it('says what is wrong', () => {
     expect(parseColourScheme('not json')).toEqual({ ok: false, error: 'not a JSON file' });
     const noRed = {
