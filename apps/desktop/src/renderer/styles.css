@@ -242,6 +242,17 @@ button {
   overflow-wrap: anywhere;
 }
 
+/* A note keeps the lines it was written with. */
+.note-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.note-list li {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .answer {
   margin: 0;
   padding: 8px 12px;
