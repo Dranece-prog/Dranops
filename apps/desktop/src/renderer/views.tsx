@@ -4,7 +4,14 @@
 import { instancePane } from '@dranops/core';
 import { useState, type ReactNode } from 'react';
 
-import type { InstanceView, Message, Overview, QuotaView, TicketView } from '../shared/contract.js';
+import type {
+  InstanceView,
+  Message,
+  NoteView,
+  Overview,
+  QuotaView,
+  TicketView,
+} from '../shared/contract.js';
 import {
   formatAge,
   formatCost,
@@ -22,6 +29,29 @@ import { PANE_DRAG_TYPE } from './layout-view.js';
 /** Text that comes from the user's data, not from the translation files. */
 export function Data({ children }: { readonly children: ReactNode }) {
   return <span data-data="">{children}</span>;
+}
+
+/** The notes written on a ticket or an instance, newest first; nothing without one. */
+export function NoteList({
+  notes,
+  t,
+}: {
+  readonly notes: readonly NoteView[];
+  readonly t: Translate;
+}) {
+  if (notes.length === 0) return null;
+  return (
+    <>
+      <h3>{t('notes.title')}</h3>
+      <ul className="note-list">
+        {notes.map((n) => (
+          <li key={n.id}>
+            {t(n.author === 'agent' ? 'notes.agent' : 'notes.user')} <Data>{n.text}</Data>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 }
 
 export function MessageText({ message, t }: { readonly message: Message; readonly t: Translate }) {
@@ -258,7 +288,10 @@ export function InstanceDetail({
   onAdopt,
   onFocus,
   sessionInApp = false,
+  notes = [],
 }: {
+  /** The notes written on it. */
+  readonly notes?: readonly NoteView[];
   readonly instance: InstanceView | undefined;
   readonly now: string;
   readonly t: Translate;
@@ -363,6 +396,7 @@ export function InstanceDetail({
           {t('detail.focus')}
         </button>
       )}
+      <NoteList notes={notes} t={t} />
     </article>
   );
 }

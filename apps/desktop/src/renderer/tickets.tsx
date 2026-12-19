@@ -12,10 +12,16 @@ import {
   type FilterableTicket,
 } from '@dranops/core';
 
-import type { Overview, TicketDetail, TicketSyncView, TicketView } from '../shared/contract.js';
+import type {
+  NoteView,
+  Overview,
+  TicketDetail,
+  TicketSyncView,
+  TicketView,
+} from '../shared/contract.js';
 import { formatAge, formatCost } from '../shared/format.js';
 import type { MessageKey, Translate } from '../shared/i18n.js';
-import { Data } from './views.js';
+import { Data, NoteList } from './views.js';
 
 const SOURCE_KEYS: Readonly<Record<TicketView['source'], MessageKey>> = {
   local: 'ticket.source-local',
@@ -299,7 +305,10 @@ export function TicketDetailView({
   canStart,
   onStart,
   onSelectInstance,
+  notes = [],
 }: {
+  /** The notes written on it. */
+  readonly notes?: readonly NoteView[];
   readonly ticket: TicketView;
   /** Undefined while it is read. */
   readonly detail: TicketDetail | undefined;
@@ -453,6 +462,7 @@ export function TicketDetailView({
           ))}
         </>
       )}
+      <NoteList notes={notes} t={t} />
     </article>
   );
 }

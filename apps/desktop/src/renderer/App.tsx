@@ -32,7 +32,7 @@ import { DispatchCard } from './dispatch.js';
 import { FeaturePanel, MasterDialog } from './master.js';
 import { instanceLabel } from '../shared/format.js';
 import { JournalDialog } from './journal.js';
-import { PaletteDialog, type PaletteItem } from './palette.js';
+import { noteLabel, PaletteDialog, type PaletteItem } from './palette.js';
 import {
   SETTINGS_SECTIONS,
   SettingsDialog,
@@ -492,7 +492,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
     const key = project ?? ticket?.projectKeys[0];
     setLaunching({ ticket: id, ...(key !== undefined ? { project: key } : {}) });
   };
-  /** Everything the palette reaches: the header's actions, then instances, projects, tickets. */
+  /** Everything the palette reaches: the header's actions, then instances, projects, tickets, notes. */
   const paletteItems = (): PaletteItem[] => [
     {
       id: 'new-instance',
@@ -578,6 +578,19 @@ export function App({ api }: { readonly api: DesktopApi }) {
         setSelected(undefined);
         setServiceId(undefined);
         setTicketId(tk.id);
+      },
+    })),
+    ...overview.written.map((n): PaletteItem => ({
+      id: n.id,
+      kind: 'note',
+      label: noteLabel(n),
+      run: () => {
+        // On its ticket when it has one: the ticket outlives the instance.
+        if (n.ticketId !== undefined) {
+          setSelected(undefined);
+          setServiceId(undefined);
+          setTicketId(n.ticketId);
+        } else if (n.instanceKey !== undefined) selectInstance(n.instanceKey);
       },
     })),
   ];
@@ -1039,6 +1052,7 @@ export function App({ api }: { readonly api: DesktopApi }) {
                     : undefined
                 }
                 t={t}
+                notes={overview.written.filter((n) => n.ticketId === shownTicket.id)}
                 canStart
                 onStart={startTicket}
                 onSelectInstance={(key) => {
@@ -1057,6 +1071,9 @@ export function App({ api }: { readonly api: DesktopApi }) {
                 });
               }}
               tickets={overview.tickets}
+              notes={overview.written.filter(
+                (n) => current !== undefined && n.instanceKey === current.key,
+              )}
               onAdopt={(key, ticket) => {
                 const sessionId = current?.sessionId;
                 void api.invoke('session:adopt', key, ticket).then((outcome) => {

@@ -1,8 +1,9 @@
-// The command palette: one field to reach an action, an instance, a project
-// or a ticket by typing part of its name.
+// The command palette: one field to reach an action, an instance, a project,
+// a ticket or a note by typing part of its name.
 
 import { useEffect, useRef, useState } from 'react';
 
+import type { NoteView } from '../shared/contract.js';
 import type { Translate } from '../shared/i18n.js';
 import { Data } from './views.js';
 
@@ -22,6 +23,16 @@ export interface PaletteItem {
   /** What it is called; data (an instance's title) or a translated text. */
   readonly label: string;
   readonly run: () => void;
+}
+
+/** The longest label a note gets. */
+const NOTE_LABEL = 80;
+
+/** A note in the palette: its ticket, then its first line, cut when long. */
+export function noteLabel(note: NoteView): string {
+  const line = note.text.trim().split('\n')[0]?.trim() ?? '';
+  const label = [note.ticketId, line].filter((part) => part !== undefined).join(' ');
+  return label.length > NOTE_LABEL ? `${label.slice(0, NOTE_LABEL - 1)}…` : label;
 }
 
 const KIND_KEY = {

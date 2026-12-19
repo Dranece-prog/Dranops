@@ -44,7 +44,7 @@ import type {
 } from '../shared/contract.js';
 import type { Snapshot, Source } from './source.js';
 import { serviceViews, withLaunchSets } from './service-views.js';
-import { cardViews, withCosts, withFeatures, type FeatureRecord } from './views.js';
+import { cardViews, noteViews, withCosts, withFeatures, type FeatureRecord } from './views.js';
 import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 
 /** Length of the script; it starts over after that. */
@@ -760,7 +760,17 @@ export function demoSource(
     ...c,
     createdAt: new Date(started - 600_000).toISOString(),
   }));
-  const notes: Note[] = [];
+  // Fabricated: a note an agent left two days ago, out of the journal's days.
+  const notes: Note[] = [
+    {
+      id: 'demo-n1',
+      createdAt: new Date(started - 2 * 86_400_000).toISOString(),
+      text: 'The button overflows below 360 px: its label has to wrap.',
+      author: 'agent',
+      instanceId: 'demo-0001',
+      ticket: 'WEB-1',
+    },
+  ];
   // Fabricated: a reminder left from the day before, and a meeting today.
   const dayOf = (ms: number) => localDay(new Date(ms).toISOString());
   let journalEntries: JournalEntry[] = [
@@ -887,6 +897,7 @@ export function demoSource(
           },
         ],
         notes: [],
+        written: noteViews(notes, instances, tickets),
         services: serviceViews(services, PROJECTS.map(serviceProject)),
       });
     },

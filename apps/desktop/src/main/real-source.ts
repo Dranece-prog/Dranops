@@ -83,6 +83,7 @@ import {
   withFeatures,
   projectViews,
   quotaViews,
+  noteViews,
   stoppedDistroNotes,
   ticketDetailOf,
   ticketFilterViews,
@@ -169,6 +170,7 @@ export function realSource(options: {
         services,
         launchSets,
         ledgers,
+        notes,
       ] = await Promise.all([
         load(projectsSpec),
         load(ticketsSpec),
@@ -184,6 +186,7 @@ export function realSource(options: {
         load(servicesSpec),
         load(launchSetsSpec),
         readCostLedgers(dataDir),
+        load(notesSpec),
       ]);
       const hooks = new Map<string, HookState>();
       const figures = new Map<string, StatusFile>();
@@ -244,6 +247,7 @@ export function realSource(options: {
         templates: templateViews(templates),
         models: [...MODELS],
         notes: stoppedDistroNotes(projects, running),
+        written: noteViews(notes, costed.instances, costed.tickets),
         services: serviceViews(services, projects),
       };
     },

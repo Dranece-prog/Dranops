@@ -282,6 +282,7 @@ describe('failedOverview', () => {
       quotas: [],
       cards: [],
       notes: [],
+      written: [],
     };
     expect(failedOverview(previous, 'projects.json is not valid JSON', flags)).toEqual({
       ...previous,
@@ -305,6 +306,7 @@ describe('failedOverview', () => {
       quotas: [],
       cards: [],
       notes: [],
+      written: [],
       error: { key: 'error.pass', params: { reason: 'the store is locked' } },
     });
   });

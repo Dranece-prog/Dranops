@@ -92,7 +92,7 @@ describe('PaletteDialog', () => {
     );
     expect(markup).toContain('role="dialog"');
     expect(markup).toContain(
-      'placeholder="Type to find an action, an instance, a project, a ticket…"',
+      'placeholder="Type to find an action, an instance, a project, a ticket, a note…"',
     );
     expect(markup).toContain('WEB-1 Fix');
     expect(markup).toContain('Instance');

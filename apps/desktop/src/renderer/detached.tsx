@@ -122,6 +122,7 @@ function DetachedTicket({
       detail={detail?.detail}
       error={detail?.error ? t(detail.error.key, detail.error.params) : undefined}
       t={t}
+      notes={overview.written.filter((n) => n.ticketId === ticket.id)}
       canStart={false}
       onStart={() => undefined}
       onSelectInstance={(key) => {

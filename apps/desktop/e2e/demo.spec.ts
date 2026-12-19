@@ -355,6 +355,22 @@ test('the palette reaches an instance and an action by a few letters', async () 
   await expect(page.locator('.journal-dialog')).toContainText('Journal of');
 });
 
+test('the palette reaches a note, shown on its ticket', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Find' });
+  await palette.getByRole('textbox').fill('overflows');
+  await expect(palette.getByRole('option').first()).toContainText('Note');
+  await page.keyboard.press('Enter');
+  await expect(palette).toHaveCount(0);
+  const detail = page.locator('.ticket-detail');
+  await expect(detail.locator('h2')).toContainText('WEB-1');
+  await expect(detail.locator('.note-list')).toContainText(
+    'Agent: The button overflows below 360 px: its label has to wrap.',
+  );
+});
+
 test('the journal and a ticket go into windows of their own', async () => {
   running = await launchDemo();
   const { app, page } = running;

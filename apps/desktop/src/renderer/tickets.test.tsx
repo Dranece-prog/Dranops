@@ -52,6 +52,7 @@ function overview(extra: Partial<Overview> = {}): Overview {
     instances: [],
     quotas: [],
     notes: [],
+    written: [],
     ...extra,
   };
 }

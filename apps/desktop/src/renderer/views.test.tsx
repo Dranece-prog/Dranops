@@ -42,6 +42,7 @@ function overview(instances: InstanceView[]): Overview {
     quotas: [],
     cards: [],
     notes: [],
+    written: [],
   };
 }
 

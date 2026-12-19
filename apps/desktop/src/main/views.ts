@@ -14,6 +14,7 @@ import {
   type Card,
   type Environment,
   type Instance,
+  type Note,
   type Project,
   type SessionFacts,
   type SessionRow,
@@ -27,6 +28,7 @@ import {
 
 import type {
   CardView,
+  NoteView,
   CostDaysView,
   FeatureView,
   InstanceView,
@@ -332,6 +334,7 @@ export function failedOverview(
     quotas: [],
     cards: [],
     notes: [],
+    written: [],
     error,
   };
 }
@@ -372,6 +375,34 @@ export function cardViews(cards: readonly Card[], instances: readonly InstanceVi
         reason: c.reason,
         proposal: c.proposal,
       };
+    });
+}
+
+/**
+ * The notes that lead somewhere, newest first: on an instance that is listed,
+ * or on a ticket that is known.
+ */
+export function noteViews(
+  notes: readonly Note[],
+  instances: readonly InstanceView[],
+  tickets: readonly { readonly id: string }[],
+): NoteView[] {
+  return [...notes]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .flatMap((n) => {
+      const on = instances.find((i) => i.instanceId !== undefined && i.instanceId === n.instanceId);
+      const ticket = tickets.find((tk) => tk.id === n.ticket);
+      if (!on && !ticket) return [];
+      return [
+        {
+          id: n.id,
+          at: n.createdAt,
+          author: n.author,
+          text: n.text,
+          ...(on ? { instanceKey: on.key } : {}),
+          ...(ticket ? { ticketId: ticket.id } : {}),
+        },
+      ];
     });
 }
 

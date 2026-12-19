@@ -326,6 +326,18 @@ export interface SupportTemplateView {
   readonly prepare?: string;
 }
 
+/** A note an agent or the user wrote on a ticket or an instance. */
+export interface NoteView {
+  readonly id: string;
+  readonly at: string;
+  readonly author: 'agent' | 'user';
+  readonly text: string;
+  /** The instance it was written on, when it is listed. */
+  readonly instanceKey?: string;
+  /** Its ticket, when it is a known one. */
+  readonly ticketId?: string;
+}
+
 export interface Overview {
   readonly now: string;
   readonly language: Language;
@@ -361,6 +373,8 @@ export interface Overview {
   readonly models: readonly string[];
   /** Things the user should know about the overview itself (a stopped distribution). */
   readonly notes: readonly Message[];
+  /** The notes written on tickets and instances that are shown, newest first. */
+  readonly written: readonly NoteView[];
   /** The user's services, global ones first. */
   readonly services: readonly ServiceView[];
   /** Set when the last pass failed: the figures shown are the previous ones. */
