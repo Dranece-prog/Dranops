@@ -27,6 +27,7 @@ function setup(
   const opened: FakeWindow[] = [];
   let clock = 0;
   let displayList: WindowBounds[] | undefined;
+  const pending: (() => void)[] = [];
   const written: ScreenLayout[][] = [];
   let changes = 0;
   let screenList = screens;
@@ -72,6 +73,9 @@ function setup(
     screens: () => screenList,
     displays: () => displayList ?? screenList,
     now: () => clock,
+    later: (_ms, run) => {
+      pending.push(run);
+    },
     main: () => main,
     read: () => Promise.resolve(stored),
     write: (layouts) => {
@@ -96,6 +100,10 @@ function setup(
     },
     tick: (ms: number) => {
       clock += ms;
+    },
+    /** Runs what was put off, as its time comes. */
+    runLater: () => {
+      for (const run of pending.splice(0)) run();
     },
   };
 }
@@ -262,6 +270,30 @@ describe('DetachedWindows', () => {
     t.tick(3000);
     t.opened[0]?.userMove({ x: 3100, y: 600, width: 900, height: 600 });
     expect(at(t.last())).toEqual({ x: 3100, y: 600, width: 900, height: 600 });
+  });
+
+  it('puts the windows back once the screens have settled, without keeping where the system put them', async () => {
+    const t = setup([], [wide, laptop]);
+    await t.windows.start(() => true);
+    t.windows.detach('i1', 'session');
+    t.opened[0]?.userMove({ x: 3000, y: 600, width: 900, height: 600 });
+    t.setScreens([{ x: 0, y: 0, width: 1920, height: 1080 }]);
+    t.windows.screensChanged();
+    t.runLater();
+    t.tick(5000);
+    t.setScreens([wide, laptop]);
+    t.windows.screensChanged();
+    // Placed across screens of other scales, the window lands elsewhere at first.
+    const w = t.opened[0];
+    if (w === undefined) throw new Error('no window');
+    w.current = { x: 2000, y: 400, width: 600, height: 400 };
+    w.userMove(w.current);
+    const at = () => t.last().find((l) => l.screens === office)?.detached[0]?.bounds;
+    expect(at()).toEqual({ x: 3000, y: 600, width: 900, height: 600 });
+    t.tick(3000);
+    t.runLater();
+    expect(w.current).toEqual({ x: 3000, y: 600, width: 900, height: 600 });
+    expect(at()).toEqual({ x: 3000, y: 600, width: 900, height: 600 });
   });
 
   it('keeps the windows open at quit for the next start', async () => {
