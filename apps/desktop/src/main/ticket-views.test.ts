@@ -63,6 +63,21 @@ describe('ticket views', () => {
     ]);
   });
 
+  it('marks a ticket whose source no project reads any more', () => {
+    const left: Ticket = {
+      ref: { source: 'linear', id: 'ENG-4' },
+      title: 'Old team',
+      body: '',
+      state: 'open',
+      projectIds: ['p1'],
+      createdAt: 'a',
+      updatedAt: 'b',
+    };
+    expect(ticketViews([left], [web])[0]?.detached).toBe(true);
+    const linked = { ...web, tracker: { service: 'linear' as const, scope: 'ENG', key: 'ENG' } };
+    expect(ticketViews([left], [linked])[0]?.detached).toBeUndefined();
+  });
+
   it('gives each linked project a sync line, synced or not', () => {
     expect(ticketSyncViews([web, api], [])).toEqual([
       { projectKey: 'WEB', repo: 'example-owner/web' },

@@ -154,6 +154,31 @@ describe('TicketPanel', () => {
   });
 });
 
+describe('detached tickets', () => {
+  it('marks them in the list, counts the open ones, and says so in the detail', () => {
+    const left = ticket('ENG-4', { source: 'linear', detached: true });
+    const shown = panel(overview({ tickets: [...TICKETS, left] }));
+    expect(shown).toContain('ENG-4 Title ENG-4 detached');
+    expect(shown).toContain(
+      '1 open ticket comes from a source no project reads any more: close it with dranops ticket close ENG-4.',
+    );
+    const detail = text(
+      renderToStaticMarkup(
+        <TicketDetailView
+          ticket={left}
+          detail={undefined}
+          error={undefined}
+          t={en}
+          canStart
+          onStart={() => undefined}
+          onSelectInstance={() => undefined}
+        />,
+      ),
+    );
+    expect(detail).toContain('Linear issue (no longer read: no project links it)');
+  });
+});
+
 describe('TicketDetailView', () => {
   it('shows branches, local or on origin only, and pull requests with their state', () => {
     const shown = text(
