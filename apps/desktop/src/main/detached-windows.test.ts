@@ -23,6 +23,8 @@ function setup(
   screens: WindowBounds[] = [wide],
   /** Pixels the system adds when a window is placed, as rounding does at some display scales. */
   rounding = 0,
+  /** What a write waits for, as a slow disk would make it. */
+  disk?: Promise<void>,
 ) {
   const opened: FakeWindow[] = [];
   let clock = 0;
@@ -79,7 +81,13 @@ function setup(
     main: () => main,
     read: () => Promise.resolve(stored),
     write: (layouts) => {
-      written.push(layouts);
+      if (disk === undefined) {
+        written.push(layouts);
+        return undefined;
+      }
+      return disk.then(() => {
+        written.push(layouts);
+      });
     },
     changed: () => {
       changes += 1;
@@ -303,5 +311,24 @@ describe('DetachedWindows', () => {
     t.windows.leave();
     t.opened[0]?.userClose();
     expect(t.last()[0]?.detached).toHaveLength(1);
+  });
+
+  it('tells when the last places are written, so that quitting can wait for them', async () => {
+    let finish = (): void => undefined;
+    const disk = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const t = setup([], [wide], 0, disk);
+    await t.windows.start(() => true);
+    t.main.current = { x: 300, y: 200, width: 1280, height: 820 };
+    let left = false;
+    const leaving = t.windows.leave().then(() => {
+      left = true;
+    });
+    await Promise.resolve();
+    expect(left).toBe(false);
+    finish();
+    await leaving;
+    expect(t.last()[0]?.main).toEqual({ x: 300, y: 200, width: 1280, height: 820 });
   });
 });

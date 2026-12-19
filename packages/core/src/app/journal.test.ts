@@ -236,5 +236,10 @@ describe('journal entries', () => {
       ok: false,
       error: 'Not a day: 15/12/2026. Use YYYY-MM-DD.',
     });
+    // A day no calendar has is not moved to the next month.
+    expect(addEntry([], { ...base, day: '2026-02-31', text: 'x' })).toEqual({
+      ok: false,
+      error: 'Not a day: 2026-02-31. Use YYYY-MM-DD.',
+    });
   });
 });
