@@ -2,6 +2,8 @@ import { parseArgs } from 'node:util';
 
 import {
   addTicket,
+  detachedTickets,
+  isDetachedTicket,
   ALL_PROJECTS_SCOPE,
   editTicket,
   filterTickets,
@@ -290,10 +292,19 @@ export async function ticketCommand(args: readonly string[], ctx: Context): Prom
   const setState = async (state: TicketState, done: string): Promise<void> => {
     const ticket = target();
     const source = sourceOf(ctx, projects, ticket.ref.id);
-    if (ticket.ref.source === 'github' && source.kind !== 'github') {
-      throw new CommandError(
-        `${ticket.ref.id} is a GitHub issue of a project no longer linked to GitHub: change it on GitHub.`,
+    if (isDetachedTicket(ticket, projects)) {
+      const name = SOURCE_NAMES[ticket.ref.source] ?? ticket.ref.source;
+      let changed: Ticket | undefined;
+      await updateOrFail(ctx.store, ticketsSpec, (fresh) => {
+        const current = findTicket(fresh, ticket.ref.id);
+        if (!current) throw new CommandError(`No ticket "${ticket.ref.id}".`);
+        changed = unwrap(editTicket(current, [], { state }, ctx.now()));
+        return replaceTicket(fresh, changed);
+      });
+      ctx.io.out(
+        `${done} ${changed?.ref.id ?? ticket.ref.id} in Dranops; ${name} no longer feeds it.`,
       );
+      return;
     }
     if (ticket.ref.source === 'linear' || ticket.ref.source === 'asana') {
       const name = SOURCE_NAMES[ticket.ref.source] ?? ticket.ref.source;
@@ -369,8 +380,19 @@ export async function ticketCommand(args: readonly string[], ctx: Context): Prom
       if (shown.length === 0) {
         ctx.io.out('No tickets.');
       } else {
-        const rows = shown.map((t) => [t.ref.id, t.state, projectKeys(t, projects), t.title]);
+        const rows = shown.map((t) => [
+          t.ref.id,
+          isDetachedTicket(t, projects) ? `${t.state}, detached` : t.state,
+          projectKeys(t, projects),
+          t.title,
+        ]);
         for (const line of table(['ID', 'STATE', 'PROJECTS', 'TITLE'], rows)) ctx.io.out(line);
+      }
+      const detached = detachedTickets(scoped, projects).length;
+      if (detached > 0) {
+        ctx.io.out(
+          `${String(detached)} open ticket(s) come from a source no project reads any more: close them with dranops ticket close <ID>.`,
+        );
       }
       if (hidden > 0) {
         ctx.io.out(`${String(hidden)} hidden by "${text}" (--all shows them).`);
@@ -456,7 +478,10 @@ export async function ticketCommand(args: readonly string[], ctx: Context): Prom
       ctx.io.out(`  projects  ${projectKeys(ticket, projects)}`);
       if (ticket.ref.source !== 'local') {
         const name = SOURCE_NAMES[ticket.ref.source] ?? ticket.ref.source;
-        ctx.io.out(`  source    ${name}${ticket.url ? ` ${ticket.url}` : ''}`);
+        const gone = isDetachedTicket(ticket, projects)
+          ? ' (no longer read: no project links it)'
+          : '';
+        ctx.io.out(`  source    ${name}${ticket.url ? ` ${ticket.url}` : ''}${gone}`);
         if ((ticket.labels ?? []).length > 0) {
           ctx.io.out(`  labels    ${(ticket.labels ?? []).join(', ')}`);
         }

@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 
 import {
   addProject,
+  detachedTickets,
   findProject,
   githubLink,
   parseGithubRemote,
@@ -148,6 +149,7 @@ async function setTracker(
       fresh.map((p) => (p.id === project.id ? withoutTracker(p) : p)),
     );
     ctx.io.out(`${project.key} is no longer linked to ${name}.`);
+    await sayDetached(ctx, project.tracker);
     return;
   }
   const tickets = await loadOrFail(ctx.store, ticketsSpec);
@@ -160,7 +162,11 @@ async function setTracker(
     const own = current.tracker ? `${current.tracker.key}-` : undefined;
     const taken = takenTicketKeys(
       others,
-      tickets.map((t) => t.ref.id).filter((id) => own === undefined || !id.startsWith(own)),
+      // The service's own tickets, kept from an earlier link, do not hold their key.
+      tickets
+        .filter((t) => t.ref.source !== service)
+        .map((t) => t.ref.id)
+        .filter((id) => own === undefined || !id.startsWith(own)),
     );
     link = unwrap(trackerLink(service, given, taken, wantedKey));
     const chosen = link;
@@ -175,6 +181,21 @@ async function setTracker(
   );
   ctx.io.out(`  ${trackerSetupCommand(service)}`);
   ctx.io.out('  then sign in there with /mcp.');
+  if (project.tracker && project.tracker.key !== link.key) await sayDetached(ctx, project.tracker);
+}
+
+/** After a link was removed or moved: how many of its open tickets nothing reads now. */
+async function sayDetached(ctx: Context, before: TrackerLink): Promise<void> {
+  const projects = await loadOrFail(ctx.store, projectsSpec);
+  const tickets = await loadOrFail(ctx.store, ticketsSpec);
+  const left = detachedTickets(
+    tickets.filter((t) => t.ref.source === before.service && t.ref.id.startsWith(`${before.key}-`)),
+    projects,
+  );
+  if (left.length === 0) return;
+  ctx.io.out(
+    `Its ${String(left.length)} open ${TRACKER_NAMES[before.service]} ticket(s) are no longer read: they stay, marked detached. Close one with: dranops ticket close <ID>`,
+  );
 }
 
 function withoutGithub(project: Project): Project {
