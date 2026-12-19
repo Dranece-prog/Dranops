@@ -120,7 +120,7 @@ async function screen(ctx: Context, all: boolean): Promise<string[]> {
   return notes.length > 0 ? [...lines, '', ...notes] : lines;
 }
 
-async function rowsNow(ctx: Context, all: boolean): Promise<SessionRow[]> {
+export async function rowsNow(ctx: Context, all: boolean): Promise<SessionRow[]> {
   const now = ctx.now();
   const stored = await loadOrFail(ctx.store, instancesSpec);
   const wanted = stored.filter((i) => all || i.state !== 'archived').flatMap((i) => i.sessionIds);

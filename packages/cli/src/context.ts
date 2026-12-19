@@ -12,6 +12,8 @@ import type {
   Result,
   RunLogEntry,
   ChangeSummary,
+  CostLedger,
+  FocusOutcome,
 } from '@dranops/core';
 
 export interface Io {
@@ -86,6 +88,27 @@ export interface Context {
   /** Names of the running WSL distributions; empty where WSL does not exist. */
   readonly runningDistros: () => Promise<readonly string[]>;
   readonly now: () => string;
+  /** Runs the quota probe, a short non-interactive run of the agent CLI; what it printed. */
+  readonly probeQuotas: () => Promise<Result<string>>;
+  /**
+   * The folder where the agent CLI reads Linear and Asana with its own servers,
+   * registered there only (docs/validation/v12.md).
+   */
+  readonly trackerFolder: string;
+  /**
+   * Runs the agent CLI in that folder with these arguments, non-interactive;
+   * what it printed. Uses the network and some quota: run on request only.
+   */
+  readonly readTracker: (args: readonly string[]) => Promise<Result<string>>;
+  /** What `claude mcp list` prints in that folder: its servers and whether they connect. */
+  readonly trackerServers: () => Promise<Result<string>>;
+  /**
+   * Brings the window showing a process to the front; absent where Dranops
+   * cannot do it yet (outside Windows).
+   */
+  readonly focusWindow?: (pid: number) => Promise<FocusOutcome>;
+  /** The day a time falls in, `YYYY-MM-DD`, in the user's time zone. */
+  readonly dayOf: (iso: string) => string;
   readonly newId: () => string;
   readonly cwd: string;
   readonly rules: PathRules;
@@ -141,6 +164,10 @@ export interface Context {
     readonly status: (sessionId: string) => Promise<StatusFile | undefined>;
     /** The figures of every session that left some. */
     readonly allStatus: () => Promise<readonly StatusFile[]>;
+    /** Keeps figures as the status line does: the quota probe's. */
+    readonly writeStatus: (file: StatusFile) => Promise<void>;
+    /** What each session cost over time, as the status line kept it. */
+    readonly costs: () => Promise<readonly CostLedger[]>;
     /** Removes the files of sessions silent for a day. */
     readonly cleanup: () => Promise<void>;
   };

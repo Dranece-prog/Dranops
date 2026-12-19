@@ -97,5 +97,6 @@ describe('shellCommand', () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
-  });
+    // A real shell: PowerShell can take more than the default 5 s to start on a cold runner.
+  }, 30_000);
 });

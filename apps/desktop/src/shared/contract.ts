@@ -1,7 +1,17 @@
 // The one contract between the main process and the window. Both sides import
 // these types; the preload script only forwards the channels listed here.
 
-import type { Language, SecretKind, SessionStatus } from '@dranops/core';
+import type {
+  Appearance,
+  DropEdge,
+  Language,
+  LayoutNode,
+  SecretKind,
+  SessionStatus,
+  SetupCheck,
+  TicketSourceKind,
+  TrackerService,
+} from '@dranops/core';
 
 import type { MessageKey } from './i18n.js';
 
@@ -36,7 +46,7 @@ export interface TicketView {
   readonly title: string;
   readonly state: 'open' | 'closed';
   readonly projectKeys: readonly string[];
-  readonly source: 'local' | 'github';
+  readonly source: TicketSourceKind;
   readonly labels: readonly string[];
   readonly assignees: readonly string[];
   /** A GitHub milestone: the ticket's cycle. */
@@ -44,12 +54,19 @@ export interface TicketView {
   readonly url?: string;
   /** Where its workflow stands: triage, analysis, plan, execution, review or done. */
   readonly stage?: string;
+  /** What its instances cost, at API prices, in US dollars. */
+  readonly costUsd?: number;
+  /** From GitHub, Linear or Asana, but no project reads it there any more. */
+  readonly detached?: true;
 }
 
 /** The GitHub side of a project's tickets: when they were read, and how it went. */
 export interface TicketSyncView {
   readonly projectKey: string;
+  /** The GitHub repository; for Linear the team key, for Asana the project. */
   readonly repo: string;
+  /** Set for a Linear or Asana link; absent for GitHub. */
+  readonly source?: TrackerService;
   /** Undefined until a sync worked. */
   readonly syncedAt?: string;
   /** Why the last attempt failed; cleared by one that works. */
@@ -127,6 +144,10 @@ export interface InstanceView {
   readonly feature?: FeatureView;
   /** A support session's request. */
   readonly support?: SupportView;
+  /** An instance made from a session started outside Dranops. */
+  readonly adopted?: true;
+  /** Its session runs and the window showing it can be brought to the front. */
+  readonly focusable?: true;
 }
 
 /** A support request, as a support session's detail shows it. */
@@ -158,6 +179,8 @@ export interface FeatureView {
   /** needs-you, working, idle or done. */
   readonly status: string;
   readonly children: readonly FeatureChildView[];
+  /** The master's cost and its children's, at API prices, in US dollars. */
+  readonly costUsd?: number;
 }
 
 export interface WorkflowStepView {
@@ -236,6 +259,48 @@ export interface QuotaView {
   readonly at: string;
 }
 
+/** A reminder or a meeting the user wrote in the journal. */
+export interface JournalEntryView {
+  readonly id: string;
+  readonly day: string;
+  readonly kind: 'reminder' | 'meeting';
+  readonly text: string;
+  readonly done: boolean;
+}
+
+/** An instance as the journal names it; its key opens it when it is still listed. */
+export interface JournalInstanceView {
+  readonly label: string;
+  readonly key?: string;
+}
+
+/** The journal of a day: what was done, and for today what waits. */
+export interface JournalView {
+  readonly day: string;
+  readonly today: string;
+  readonly done: readonly (JournalInstanceView & {
+    readonly reports: readonly { readonly step: string; readonly outcome: string }[];
+    readonly gates: readonly { readonly step: string; readonly decision: string }[];
+    readonly notes: readonly string[];
+    readonly costUsd?: number;
+  })[];
+  readonly waiting?: {
+    readonly proposals: number;
+    readonly gates: readonly (JournalInstanceView & { readonly step: string })[];
+    readonly needsYou: readonly JournalInstanceView[];
+    readonly reminders: readonly JournalEntryView[];
+  };
+  readonly entries: readonly JournalEntryView[];
+}
+
+/** What sessions cost, at API prices, in US dollars, by the user's days. */
+export interface CostDaysView {
+  readonly today: number;
+  readonly yesterday: number;
+  /** Today and the six days before. */
+  readonly week: number;
+}
+
 /** Everything the window shows, pushed by the main process after each pass. */
 /** A proposal from an agent, waiting for the user. */
 export interface CardView {
@@ -261,6 +326,18 @@ export interface SupportTemplateView {
   readonly prepare?: string;
 }
 
+/** A note an agent or the user wrote on a ticket or an instance. */
+export interface NoteView {
+  readonly id: string;
+  readonly at: string;
+  readonly author: 'agent' | 'user';
+  readonly text: string;
+  /** The instance it was written on, when it is listed. */
+  readonly instanceKey?: string;
+  /** Its ticket, when it is a known one. */
+  readonly ticketId?: string;
+}
+
 export interface Overview {
   readonly now: string;
   readonly language: Language;
@@ -280,6 +357,14 @@ export interface Overview {
   /** Needs you first, oldest wait first. */
   readonly instances: readonly InstanceView[];
   readonly quotas: readonly QuotaView[];
+  /** Set once a cost was recorded. */
+  readonly costs?: CostDaysView;
+  /** How often the quotas are probed when nothing newer reports them; never when absent. */
+  readonly quotaProbeMinutes?: number;
+  /** How the app looks; the defaults when absent. */
+  readonly appearance?: Appearance;
+  /** Set once the user asked the welcome not to show again. */
+  readonly welcomeDismissed?: boolean;
   /** Proposals from agents waiting for the user, oldest first. */
   readonly cards: readonly CardView[];
   /** Workflow templates: the shipped ones, then the user's. */
@@ -288,6 +373,8 @@ export interface Overview {
   readonly models: readonly string[];
   /** Things the user should know about the overview itself (a stopped distribution). */
   readonly notes: readonly Message[];
+  /** The notes written on tickets and instances that are shown, newest first. */
+  readonly written: readonly NoteView[];
   /** The user's services, global ones first. */
   readonly services: readonly ServiceView[];
   /** Set when the last pass failed: the figures shown are the previous ones. */
@@ -330,8 +417,13 @@ export interface InstanceTerminals {
   }[];
   /** `session` or a shell's id. */
   readonly active: string;
-  /** The shell shown beside the session. */
-  readonly pinned?: string;
+  /**
+   * Terminals shown beside the tabs: panes "tabs", shell ids, and
+   * "instance:<id>" for another instance's session. Absent when the tabs are alone.
+   */
+  readonly tree?: LayoutNode;
+  /** Its terminals shown in windows of their own: `session`, or shells by id. */
+  readonly detached?: readonly string[];
 }
 
 /** A session started from the window that is not an instance yet (or failed before). */
@@ -345,9 +437,17 @@ export interface LaunchView {
   readonly choice: LaunchChoice;
 }
 
+/**
+ * The key a view's window is kept under, in place of an instance's: its pane
+ * is `journal`, or `ticket:<id>`.
+ */
+export const VIEW_WINDOW_KEY = 'view';
+
 export interface WorkspaceView {
   /** By instance key. */
   readonly instances: Readonly<Record<string, InstanceTerminals>>;
+  /** The views in windows of their own: `journal`, `ticket:<id>`. */
+  readonly views?: readonly string[];
   readonly launches: readonly LaunchView[];
 }
 
@@ -589,6 +689,10 @@ export interface Invokes {
   /** Which instance the window displays (undefined: none), for "seen" and notifications. */
   'instance:show': { args: [key: string | undefined]; result: undefined };
   'instance:open-terminal': { args: [key: string]; result: Outcome };
+  /** Makes an instance of a session started outside Dranops, on a ticket or none. */
+  'session:adopt': { args: [key: string, ticketId: string | undefined]; result: Outcome };
+  /** Brings the window showing a session to the front. */
+  'session:focus': { args: [key: string]; result: Outcome };
   /** The key of the instance waiting the longest for the user, if any. */
   'instance:longest-wait': { args: []; result: string | undefined };
   'settings:language': { args: [language: Language]; result: Outcome };
@@ -597,6 +701,30 @@ export interface Invokes {
     args: [template: SupportTemplateView | undefined];
     result: Outcome;
   };
+  /** The journal of a day, today when none is given. */
+  'journal:get': { args: [day: string | undefined]; result: JournalView };
+  'journal:add': {
+    args: [kind: 'reminder' | 'meeting', text: string, day: string];
+    result: Outcome;
+  };
+  'journal:tick': { args: [id: string]; result: Outcome };
+  /** Reads the plan quotas with one short run of the agent CLI, through the command line. */
+  'quotas:probe': { args: []; result: Outcome };
+  /** The setup check, run by the command line (`doctor --json`). */
+  'setup:check': {
+    args: [];
+    result:
+      | { readonly ok: true; readonly checks: readonly SetupCheck[] }
+      | { readonly ok: false; readonly error: Message };
+  };
+  'settings:appearance': { args: [appearance: Appearance]; result: Outcome };
+  /** Asks for a colour scheme file and keeps its colours for the terminals. */
+  'settings:import-scheme': { args: []; result: Outcome };
+  'settings:welcome-dismissed': { args: []; result: Outcome };
+  /** How often the quotas are read; never when undefined. Through the command line. */
+  'settings:quota-probe': { args: [minutes: number | undefined]; result: Outcome };
+  /** Asks for a folder and adds it as a project, through the command line. */
+  'project:add': { args: []; result: Outcome };
   'workspace:get': { args: []; result: WorkspaceView };
   /** Remembers a ticket list's filter: `*` or a project key. */
   'tickets:filter': { args: [scope: string, text: string]; result: Outcome };
@@ -687,8 +815,24 @@ export interface Invokes {
   'command:runs': { args: [key: string]; result: readonly RunView[] };
   /** Shows a tab: `session` or a shell's id. */
   'layout:show': { args: [key: string, tab: string]; result: undefined };
-  /** Pins a shell beside the session; undefined unpins. */
-  'layout:pin': { args: [key: string, shellId: string | undefined]; result: undefined };
+  /** Shows a terminal (a shell's id, or "instance:<id>") on an edge of a pane. */
+  'layout:place': {
+    args: [key: string, pane: string, target: string, edge: DropEdge];
+    result: undefined;
+  };
+  /** Shows a terminal of an instance (`session` or a shell's id) in a window of its own. */
+  'window:detach': { args: [key: string, pane: string]; result: undefined };
+  /** Closes that window: the terminal is shown in the main window again. */
+  'window:bring-back': { args: [key: string, pane: string]; result: undefined };
+  /** From a window of its own: shows an instance in the main window. */
+  'window:show-instance': { args: [key: string]; result: undefined };
+  /** Puts a placed terminal back among the tabs, or out of view. */
+  'layout:unplace': { args: [key: string, pane: string]; result: undefined };
+  /** Moves a handle of the tree: the split at `path`, between child `index` and the next. */
+  'layout:resize': {
+    args: [key: string, path: number[], index: number, delta: number];
+    result: undefined;
+  };
   'launch:dismiss': { args: [instanceId: string]; result: undefined };
   /** What a terminal printed so far; undefined when it is not open. */
   'terminal:attach': { args: [id: string]; result: TerminalReplay | undefined };
@@ -747,9 +891,21 @@ export const INVOKE_CHANNELS = [
   'overview:get',
   'instance:show',
   'instance:open-terminal',
+  'session:adopt',
+  'session:focus',
   'instance:longest-wait',
   'settings:language',
   'settings:support-template',
+  'quotas:probe',
+  'setup:check',
+  'settings:appearance',
+  'settings:import-scheme',
+  'settings:welcome-dismissed',
+  'settings:quota-probe',
+  'project:add',
+  'journal:get',
+  'journal:add',
+  'journal:tick',
   'terminal:attach',
   'terminal:write',
   'terminal:resize',
@@ -784,7 +940,12 @@ export const INVOKE_CHANNELS = [
   'command:send-text',
   'command:runs',
   'layout:show',
-  'layout:pin',
+  'layout:place',
+  'layout:unplace',
+  'layout:resize',
+  'window:detach',
+  'window:bring-back',
+  'window:show-instance',
   'launch:dismiss',
   'launch:preview',
   'services:get',

@@ -18,7 +18,9 @@ import {
   type RunLogEntry,
   type ChangeSummary,
   type SessionFacts,
+  type CostLedger,
   type StatusFile,
+  type FocusOutcome,
 } from '@dranops/core';
 
 import type { Context, Git, LaunchPlace, Store, WslAgentFound } from './context.js';
@@ -65,6 +67,10 @@ function describePlan(plan: WorktreePlan): string {
 export interface TestContext extends Context {
   /** gh calls, as "<environment>: <arguments>", in order. */
   readonly ghCalls: string[];
+  /** The arguments of each read of Linear or Asana by the agent CLI, in order. */
+  readonly trackerCalls: string[][];
+  /** The processes whose window was asked to the front, in order. */
+  readonly focusCalls: number[];
   /** The run log's lines, in order. */
   readonly runs: RunLogEntry[];
   /** Branch changes, worktrees and fetches asked of the fake git, in order. */
@@ -88,6 +94,8 @@ export interface TestContext extends Context {
   readonly cleanups: () => number;
   /** Throw-away folders removed so far. */
   readonly scratchRemoved: () => string[];
+  /** A folder removed behind Dranops' back. */
+  readonly forgetFolder: (folder: string) => void;
   /** Changes which WSL distributions are running. */
   readonly setDistros: (running: readonly string[]) => void;
   /** Pretends the agent CLI of a side was updated. */
@@ -160,6 +168,19 @@ export interface TestSetup {
   readonly verifyEvents?: readonly string[];
   /** Status-line figures per session id. */
   readonly statusFiles?: Readonly<Record<string, StatusFile>>;
+  readonly costLedgers?: readonly CostLedger[];
+  /** What the quota probe prints, or why it fails. */
+  readonly probeStream?: string | Error;
+  /**
+   * What the agent CLI prints when it reads Linear or Asana, or why the run
+   * fails, by service; read at each call, so a test may change it between two.
+   * A service without an answer fails.
+   */
+  readonly trackers?: Readonly<Record<string, string | Error>>;
+  /** `claude mcp list` in the folder of those reads, or why it fails. */
+  readonly trackerServers?: string | Error;
+  /** What bringing a window to the front gives; none: the system cannot. */
+  readonly focus?: FocusOutcome;
   /** Hook events per session id. */
   readonly events?: Readonly<Record<string, readonly HookEvent[]>>;
   /** Makes every launch fail with this message. */
@@ -191,6 +212,8 @@ export function testContext({
   events = {},
   clockStep = 0,
   statusFiles = {},
+  costLedgers = [],
+  probeStream,
   agents = {},
   gitVersions = {},
   nodeVersion = '22.4.0',
@@ -198,6 +221,9 @@ export function testContext({
   wslAgents = {},
   onSleep,
   agentFiles = {},
+  trackers = {},
+  trackerServers = '',
+  focus,
 }: TestSetup = {}): TestContext {
   const files: Record<string, string> = { ...agentFiles };
   const lines: string[] = [];
@@ -279,10 +305,35 @@ export function testContext({
   const folderSizes = new Map<string, number>();
   const launches: TestContext['launches'] = [];
   const ghCalls: string[] = [];
+  const trackerCalls: string[][] = [];
+  const focusCalls: number[] = [];
   const runs: RunLogEntry[] = [];
   const ctx: TestContext = {
     launches,
     ghCalls,
+    trackerCalls,
+    focusCalls,
+    ...(focus !== undefined
+      ? {
+          focusWindow: (pid: number) => {
+            focusCalls.push(pid);
+            return Promise.resolve(focus);
+          },
+        }
+      : {}),
+    trackerFolder: '/data/ticket-sources',
+    readTracker: (args) => {
+      trackerCalls.push([...args]);
+      const tools = args[args.indexOf('--allowedTools') + 1] ?? '';
+      const service = tools.startsWith('mcp__linear') ? 'linear' : 'asana';
+      const answer = trackers[service];
+      if (answer === undefined) return Promise.resolve(fail(`no answer for ${service}`));
+      return Promise.resolve(answer instanceof Error ? fail(answer.message) : ok(answer));
+    },
+    trackerServers: () =>
+      Promise.resolve(
+        trackerServers instanceof Error ? fail(trackerServers.message) : ok(trackerServers),
+      ),
     runs,
     runLog: (entry) => {
       runs.push(entry);
@@ -377,11 +428,20 @@ export function testContext({
     emit: (sessionId, more) => {
       eventsNow[sessionId] = [...(eventsNow[sessionId] ?? []), ...more];
     },
+    forgetFolder: (folder) => {
+      known.delete(folder);
+    },
     setDistros: (running) => {
       runningNow = [...running];
     },
     runningDistros: () => Promise.resolve(runningNow),
     now: () => new Date(Date.parse('2026-01-01T00:00:00.000Z') + sleeps * clockStep).toISOString(),
+    // Days in UTC keep the tests independent of the machine's time zone.
+    dayOf: (iso) => iso.slice(0, 10),
+    probeQuotas: () =>
+      Promise.resolve(
+        probeStream instanceof Error ? fail(probeStream.message) : ok(probeStream ?? ''),
+      ),
     newId: () => `id-${String(++ids)}`,
     cwd: '/work',
     rules: { caseInsensitive: false },
@@ -402,6 +462,11 @@ export function testContext({
       events: (id) => Promise.resolve(eventsNow[id] ?? []),
       status: (id) => Promise.resolve(statusFiles[id]),
       allStatus: () => Promise.resolve(Object.values(statusFiles)),
+      costs: () => Promise.resolve(costLedgers),
+      writeStatus: (file) => {
+        statusFiles = { ...statusFiles, [file.session]: file };
+        return Promise.resolve();
+      },
       cleanup: () => {
         cleanups++;
         return Promise.resolve();

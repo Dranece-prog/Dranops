@@ -2,7 +2,7 @@
 // -assignee:@me login`. Every rule must hold; a leading `-` turns a rule
 // around. What it hides is counted, so the list can say so.
 
-import type { Ticket } from '../domain/ticket.js';
+import { TICKET_SOURCES, type Ticket } from '../domain/ticket.js';
 import { fail, ok, type Result } from '../result.js';
 
 export const FILTER_KEYS = ['state', 'label', 'assignee', 'milestone', 'source'] as const;
@@ -66,8 +66,8 @@ export function parseTicketFilter(text: string): Result<FilterRule[]> {
     if (key === 'state' && !['open', 'closed', 'all'].includes(value.toLowerCase())) {
       return fail('state: is open, closed or all.');
     }
-    if (key === 'source' && !['local', 'github'].includes(value.toLowerCase())) {
-      return fail('source: is local or github.');
+    if (key === 'source' && !(TICKET_SOURCES as readonly string[]).includes(value.toLowerCase())) {
+      return fail(`source: is ${TICKET_SOURCES.join(', ')}.`);
     }
     rules.push({ key, value, negated });
   }

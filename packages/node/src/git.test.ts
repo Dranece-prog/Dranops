@@ -1,8 +1,11 @@
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import {
+  execRunner,
   hostGit,
   parseMerged,
   parseRefs,
@@ -365,5 +368,23 @@ describe('parseMerged', () => {
       { name: 'only-remote', local: false, remote: true },
     ];
     expect(parseMerged(out, 'tip', branches)).toEqual(['feat/A-1', 'only-remote']);
+  });
+});
+
+describe('execRunner', () => {
+  it('runs a program in the folder it is given', async () => {
+    const folder = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'dranops-runner-')));
+    try {
+      const out = await execRunner(
+        process.execPath,
+        ['-e', 'process.stdout.write(process.cwd())'],
+        {
+          cwd: folder,
+        },
+      );
+      expect(out !== undefined ? realpathSync(out) : out).toBe(folder);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

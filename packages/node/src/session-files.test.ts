@@ -6,9 +6,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   readAllStatus,
+  localDay,
+  readCostLedgers,
+  removeOldCostLedgers,
   readSessionEvents,
   readSessionStatus,
   removeOldSessionFiles,
+  writeStatusFile,
 } from './session-files.js';
 
 let data: string;
@@ -87,5 +91,56 @@ describe('status files', () => {
     mkdirSync(path.join(data, 'status', 'folder.json'));
     const all = await readAllStatus(data);
     expect(all.map((s) => s.session).sort()).toEqual(['a', 'b']);
+  });
+});
+
+describe('cost ledgers', () => {
+  const ledger = (session: string) =>
+    JSON.stringify({ session, marks: [{ ts: '2026-12-14T10:00:00.000Z', costUsd: 1 }] });
+
+  it('reads every ledger, skipping what is not one', async () => {
+    expect(await readCostLedgers(data)).toEqual([]);
+    mkdirSync(path.join(data, 'costs'));
+    writeFileSync(path.join(data, 'costs', 'a.json'), ledger('a'));
+    writeFileSync(path.join(data, 'costs', 'broken.json'), '{"marks"');
+    writeFileSync(path.join(data, 'costs', 'a.json.12.tmp'), ledger('tmp'));
+    expect((await readCostLedgers(data)).map((l) => l.session)).toEqual(['a']);
+  });
+
+  it('removes the ledgers nothing wrote for longer than the limit', async () => {
+    mkdirSync(path.join(data, 'costs'));
+    const now = Date.now();
+    for (const [name, ageDays] of [
+      ['old.json', 91],
+      ['new.json', 30],
+    ] as const) {
+      const file = path.join(data, 'costs', name);
+      writeFileSync(file, ledger(name));
+      const t = (now - ageDays * 86_400_000) / 1000;
+      utimesSync(file, t, t);
+    }
+    await removeOldCostLedgers(data, now, 90 * 86_400_000);
+    expect(readdirSync(path.join(data, 'costs'))).toEqual(['new.json']);
+  });
+});
+
+describe('localDay', () => {
+  it("names the day of this machine's time zone, late in the evening included", () => {
+    expect(localDay(new Date(2026, 11, 14, 23, 30).toISOString())).toBe('2026-12-14');
+    expect(localDay(new Date(2026, 0, 2, 0, 5).toISOString())).toBe('2026-01-02');
+  });
+});
+
+describe('writeStatusFile', () => {
+  it('keeps figures where the status line keeps them, read back the same', async () => {
+    const file = { session: 'probe-1', ts: '2026-12-15T10:00:00.000Z', fiveHour: { used: 12 } };
+    await writeStatusFile(data, file);
+    expect(await readSessionStatus(data, 'probe-1')).toEqual(file);
+  });
+
+  it('refuses a session id that is not a file name', async () => {
+    await expect(
+      writeStatusFile(data, { session: '../x', ts: '2026-12-15T10:00:00.000Z' }),
+    ).rejects.toThrow();
   });
 });

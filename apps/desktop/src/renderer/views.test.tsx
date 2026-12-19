@@ -42,6 +42,7 @@ function overview(instances: InstanceView[]): Overview {
     quotas: [],
     cards: [],
     notes: [],
+    written: [],
   };
 }
 
@@ -58,6 +59,24 @@ const list = (instances: InstanceView[], t = en) =>
   );
 
 describe('instance list', () => {
+  it('folds the ended sessions started outside Dranops into one line', () => {
+    const shown = list([
+      view('d1', 'working', { instanceId: 'd1', ticketId: 'WEB-1' }),
+      view('x1', 'ended', { title: 'Old idea' }),
+      view('x2', 'ended', { title: 'Older idea' }),
+      view('x3', 'idle', { title: 'Still open' }),
+      view('d2', 'ended', { instanceId: 'd2', ticketId: 'WEB-2' }),
+    ]);
+    expect(shown).toContain('2 ended sessions started outside Dranops');
+    // A running one and the instances stay in their groups, before the folded line.
+    expect(shown.indexOf('Still open')).toBeLessThan(shown.indexOf('2 ended sessions'));
+    expect(shown.indexOf('WEB-2')).toBeLessThan(shown.indexOf('2 ended sessions'));
+    // Its rows are still there, under the line, to be opened.
+    expect(shown.indexOf('Old idea')).toBeGreaterThan(shown.indexOf('2 ended sessions'));
+    const fr = translator('fr');
+    expect(list([view('x1', 'ended')], fr)).toContain('1 session terminée lancée hors de Dranops');
+  });
+
   it('shows support sessions in a track of their own, named by their request', () => {
     const shown = list([
       view('d1', 'working', { instanceId: 'd1', ticketId: 'WEB-1' }),
@@ -156,6 +175,37 @@ describe('instance list', () => {
     );
   });
 
+  it('shows the notes written on the instance, and no heading without one', () => {
+    const idle = view('i1', 'idle');
+    const none = text(
+      renderToStaticMarkup(
+        <InstanceDetail instance={idle} now={NOW} t={en} onOpenTerminal={() => undefined} />,
+      ),
+    );
+    expect(none).not.toContain('Notes');
+    const shown = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={idle}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+          notes={[
+            {
+              id: 'n1',
+              at: NOW,
+              author: 'agent',
+              text: 'Done: see the report.',
+              instanceKey: 'i1',
+            },
+          ]}
+        />,
+      ),
+    );
+    expect(shown).toContain('Notes');
+    expect(shown).toContain('Agent: Done: see the report.');
+  });
+
   it('says which step of a workflow waits for the user', () => {
     const gate = view('g', 'needs-you:question', {
       ticketId: 'API-1',
@@ -178,6 +228,100 @@ describe('instance list', () => {
       <InstanceDetail instance={gate} now={NOW} t={en} onOpenTerminal={() => undefined} />,
     );
     expect(html).toContain('step review waits for your decision');
+  });
+
+  it('offers to adopt a session started outside Dranops, and to bring its window to front', () => {
+    const outside = view('x1', 'idle', { projectKey: 'WEB', focusable: true });
+    const html = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={outside}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+          tickets={[
+            {
+              id: 'WEB-1',
+              title: 'Fix the layout',
+              state: 'open',
+              projectKeys: ['WEB'],
+              source: 'local',
+              labels: [],
+              assignees: [],
+            },
+            {
+              id: 'API-1',
+              title: 'Other project',
+              state: 'open',
+              projectKeys: ['API'],
+              source: 'local',
+              labels: [],
+              assignees: [],
+            },
+            {
+              id: 'WEB-2',
+              title: 'Closed one',
+              state: 'closed',
+              projectKeys: ['WEB'],
+              source: 'local',
+              labels: [],
+              assignees: [],
+            },
+          ]}
+          onAdopt={() => undefined}
+          onFocus={() => undefined}
+        />,
+      ),
+    );
+    expect(html).toContain('Started outside Dranops');
+    expect(html).toContain('Adopt');
+    expect(html).toContain('WEB-1 Fix the layout');
+    expect(html).not.toContain('API-1');
+    expect(html).not.toContain('WEB-2');
+    expect(html).toContain('Bring its window to the front');
+    // Not offered where the window cannot be found.
+    const hidden = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={view('x1', 'idle')}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+          onAdopt={() => undefined}
+          onFocus={() => undefined}
+        />,
+      ),
+    );
+    expect(hidden).not.toContain('Bring its window to the front');
+    // Nor once the session runs in the app's own terminal: its window is this one.
+    const inApp = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={view('i1', 'idle', { instanceId: 'i1', adopted: true, focusable: true })}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+          onFocus={() => undefined}
+          sessionInApp
+        />,
+      ),
+    );
+    expect(inApp).not.toContain('Bring its window to the front');
+  });
+
+  it('says an instance was adopted', () => {
+    const html = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={view('i1', 'idle', { instanceId: 'i1', adopted: true })}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+        />,
+      ),
+    );
+    expect(html).toContain('Adopted: started outside Dranops');
+    expect(html).not.toContain('Adopt ');
   });
 
   it('lists what needs the user by the oldest wait first, whatever the reason', () => {
@@ -278,5 +422,42 @@ describe('quotas', () => {
     expect(shown).toBe(
       '5-hour window 42% used, resets in 2h 20m (read 1m ago) 7-day window reset since the last reading: usage not known (read 1h ago)',
     );
+  });
+
+  it('offers to read the quotas now, one short run of the agent, and says while it runs', () => {
+    const idle = renderToStaticMarkup(
+      <Quotas overview={overview([])} t={en} probing={false} onProbe={() => undefined} />,
+    );
+    expect(text(idle)).toContain('Read the quotas now');
+    expect(idle).toContain('title="One short run of the agent CLI, on the cheapest model"');
+    const busy = renderToStaticMarkup(
+      <Quotas overview={overview([])} t={en} probing onProbe={() => undefined} />,
+    );
+    expect(text(busy)).toContain('Reading the quotas…');
+    expect(busy).toMatch(/<button[^>]*disabled/);
+  });
+
+  it('adds the cost of today, yesterday and the last seven days, with or without quotas', () => {
+    const costs = { today: 0.75, yesterday: 2, week: 2.75 };
+    const line = 'Cost at API prices: today $0.75, yesterday $2.00, last 7 days $2.75';
+    const without = text(
+      renderToStaticMarkup(<Quotas overview={{ ...overview([]), costs }} t={en} />),
+    );
+    expect(without).toBe(
+      `No usage figures yet. They come from sessions started with Dranops. ${line}`,
+    );
+    const withQuota = text(
+      renderToStaticMarkup(
+        <Quotas
+          overview={{
+            ...overview([]),
+            costs,
+            quotas: [{ window: 'seven-day', expired: true, at: '2026-01-01T09:00:00.000Z' }],
+          }}
+          t={en}
+        />,
+      ),
+    );
+    expect(withQuota).toContain(`(read 1h ago) ${line}`);
   });
 });

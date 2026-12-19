@@ -300,7 +300,11 @@ describe('the tools of a master', () => {
       child: 'WEB-1',
       instance: 'demo-0001',
       status: 'working',
-      notes: [{ text: 'The layout test passes.', ticket: 'WEB-1' }],
+      // With the one the demo already holds on that ticket.
+      notes: [
+        { text: 'The layout test passes.', ticket: 'WEB-1' },
+        { text: 'The button overflows below 360 px: its label has to wrap.', ticket: 'WEB-1' },
+      ],
     });
     expect(await ask('child_detail', { child: 'API-1' }, 'demo-0007')).toEqual({
       text: 'API-1 is not a child of this master: its children are WEB-1 and WEB-2.',
@@ -318,7 +322,7 @@ describe('the tools of a master', () => {
     expect(answer.text).toBe(
       'Noted for WEB-2: it reaches its session when the session is not working.',
     );
-    expect(await source.notes()).toEqual([
+    expect((await source.notes()).filter((n) => n.id === 'note-1')).toEqual([
       {
         id: 'note-1',
         createdAt: '2026-01-01T10:00:00.000Z',

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +83,59 @@ describe('status-line script', () => {
       fiveHour: { used: 58, resetsAt: 1 },
     });
     expect(readdirSync(path.join(data, 'status'))).toEqual([`${SESSION}.json`]);
+  });
+
+  describe('cost ledger', () => {
+    const file = () => path.join(data, 'costs', `${SESSION}.json`);
+    const ledger = () =>
+      JSON.parse(readFileSync(file(), 'utf8')) as {
+        instance?: string;
+        marks: { ts: string; costUsd: number }[];
+      };
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const seed = (marks: { ts: string; costUsd: number }[]) => {
+      mkdirSync(path.dirname(file()), { recursive: true });
+      writeFileSync(file(), JSON.stringify({ session: SESSION, instance: 'inst-1', marks }));
+    };
+
+    it('starts with the running cost and the instance', () => {
+      run('status-line.mjs', status);
+      const kept = ledger();
+      expect(kept.instance).toBe('inst-1');
+      expect(kept.marks.map((m) => m.costUsd)).toEqual([0.5]);
+      expect(readdirSync(path.join(data, 'costs'))).toEqual([`${SESSION}.json`]);
+    });
+
+    it('keeps a mark a quarter of an hour after the one before the last', () => {
+      seed([
+        { ts: ago(40), costUsd: 0.1 },
+        { ts: ago(20), costUsd: 0.2 },
+      ]);
+      run('status-line.mjs', status);
+      expect(ledger().marks.map((m) => m.costUsd)).toEqual([0.1, 0.2, 0.5]);
+    });
+
+    it('moves the last mark forward within the quarter of an hour', () => {
+      const first = ago(10);
+      seed([
+        { ts: first, costUsd: 0.1 },
+        { ts: ago(5), costUsd: 0.2 },
+      ]);
+      run('status-line.mjs', status);
+      const marks = ledger().marks;
+      expect(marks.map((m) => m.costUsd)).toEqual([0.1, 0.5]);
+      expect(marks[0]?.ts).toBe(first);
+    });
+
+    it('writes nothing when the cost did not change, or is not given', () => {
+      const marks = [{ ts: ago(30), costUsd: 0.5 }];
+      seed(marks);
+      run('status-line.mjs', status);
+      expect(ledger().marks).toEqual(marks);
+      rmSync(file());
+      run('status-line.mjs', JSON.stringify({ session_id: SESSION }));
+      expect(() => readFileSync(file())).toThrow();
+    });
   });
 
   it("shows the user's own line unchanged, fed with the same input", () => {

@@ -3,33 +3,62 @@
 
 import { randomUUID } from 'node:crypto';
 import { watch, mkdirSync, type FSWatcher } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import os from 'node:os';
 
 import {
+  addEntry,
+  DAY_PATTERN,
+  DROP_EDGES,
+  JOURNAL_ENTRY_KINDS,
   LANGUAGES,
   instancesSpec,
+  tickEntry,
   layoutsSpec,
+  windowsSpec,
   parseEnvironment,
   resultLine,
+  DEFAULT_APPEARANCE,
+  parseColourScheme,
+  THEMES,
   type AlertMemory,
   type Language,
 } from '@dranops/core';
 import {
   FileStore,
   findAgentExecutable,
+  localDay,
   resolveDataDir,
   runningDistros,
   toolEndpoint,
 } from '@dranops/node';
-import { app, BrowserWindow, clipboard, Menu, Notification, utilityProcess } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  Menu,
+  nativeTheme,
+  Notification,
+  screen,
+  utilityProcess,
+} from 'electron';
 
-import type { InstanceView, Outcome, Overview } from '../shared/contract.js';
+import {
+  VIEW_WINDOW_KEY,
+  type InstanceTerminals,
+  type InstanceView,
+  type Outcome,
+  type Overview,
+  type WorkspaceView,
+} from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
-import { dueNotifications, notificationText, seenDue } from './attention.js';
+import { dueNotifications, notificationOptions, notificationText, seenDue } from './attention.js';
 import { runCli, runCliOutput } from './cli-runner.js';
+import { DEMO_CHECKS, parseSetupOutput, quotaProbeArgs } from './setup-view.js';
 import { cleanDraft } from './agent-drafts.js';
 import { cleanChoice, templateArgs } from './launch-choice.js';
 import { CommandRuns } from './command-runs.js';
@@ -72,7 +101,9 @@ import { runViews } from './service-views.js';
 import { ServiceRunner } from './services.js';
 import { demoTerminals, type Terminals } from './terminals.js';
 import { Workspace, type WorkspaceDeps } from './workspace.js';
-import { failedOverview, longestWait } from './views.js';
+import { DetachedWindows } from './detached-windows.js';
+import { journalView } from './journal-view.js';
+import { failedOverview, longestWait, quotaProbeDue } from './views.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const demo = process.argv.includes('--demo') || process.env.DRANOPS_DEMO === '1';
@@ -120,7 +151,7 @@ function start(): void {
     .join(here, '..', 'cli', 'bin.mjs')
     .replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
   const source: Source = demo
-    ? demoSource()
+    ? demoSource(Date.now, { firstRun: process.env.DRANOPS_DEMO_FIRST_RUN === '1' })
     : realSource({
         dataDir,
         terminal: { cli, dataDir, dataDirFromEnv: process.env.DRANOPS_DATA_DIR !== undefined },
@@ -139,6 +170,25 @@ function start(): void {
       });
 
   let win: BrowserWindow | undefined;
+  /** What every window of the app sees: terminals' output, the workspace, the overview. */
+  const pushAll = <K extends Parameters<typeof push>[1]>(
+    channel: K,
+    payload: Parameters<typeof push<K>>[2],
+  ): void => {
+    for (const w of BrowserWindow.getAllWindows()) push(w.webContents, channel, payload);
+  };
+  // Set once the main window exists; the workspace's view shows what it put aside.
+  let detached: DetachedWindows | undefined;
+  const withDetached = (view: WorkspaceView): WorkspaceView => {
+    if (!detached) return view;
+    const instances: Record<string, InstanceTerminals> = {};
+    for (const [key, terminals] of Object.entries(view.instances)) {
+      const panes = detached.panes(key);
+      instances[key] = panes.length > 0 ? { ...terminals, detached: panes } : terminals;
+    }
+    const views = detached.panes(VIEW_WINDOW_KEY);
+    return { ...view, instances, ...(views.length > 0 ? { views } : {}) };
+  };
   const scripted = demo
     ? demoTerminals((event) => {
         terminalEvent(event);
@@ -236,7 +286,7 @@ function start(): void {
     newId: () => randomUUID(),
     timers,
     push: (view) => {
-      push(win?.webContents, 'workspace:update', view);
+      pushAll('workspace:update', withDetached(view));
     },
     notice: (message) => {
       push(win?.webContents, 'workspace:notice', message);
@@ -285,18 +335,23 @@ function start(): void {
     services: () => source.services(),
     now: () => new Date().toISOString(),
     push: (runs) => {
-      push(win?.webContents, 'services:update', runViews(runs));
+      pushAll('services:update', runViews(runs));
     },
     notify: (service, reason) => {
       if (!Notification.isSupported()) return;
       const tr = t();
-      const notification = new Notification({
-        title: 'Dranops',
-        body: tr('service.failing', {
-          name: service.name,
-          reason: tr(`health.${reason.code}`, reason.params),
-        }),
-      });
+      const notification = new Notification(
+        notificationOptions(
+          {
+            title: 'Dranops',
+            body: tr('service.failing', {
+              name: service.name,
+              reason: tr(`health.${reason.code}`, reason.params),
+            }),
+          },
+          latest?.appearance,
+        ),
+      );
       shown.add(notification);
       notification.on('click', showWindow);
       notification.on('close', () => shown.delete(notification));
@@ -318,17 +373,17 @@ function start(): void {
   function terminalEvent(event: HostEvent): void {
     if (services.terminalEvent(event)) {
       if (event.type === 'data') {
-        push(win?.webContents, 'terminal:data', { id: event.id, data: event.data, seq: event.seq });
+        pushAll('terminal:data', { id: event.id, data: event.data, seq: event.seq });
       } else {
-        push(win?.webContents, 'terminal:exit', { id: event.id, code: event.code });
+        pushAll('terminal:exit', { id: event.id, code: event.code });
       }
       return;
     }
     workspace.terminalEvent(event);
     if (event.type === 'data') {
-      push(win?.webContents, 'terminal:data', { id: event.id, data: event.data, seq: event.seq });
+      pushAll('terminal:data', { id: event.id, data: event.data, seq: event.seq });
     } else {
-      push(win?.webContents, 'terminal:exit', { id: event.id, code: event.code });
+      pushAll('terminal:exit', { id: event.id, code: event.code });
     }
   }
   let latest: Overview | undefined;
@@ -360,7 +415,7 @@ function start(): void {
   function notify(instance: InstanceView): void {
     if (!Notification.isSupported()) return;
     const text = notificationText(instance, t());
-    const notification = new Notification({ title: text.title, body: text.body });
+    const notification = new Notification(notificationOptions(text, latest?.appearance));
     shown.add(notification);
     notification.on('click', () => {
       focusInstance(instance.key);
@@ -368,6 +423,15 @@ function start(): void {
     notification.on('close', () => shown.delete(notification));
     notification.show();
   }
+
+  /** The theme follows the settings, in every window: they read the system's colour scheme. */
+  function applyAppearance(): void {
+    const theme = latest?.appearance?.theme ?? 'system';
+    if (nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme;
+  }
+
+  /** When the scheduled quota probe last ran, whatever came of it. */
+  let lastProbe: string | undefined;
 
   async function pass(): Promise<void> {
     try {
@@ -388,12 +452,27 @@ function start(): void {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       latest = failedOverview(latest, reason, { now: new Date().toISOString(), demo, pseudo });
-      push(win?.webContents, 'overview:update', latest);
+      pushAll('overview:update', latest);
       firstPass?.();
       return;
     }
-    push(win?.webContents, 'overview:update', latest);
+    applyAppearance();
+    pushAll('overview:update', latest);
     firstPass?.();
+    if (!demo && quotaProbeDue(latest, lastProbe)) {
+      lastProbe = latest.now;
+      // In the background: the command line is the probe's own process.
+      void (async () => {
+        found.node ??= await findAgentExecutable('node', []);
+        const access = {
+          node: found.node,
+          cli,
+          ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+        };
+        await runCli(access, ['usage', '--probe'], 150_000);
+        scheduler.trigger();
+      })();
+    }
     const instances = latest.instances;
     workspaceReady ??= (async () => {
       found.node = await findAgentExecutable('node', []);
@@ -453,7 +532,9 @@ function start(): void {
       (i) => i.instanceId !== undefined && i.instanceId === caller.instanceId,
     );
     const title = [instance?.ticketId, instance?.title].filter((x) => x !== undefined).join(' · ');
-    const notification = new Notification({ title: title || 'Dranops', body: message });
+    const notification = new Notification(
+      notificationOptions({ title: title || 'Dranops', body: message }, latest?.appearance),
+    );
     shown.add(notification);
     notification.on('click', () => {
       if (instance) focusInstance(instance.key);
@@ -539,6 +620,11 @@ function start(): void {
   }
 
   const unknown = (): Outcome => ({ ok: false, error: { key: 'error.gone' } });
+  /** A setting saved: the next pass shows it everywhere. */
+  const afterSettings = (outcome: Outcome): Outcome => {
+    scheduler.trigger();
+    return outcome;
+  };
   const workflowCtx = {
     source,
     newId: (prefix: string) => `${prefix}-${randomUUID().slice(0, 8)}`,
@@ -569,6 +655,20 @@ function start(): void {
     'instance:open-terminal': (key) => {
       const instance = latest?.instances.find((i) => i.key === key);
       return instance ? source.openTerminal(instance) : unknown();
+    },
+    'session:adopt': async (key, ticketId) => {
+      const row = latest?.instances.find((i) => i.key === key);
+      if (!row || row.instanceId !== undefined) return unknown();
+      const outcome = await source.adoptSession(
+        row.sessionId,
+        typeof ticketId === 'string' ? ticketId : undefined,
+      );
+      scheduler.trigger();
+      return outcome;
+    },
+    'session:focus': (key) => {
+      const row = latest?.instances.find((i) => i.key === key);
+      return row?.focusable === true ? source.focusSession(row.sessionId) : unknown();
     },
     'instance:longest-wait': () => jumpToLongestWait(),
     'tickets:filter': async (scope, text) => {
@@ -632,7 +732,7 @@ function start(): void {
     'workspace:get': async () => {
       await ready;
       await workspaceReady;
-      return workspace.view();
+      return withDetached(workspace.view());
     },
     'instance:launch': (choice) => workspace.launch(cleanChoice(choice)),
     'launch:preview': (choice) => source.previewStart(cleanChoice(choice)),
@@ -803,8 +903,43 @@ function start(): void {
       workspace.show(key, tab);
       return undefined;
     },
-    'layout:pin': (key, shellId) => {
-      workspace.pin(key, typeof shellId === 'string' ? shellId : undefined);
+    // What the window sends is checked: it is not trusted.
+    'layout:place': (key, pane, target, edge) => {
+      if (typeof key !== 'string' || typeof pane !== 'string' || typeof target !== 'string') {
+        return undefined;
+      }
+      if (!(DROP_EDGES as readonly string[]).includes(edge)) return undefined;
+      workspace.place(key, pane, target, edge);
+      return undefined;
+    },
+    'window:detach': (key, pane) => {
+      if (typeof key === 'string' && typeof pane === 'string') detached?.detach(key, pane);
+      return undefined;
+    },
+    'window:bring-back': (key, pane) => {
+      if (typeof key === 'string' && typeof pane === 'string') detached?.bringBack(key, pane);
+      return undefined;
+    },
+    'window:show-instance': (key) => {
+      if (typeof key === 'string') focusInstance(key);
+      return undefined;
+    },
+    'layout:unplace': (key, pane) => {
+      if (typeof key === 'string' && typeof pane === 'string') workspace.unplace(key, pane);
+      return undefined;
+    },
+    'layout:resize': (key, path, index, delta) => {
+      const steps: unknown = path;
+      if (
+        typeof key !== 'string' ||
+        !Array.isArray(steps) ||
+        !steps.every((n) => Number.isInteger(n) && (n as number) >= 0) ||
+        !Number.isInteger(index) ||
+        !Number.isFinite(delta)
+      ) {
+        return undefined;
+      }
+      workspace.resize(key, steps as number[], index, delta);
       return undefined;
     },
     'launch:dismiss': (instanceId) => {
@@ -830,13 +965,131 @@ function start(): void {
       scheduler.trigger();
       return outcome;
     },
+    'journal:get': async (day) => {
+      const today = localDay(new Date().toISOString());
+      const wanted = typeof day === 'string' && DAY_PATTERN.test(day) ? day : today;
+      const instances = latest?.instances ?? [];
+      const needsYou = instances.flatMap((v) =>
+        v.instanceId !== undefined && (v.status.startsWith('needs-you') || v.status === 'blocked')
+          ? [v.instanceId]
+          : [],
+      );
+      return journalView(await source.journal(wanted, today, needsYou), instances, today);
+    },
+    'journal:add': (kind, text, day) => {
+      // What the window sends is checked: it is not trusted.
+      if (!(JOURNAL_ENTRY_KINDS as readonly string[]).includes(kind)) return unknown();
+      if (typeof text !== 'string' || typeof day !== 'string') return unknown();
+      const entry = { id: randomUUID(), day, kind, text, createdAt: new Date().toISOString() };
+      return source.writeJournal((entries) => addEntry(entries, entry));
+    },
+    'journal:tick': (id) => {
+      if (typeof id !== 'string') return unknown();
+      return source.writeJournal((entries) => tickEntry(entries, id, new Date().toISOString()));
+    },
+    'quotas:probe': async () => {
+      if (demo) return { ok: false, error: { key: 'error.demo' } };
+      // The command line is the disposable process the probe runs in.
+      const outcome = await runCli(
+        {
+          node: found.node,
+          cli,
+          ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+        },
+        ['usage', '--probe'],
+        150_000,
+      );
+      scheduler.trigger();
+      return outcome;
+    },
+    'setup:check': async () => {
+      if (demo) return { ok: true, checks: [...DEMO_CHECKS] };
+      const result = await runCliOutput(
+        {
+          node: found.node,
+          cli,
+          ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+        },
+        ['doctor', '--json'],
+      );
+      return result.ok ? parseSetupOutput(result.out) : { ok: false, error: result.error };
+    },
+    'settings:appearance': async (appearance) => {
+      // Only what the window may set, checked as the settings file would be.
+      const given: unknown = appearance;
+      if (typeof given !== 'object' || given === null) return unknown();
+      if (!THEMES.includes(appearance.theme)) return unknown();
+      const scheme =
+        appearance.scheme !== undefined
+          ? parseColourScheme(JSON.stringify(appearance.scheme))
+          : undefined;
+      if (scheme !== undefined && !scheme.ok) return unknown();
+      return afterSettings(
+        await source.setAppearance({
+          theme: appearance.theme,
+          ...(scheme?.ok ? { scheme: scheme.value } : {}),
+          ...(typeof appearance.sound === 'boolean' ? { sound: appearance.sound } : {}),
+        }),
+      );
+    },
+    'settings:import-scheme': async () => {
+      const chosen = await dialog.showOpenDialog({
+        properties: ['openFile'],
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      });
+      const file = chosen.filePaths[0];
+      if (chosen.canceled || file === undefined) return { ok: true };
+      let text: string;
+      try {
+        text = await readFile(file, 'utf8');
+      } catch (error) {
+        return { ok: false, error: { key: 'error.scheme', params: { reason: String(error) } } };
+      }
+      const scheme = parseColourScheme(text);
+      if (!scheme.ok)
+        return { ok: false, error: { key: 'error.scheme', params: { reason: scheme.error } } };
+      const appearance = latest?.appearance ?? DEFAULT_APPEARANCE;
+      return afterSettings(await source.setAppearance({ ...appearance, scheme: scheme.value }));
+    },
+    'settings:welcome-dismissed': async () => afterSettings(await source.dismissWelcome()),
+    'settings:quota-probe': async (minutes) => {
+      if (demo) return { ok: false, error: { key: 'error.demo' } };
+      const args = quotaProbeArgs(minutes);
+      if (args === undefined) return unknown();
+      return afterSettings(
+        await runCli(
+          {
+            node: found.node,
+            cli,
+            ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+          },
+          args,
+        ),
+      );
+    },
+    'project:add': async () => {
+      if (demo) return { ok: false, error: { key: 'error.demo' } };
+      const chosen = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+      const folder = chosen.filePaths[0];
+      if (chosen.canceled || folder === undefined) return { ok: true };
+      return afterSettings(
+        await runCli(
+          {
+            node: found.node,
+            cli,
+            ...(chosenDataDir !== undefined ? { dataDir: chosenDataDir } : {}),
+          },
+          ['project', 'add', folder],
+        ),
+      );
+    },
     'settings:language': async (next) => {
       if (!LANGUAGES.includes(next)) return unknown();
       const outcome = await source.setLanguage(next);
       if (outcome.ok && latest) {
         latest = { ...latest, language: next };
         buildMenu();
-        push(win?.webContents, 'overview:update', latest);
+        pushAll('overview:update', latest);
       }
       scheduler.trigger();
       return outcome;
@@ -856,6 +1109,8 @@ function start(): void {
     if (leaving) return;
     event.preventDefault();
     leaving = true;
+    // The windows still open are kept for the next start, not brought back.
+    const places = detached?.leave() ?? Promise.resolve();
     clearInterval(tails);
     scheduler.stop();
     services.stopChecks();
@@ -864,6 +1119,7 @@ function start(): void {
       .saveTails()
       .then(() => workspace.flush())
       .catch(() => undefined)
+      .then(() => places)
       .finally(() => {
         terminals.shutdown();
         void tools?.close();
@@ -871,6 +1127,35 @@ function start(): void {
         app.quit();
       });
   });
+
+  const webPreferences = {
+    preload: path.join(here, '..', 'preload', 'preload.cjs'),
+    contextIsolation: true,
+    sandbox: true,
+    nodeIntegration: false,
+  };
+  const page = path.join(here, '..', 'renderer', 'index.html');
+  /** Every window shows Dranops' own page only. */
+  const ownPageOnly = (w: BrowserWindow) => {
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.webContents.on('will-navigate', (event) => {
+      event.preventDefault();
+    });
+  };
+  const handle = (w: BrowserWindow) => ({
+    bounds: () => w.getBounds(),
+    setBounds: (bounds: Electron.Rectangle) => {
+      w.setBounds(bounds);
+    },
+    focus: () => {
+      if (w.isMinimized()) w.restore();
+      w.focus();
+    },
+    close: () => {
+      if (!w.isDestroyed()) w.close();
+    },
+  });
+  let windowLayouts: import('@dranops/core').ScreenLayout[] = [];
 
   void app.whenReady().then(() => {
     win = new BrowserWindow({
@@ -880,23 +1165,73 @@ function start(): void {
       minHeight: 560,
       show: false,
       title: 'Dranops',
-      webPreferences: {
-        preload: path.join(here, '..', 'preload', 'preload.cjs'),
-        contextIsolation: true,
-        sandbox: true,
-        nodeIntegration: false,
+      webPreferences,
+    });
+    ownPageOnly(win);
+    const main = win;
+    detached = new DetachedWindows({
+      open: (target, bounds, events) => {
+        const w = new BrowserWindow({
+          ...(bounds ?? { width: 900, height: 600 }),
+          minWidth: 360,
+          minHeight: 200,
+          title: 'Dranops',
+          webPreferences,
+        });
+        ownPageOnly(w);
+        w.on('moved', () => {
+          events.moved();
+        });
+        w.on('resized', () => {
+          events.moved();
+        });
+        w.on('closed', () => {
+          events.closed();
+        });
+        void w.loadFile(page, { query: { detached: target.key, pane: target.pane } });
+        return handle(w);
+      },
+      screens: () => screen.getAllDisplays().map((d) => d.workArea),
+      displays: () => screen.getAllDisplays().map((d) => d.bounds),
+      main: () => (main.isDestroyed() ? undefined : handle(main)),
+      read: async () => {
+        if (demo) return windowLayouts;
+        const result = await layoutStore.load(windowsSpec);
+        return result.ok ? result.value : [];
+      },
+      write: (layouts) => {
+        windowLayouts = layouts;
+        if (demo) return undefined;
+        return layoutStore
+          .update(windowsSpec, () => layouts)
+          .then(() => undefined)
+          .catch(() => undefined);
+      },
+      changed: () => {
+        pushAll('workspace:update', withDetached(workspace.view()));
       },
     });
-    // The window shows Dranops' own page only.
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    win.webContents.on('will-navigate', (event) => {
-      event.preventDefault();
+    main.on('moved', () => detached?.moved());
+    main.on('resized', () => detached?.moved());
+    // Closing the main window quits, its detached terminals with it: they come back next time.
+    main.on('close', () => {
+      if (!leaving) app.quit();
     });
+    const screensChanged = () => detached?.screensChanged();
+    screen.on('display-added', screensChanged);
+    screen.on('display-removed', screensChanged);
+    screen.on('display-metrics-changed', screensChanged);
+    // The detached terminals of last time, once the workspace knows the instances.
+    void ready
+      .then(() => workspaceReady)
+      .then(() =>
+        detached?.start((key) => key === VIEW_WINDOW_KEY || key in workspace.view().instances),
+      );
     win.on('focus', () => {
       scheduler.trigger();
     });
     win.once('ready-to-show', () => win?.show());
-    void win.loadFile(path.join(here, '..', 'renderer', 'index.html'));
+    void win.loadFile(page);
     buildMenu();
     watchFolders();
     scheduler.start();

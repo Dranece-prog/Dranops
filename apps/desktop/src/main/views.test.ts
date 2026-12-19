@@ -9,15 +9,19 @@ import {
 } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
-import type { InstanceView, Overview } from '../shared/contract.js';
+import type { InstanceView, Overview, TicketView } from '../shared/contract.js';
 import {
   cardViews,
   failedOverview,
   instanceView,
   listedRows,
   longestWait,
+  noteViews,
+  rememberOutside,
   stoppedDistroNotes,
   wantedSessions,
+  quotaProbeDue,
+  withCosts,
   withFeatures,
 } from './views.js';
 
@@ -135,6 +139,35 @@ describe('instanceView', () => {
     expect(rows.map((r) => instanceView(r).branch)).toEqual(['main', undefined]);
     expect(rows.map((r) => instanceView(r).key)).toEqual(['x', 'y']);
   });
+
+  it('says an instance was adopted, and whether its window can be brought to front', () => {
+    const rows = sessionRows(
+      [
+        facts('s-i1', { alive: true, pids: [42] }),
+        facts('outside', { alive: true, pids: [43] }),
+        facts('in-wsl', { alive: true, pids: [44], environment: wsl('Ubuntu') }),
+        facts('gone', { pids: [] }),
+      ],
+      [project],
+      [],
+      NOW,
+      rules,
+      [instance('i1', { adopted: true })],
+    );
+    const views = new Map(rows.map((r) => [r.facts.sessionId, instanceView(r, { focus: true })]));
+    expect(views.get('s-i1')).toMatchObject({ adopted: true, focusable: true });
+    expect(views.get('outside')?.focusable).toBe(true);
+    expect(views.get('outside')?.adopted).toBeUndefined();
+    expect(views.get('in-wsl')?.focusable).toBeUndefined();
+    expect(views.get('gone')?.focusable).toBeUndefined();
+    // Where the system cannot bring a window to front, nothing offers it.
+    expect(rows.map((r) => instanceView(r).focusable)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
 });
 
 describe('listedRows', () => {
@@ -153,6 +186,41 @@ describe('listedRows', () => {
         .sort(),
     ).toEqual(['free-live', 's-a']);
     expect(wantedSessions([instance('a'), instance('b', { state: 'archived' })])).toEqual(['s-a']);
+  });
+
+  it('keeps the ended sessions started outside Dranops that the app saw running', () => {
+    const rows = sessionRows([facts('seen'), facts('never')], [project], [], NOW, rules);
+    expect(listedRows(rows, new Set(['seen'])).map((r) => r.facts.sessionId)).toEqual(['seen']);
+  });
+});
+
+describe('rememberOutside', () => {
+  const later = (hours: number) => new Date(Date.parse(NOW) + hours * 3600_000).toISOString();
+
+  it('remembers the sessions seen running that belong to no instance, for a day', () => {
+    const seen = rememberOutside(
+      new Map(),
+      [facts('outside', { alive: true }), facts('s-a', { alive: true }), facts('ended')],
+      [instance('a')],
+      NOW,
+    );
+    expect([...seen]).toEqual([['outside', NOW]]);
+    // Still running an hour later: seen again then.
+    const again = rememberOutside(seen, [facts('outside', { alive: true })], [], later(1));
+    expect([...again]).toEqual([['outside', later(1)]]);
+    // Ended: kept a day after it was last seen running, then forgotten.
+    expect([...rememberOutside(again, [facts('outside')], [], later(24))]).toEqual([
+      ['outside', later(1)],
+    ]);
+    expect([...rememberOutside(again, [facts('outside')], [], later(25.5))]).toEqual([]);
+  });
+
+  it('forgets a session once an instance adopted it', () => {
+    const seen = new Map([['outside', NOW]]);
+    const adopted = instance('a', { sessionIds: ['outside'], adopted: true });
+    expect([...rememberOutside(seen, [facts('outside', { alive: true })], [adopted], NOW)]).toEqual(
+      [],
+    );
   });
 });
 
@@ -214,6 +282,7 @@ describe('failedOverview', () => {
       quotas: [],
       cards: [],
       notes: [],
+      written: [],
     };
     expect(failedOverview(previous, 'projects.json is not valid JSON', flags)).toEqual({
       ...previous,
@@ -237,6 +306,7 @@ describe('failedOverview', () => {
       quotas: [],
       cards: [],
       notes: [],
+      written: [],
       error: { key: 'error.pass', params: { reason: 'the store is locked' } },
     });
   });
@@ -380,6 +450,70 @@ describe('withFeatures', () => {
   });
 });
 
+describe('noteViews', () => {
+  const listed: InstanceView[] = [
+    { key: 'i1', sessionId: 's1', instanceId: 'i1', environment: 'host', status: 'idle' },
+  ];
+  const known = [{ id: 'WEB-1' }];
+  const note = (id: string, createdAt: string, extra: object) => ({
+    id,
+    createdAt,
+    text: `Note ${id}`,
+    author: 'agent' as const,
+    ...extra,
+  });
+
+  it('gives the notes that lead somewhere, newest first, with where each is', () => {
+    const views = noteViews(
+      [
+        note('n1', '2026-01-01T08:00:00.000Z', { instanceId: 'i1', ticket: 'WEB-1' }),
+        note('n2', '2026-01-01T09:00:00.000Z', { ticket: 'WEB-1', author: 'user' }),
+        note('n3', '2026-01-01T07:00:00.000Z', { instanceId: 'i1' }),
+      ],
+      listed,
+      known,
+    );
+    expect(views).toEqual([
+      {
+        id: 'n2',
+        at: '2026-01-01T09:00:00.000Z',
+        author: 'user',
+        text: 'Note n2',
+        ticketId: 'WEB-1',
+      },
+      {
+        id: 'n1',
+        at: '2026-01-01T08:00:00.000Z',
+        author: 'agent',
+        text: 'Note n1',
+        instanceKey: 'i1',
+        ticketId: 'WEB-1',
+      },
+      {
+        id: 'n3',
+        at: '2026-01-01T07:00:00.000Z',
+        author: 'agent',
+        text: 'Note n3',
+        instanceKey: 'i1',
+      },
+    ]);
+  });
+
+  it('leaves out a note whose instance is not listed and whose ticket is not known', () => {
+    const views = noteViews(
+      [
+        note('n1', NOW, { instanceId: 'gone' }),
+        note('n2', NOW, { ticket: 'OLD-9' }),
+        note('n3', NOW, { instanceId: 'gone', ticket: 'WEB-1' }),
+      ],
+      listed,
+      known,
+    );
+    expect(views.map((n) => n.id)).toEqual(['n3']);
+    expect(views[0]?.instanceKey).toBeUndefined();
+  });
+});
+
 describe('cardViews, from a session that coordinates', () => {
   it('names its role, never its raw id, when it has no ticket or title', () => {
     const orchestrator: InstanceView = {
@@ -402,5 +536,100 @@ describe('cardViews, from a session that coordinates', () => {
     const view = cardViews([card], [orchestrator])[0];
     expect(view).toMatchObject({ fromKey: 'o1', fromRole: 'orchestrator' });
     expect(view?.from).toBeUndefined();
+  });
+});
+
+describe('withCosts', () => {
+  const ledger = (session: string, instanceId: string, ts: string, costUsd: number) => ({
+    session,
+    instance: instanceId,
+    marks: [{ ts, costUsd }],
+  });
+  const view = (id: string, extra: Partial<InstanceView> = {}): InstanceView => ({
+    key: id,
+    instanceId: id,
+    sessionId: `s-${id}`,
+    environment: 'host',
+    status: 'idle',
+    ...extra,
+  });
+  const ticketView = (id: string): TicketView => ({
+    id,
+    title: id,
+    state: 'open',
+    projectKeys: ['WEB'],
+    source: 'local',
+    labels: [],
+    assignees: [],
+  });
+  const records = [
+    instance('dev', { ticket: { source: 'local', id: 'WEB-1' } }),
+    instance('m', {
+      role: 'master',
+      projectIds: [],
+      feature: { name: 'Export', tickets: [], children: ['dev'] },
+    }),
+  ];
+  const utcDay = (iso: string) => iso.slice(0, 10);
+
+  it("gives each instance every session's cost, each ticket and feature its own, and the days", () => {
+    const shown = withCosts(
+      {
+        instances: [
+          view('dev', { costUsd: 0.5 }),
+          view('m', {
+            feature: { name: 'Export', tickets: [], status: 'working', children: [] },
+          }),
+        ],
+        tickets: [ticketView('WEB-1'), ticketView('WEB-2')],
+      },
+      [
+        ledger('s-old', 'dev', '2025-12-31T09:00:00.000Z', 2),
+        ledger('s-dev', 'dev', '2026-01-01T09:00:00.000Z', 0.5),
+        ledger('s-m', 'm', '2026-01-01T08:00:00.000Z', 0.25),
+      ],
+      records,
+      utcDay,
+      NOW,
+    );
+    expect(shown.instances.map((v) => v.costUsd)).toEqual([2.5, 0.25]);
+    expect(shown.instances[1]?.feature?.costUsd).toBe(2.75);
+    expect(shown.tickets.map((t) => t.costUsd)).toEqual([2.5, undefined]);
+    expect(shown.costs).toEqual({ today: 0.75, yesterday: 2, week: 2.75 });
+  });
+
+  it('keeps the figures it had when no cost was recorded', () => {
+    const shown = withCosts(
+      { instances: [view('dev', { costUsd: 0.5 })], tickets: [ticketView('WEB-1')] },
+      [],
+      records,
+      utcDay,
+      NOW,
+    );
+    expect(shown.instances[0]?.costUsd).toBe(0.5);
+    expect(shown.tickets[0]?.costUsd).toBeUndefined();
+    expect(shown.costs).toBeUndefined();
+  });
+});
+
+describe('quotaProbeDue', () => {
+  const quota = (minutesAgo: number) => ({
+    window: 'five-hour' as const,
+    used: 10,
+    expired: false,
+    at: new Date(Date.parse(NOW) - minutesAgo * 60_000).toISOString(),
+  });
+
+  it('runs the scheduled probe only when the user set one and no reading is newer', () => {
+    expect(quotaProbeDue({ now: NOW, quotas: [] }, undefined)).toBe(false);
+    expect(quotaProbeDue({ now: NOW, quotas: [], quotaProbeMinutes: 60 }, undefined)).toBe(true);
+    expect(quotaProbeDue({ now: NOW, quotas: [quota(20)], quotaProbeMinutes: 60 }, undefined)).toBe(
+      false,
+    );
+    expect(quotaProbeDue({ now: NOW, quotas: [quota(90)], quotaProbeMinutes: 60 }, undefined)).toBe(
+      true,
+    );
+    const tried = new Date(Date.parse(NOW) - 10 * 60_000).toISOString();
+    expect(quotaProbeDue({ now: NOW, quotas: [], quotaProbeMinutes: 60 }, tried)).toBe(false);
   });
 });

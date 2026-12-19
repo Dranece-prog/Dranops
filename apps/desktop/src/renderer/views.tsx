@@ -1,9 +1,17 @@
 // What the window displays, as pure components: given the overview and a
 // translator they render the same text every time, so tests read that text.
 
-import type { ReactNode } from 'react';
+import { instancePane } from '@dranops/core';
+import { useState, type ReactNode } from 'react';
 
-import type { InstanceView, Message, Overview, QuotaView } from '../shared/contract.js';
+import type {
+  InstanceView,
+  Message,
+  NoteView,
+  Overview,
+  QuotaView,
+  TicketView,
+} from '../shared/contract.js';
 import {
   formatAge,
   formatCost,
@@ -16,10 +24,34 @@ import {
   STATUS_KEY,
 } from '../shared/format.js';
 import type { Translate } from '../shared/i18n.js';
+import { PANE_DRAG_TYPE } from './layout-view.js';
 
 /** Text that comes from the user's data, not from the translation files. */
 export function Data({ children }: { readonly children: ReactNode }) {
   return <span data-data="">{children}</span>;
+}
+
+/** The notes written on a ticket or an instance, newest first; nothing without one. */
+export function NoteList({
+  notes,
+  t,
+}: {
+  readonly notes: readonly NoteView[];
+  readonly t: Translate;
+}) {
+  if (notes.length === 0) return null;
+  return (
+    <>
+      <h3>{t('notes.title')}</h3>
+      <ul className="note-list">
+        {notes.map((n) => (
+          <li key={n.id}>
+            {t(n.author === 'agent' ? 'notes.agent' : 'notes.user')} <Data>{n.text}</Data>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 }
 
 export function MessageText({ message, t }: { readonly message: Message; readonly t: Translate }) {
@@ -63,6 +95,13 @@ export function InstanceRow({
         className={selected ? 'row selected' : 'row'}
         data-key={instance.key}
         aria-current={selected ? 'true' : undefined}
+        // Dropped on an edge of a pane, it shows this instance's session there.
+        draggable={instance.instanceId !== undefined}
+        onDragStart={(event) => {
+          if (instance.instanceId === undefined) return;
+          event.dataTransfer.setData(PANE_DRAG_TYPE, instancePane(instance.instanceId));
+          event.dataTransfer.effectAllowed = 'move';
+        }}
         onClick={() => {
           onSelect(instance.key);
         }}
@@ -140,9 +179,13 @@ export function InstanceList({
       onSelect={onSelect}
     />
   );
+  // Ended sessions started outside Dranops are kept to be adopted, folded on one line.
+  const endedOutside = (i: InstanceView) => i.instanceId === undefined && i.status === 'ended';
+  const folded = overview.instances.filter(endedOutside);
+  const listed = overview.instances.filter((i) => !endedOutside(i));
   // Support has a track of its own, apart from development: the one needing the user first.
-  const support = overview.instances.filter((i) => i.role === 'support');
-  const development = overview.instances.filter((i) => i.role !== 'support');
+  const support = listed.filter((i) => i.role === 'support');
+  const development = listed.filter((i) => i.role !== 'support');
   return (
     <>
       {grouped(development).map(({ group, instances }) => (
@@ -161,6 +204,16 @@ export function InstanceList({
           <ul>{grouped(support).flatMap(({ instances }) => instances.map(row))}</ul>
         </section>
       )}
+      {folded.length > 0 && (
+        <details className="group group-outside" open={folded.some((i) => i.key === selected)}>
+          <summary>
+            {folded.length === 1
+              ? t('instances.outside-ended-one')
+              : t('instances.outside-ended-many', { count: folded.length })}
+          </summary>
+          <ul>{folded.map(row)}</ul>
+        </details>
+      )}
     </>
   );
 }
@@ -174,16 +227,81 @@ function Field({ label, children }: { readonly label: string; readonly children:
   );
 }
 
+/** Adopting a session started outside Dranops: on one of its project's open tickets, or none. */
+function AdoptForm({
+  instance,
+  tickets,
+  t,
+  onAdopt,
+}: {
+  readonly instance: InstanceView;
+  readonly tickets: readonly TicketView[];
+  readonly t: Translate;
+  readonly onAdopt: (key: string, ticketId: string | undefined) => void;
+}) {
+  const [ticket, setTicket] = useState('');
+  const project = instance.projectKey;
+  const open =
+    project === undefined
+      ? []
+      : tickets.filter((k) => k.state === 'open' && k.projectKeys.includes(project));
+  return (
+    <div className="adopt">
+      <p className="muted">{t('detail.adopt-hint')}</p>
+      {open.length > 0 && (
+        <label>
+          {t('detail.adopt-ticket')}{' '}
+          <select
+            value={ticket}
+            onChange={(event) => {
+              setTicket(event.target.value);
+            }}
+          >
+            <option value="">{t('detail.adopt-no-ticket')}</option>
+            {open.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.id} {k.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}{' '}
+      <button
+        type="button"
+        className="action"
+        onClick={() => {
+          onAdopt(instance.key, ticket === '' ? undefined : ticket);
+        }}
+      >
+        {t('detail.adopt')}
+      </button>
+    </div>
+  );
+}
+
 export function InstanceDetail({
   instance,
   now,
   t,
   onOpenTerminal,
+  tickets = [],
+  onAdopt,
+  onFocus,
+  sessionInApp = false,
+  notes = [],
 }: {
+  /** The notes written on it. */
+  readonly notes?: readonly NoteView[];
   readonly instance: InstanceView | undefined;
   readonly now: string;
   readonly t: Translate;
   readonly onOpenTerminal: (key: string) => void;
+  /** The tickets a session started outside Dranops may be adopted on. */
+  readonly tickets?: readonly TicketView[];
+  readonly onAdopt?: (key: string, ticketId: string | undefined) => void;
+  readonly onFocus?: (key: string) => void;
+  /** The session runs in a terminal of the app: its window is this one. */
+  readonly sessionInApp?: boolean;
 }) {
   if (!instance) return <p className="empty">{t('detail.none')}</p>;
   const none = t('detail.none-value');
@@ -196,6 +314,11 @@ export function InstanceDetail({
       {instance.title !== undefined && instance.ticketId !== undefined && (
         <p className="subtitle">
           <Data>{instance.title}</Data>
+        </p>
+      )}
+      {(instance.instanceId === undefined || instance.adopted === true) && (
+        <p className="muted origin">
+          {instance.instanceId === undefined ? t('detail.outside') : t('detail.adopted')}
         </p>
       )}
       <dl>
@@ -259,6 +382,21 @@ export function InstanceDetail({
           {t('detail.open-terminal')}
         </button>
       )}
+      {instance.instanceId === undefined && onAdopt !== undefined && (
+        <AdoptForm instance={instance} tickets={tickets} t={t} onAdopt={onAdopt} />
+      )}
+      {instance.focusable === true && !sessionInApp && onFocus !== undefined && (
+        <button
+          type="button"
+          className="action"
+          onClick={() => {
+            onFocus(instance.key);
+          }}
+        >
+          {t('detail.focus')}
+        </button>
+      )}
+      <NoteList notes={notes} t={t} />
     </article>
   );
 }
@@ -292,13 +430,52 @@ export function QuotaLine({
   );
 }
 
-export function Quotas({ overview, t }: { readonly overview: Overview; readonly t: Translate }) {
-  if (overview.quotas.length === 0) return <p className="muted">{t('quota.none')}</p>;
+export function Quotas({
+  overview,
+  t,
+  probing = false,
+  onProbe,
+}: {
+  readonly overview: Overview;
+  readonly t: Translate;
+  /** Set while the probe runs. */
+  readonly probing?: boolean;
+  /** Reads the quotas now, with one short run of the agent CLI. */
+  readonly onProbe?: () => void;
+}) {
+  const costs = overview.costs;
+  // One group that wraps as a whole: the header stays as short as it can.
   return (
-    <ul className="quotas" aria-label={t('quota.heading')}>
-      {overview.quotas.map((q) => (
-        <QuotaLine key={q.window} quota={q} now={overview.now} t={t} />
-      ))}
-    </ul>
+    <div className="usage">
+      {overview.quotas.length === 0 ? (
+        <p className="muted">{t('quota.none')}</p>
+      ) : (
+        <ul className="quotas" aria-label={t('quota.heading')}>
+          {overview.quotas.map((q) => (
+            <QuotaLine key={q.window} quota={q} now={overview.now} t={t} />
+          ))}
+        </ul>
+      )}
+      {onProbe && (
+        <button
+          type="button"
+          className="link"
+          disabled={probing}
+          title={t('quota.probe-why')}
+          onClick={onProbe}
+        >
+          {probing ? t('quota.probing') : t('quota.probe')}
+        </button>
+      )}
+      {costs !== undefined && (
+        <span className="costs">
+          {t('cost.days', {
+            today: formatCost(costs.today, t),
+            yesterday: formatCost(costs.yesterday, t),
+            week: formatCost(costs.week, t),
+          })}
+        </span>
+      )}
+    </div>
   );
 }

@@ -24,8 +24,9 @@ describe('translations', () => {
     const code = sources(src)
       .map((file) => readFileSync(file, 'utf8'))
       .join('\n');
-    // Keys built from a value (`language.${language}`) are listed by their prefix.
-    const built = [...code.matchAll(/`([a-z-]+\.)\$\{/g)].map((m) => m[1] ?? '');
+    // Keys built from a value (`language.${language}`, `settings.section.${section}`)
+    // are listed by their prefix.
+    const built = [...code.matchAll(/`([a-z-]+(?:\.[a-z-]+)*\.)\$\{/g)].map((m) => m[1] ?? '');
     const unused = keys.filter(
       (key) => !code.includes(`'${key}'`) && !built.some((prefix) => key.startsWith(prefix)),
     );

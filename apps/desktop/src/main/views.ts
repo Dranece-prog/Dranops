@@ -1,14 +1,22 @@
 // From the core's records to what the window shows. Pure: tested without Electron.
 
 import {
+  isDetachedTicket,
+  costByDay,
+  costByInstance,
   formatEnvironment,
+  probeDue,
   quotaReadings,
+  ticketCosts,
+  type CostLedger,
   rollUp,
   type ChildState,
   type Card,
   type Environment,
   type Instance,
+  type Note,
   type Project,
+  type SessionFacts,
   type SessionRow,
   type StatusFile,
   type Ticket,
@@ -20,6 +28,8 @@ import {
 
 import type {
   CardView,
+  NoteView,
+  CostDaysView,
   FeatureView,
   InstanceView,
   Message,
@@ -59,26 +69,32 @@ export function ticketViews(
     assignees: t.assignees ?? [],
     ...(t.milestone !== undefined ? { milestone: t.milestone } : {}),
     ...(t.url !== undefined ? { url: t.url } : {}),
+    ...(isDetachedTicket(t, projects) ? { detached: true as const } : {}),
   }));
 }
 
-/** One line per project linked to GitHub, whether it was synced or not. */
+/** One line per link of a project, GitHub then Linear or Asana, whether it was synced or not. */
 export function ticketSyncViews(
   projects: readonly Project[],
   syncs: readonly TicketSync[],
 ): TicketSyncView[] {
+  const state = (sync: TicketSync | undefined) => ({
+    ...(sync?.syncedAt !== undefined ? { syncedAt: sync.syncedAt } : {}),
+    ...(sync?.failure ? { failure: sync.failure } : {}),
+    ...(sync?.login !== undefined ? { login: sync.login } : {}),
+  });
   return projects.flatMap((p) => {
-    if (!p.github) return [];
-    const sync = syncs.find((s) => s.projectId === p.id);
-    return [
-      {
-        projectKey: p.key,
-        repo: p.github.repo,
-        ...(sync?.syncedAt !== undefined ? { syncedAt: sync.syncedAt } : {}),
-        ...(sync?.failure ? { failure: sync.failure } : {}),
-        ...(sync?.login !== undefined ? { login: sync.login } : {}),
-      },
-    ];
+    const lines: TicketSyncView[] = [];
+    if (p.github) {
+      const sync = syncs.find((s) => s.projectId === p.id && s.source === undefined);
+      lines.push({ projectKey: p.key, repo: p.github.repo, ...state(sync) });
+    }
+    if (p.tracker) {
+      const { service, scope } = p.tracker;
+      const sync = syncs.find((s) => s.projectId === p.id && s.source === service);
+      lines.push({ projectKey: p.key, repo: scope, source: service, ...state(sync) });
+    }
+    return lines;
   });
 }
 
@@ -167,8 +183,21 @@ function branchOf(row: SessionRow): string | undefined {
   return recorded !== undefined && recorded !== 'HEAD' ? recorded : undefined;
 }
 
-export function instanceView(row: SessionRow): InstanceView {
+/**
+ * `focus`: the system can bring another application's window to the front
+ * (Windows for now); a running session's window is then offered, unless it
+ * runs inside WSL, whose processes lead to no Windows window.
+ */
+export function instanceView(
+  row: SessionRow,
+  options: { readonly focus?: boolean } = {},
+): InstanceView {
   const { facts, status, instance } = row;
+  const focusable =
+    options.focus === true &&
+    facts.alive === true &&
+    facts.environment.kind === 'host' &&
+    (facts.pids?.length ?? 0) > 0;
   const branch = branchOf(row);
   const cwd = instance?.cwd ?? facts.cwd;
   const main = instance?.folders?.[0];
@@ -200,17 +229,51 @@ export function instanceView(row: SessionRow): InstanceView {
     ...(facts.lastAnswerAt !== undefined ? { lastAnswerAt: facts.lastAnswerAt } : {}),
     ...(cwd !== undefined ? { cwd } : {}),
     ...(place ? { place } : {}),
+    ...(instance?.adopted === true ? { adopted: true as const } : {}),
+    ...(focusable ? { focusable: true as const } : {}),
   };
 }
 
 /**
  * The rows the overview lists: every instance not archived, and the other
- * sessions while they are not ended (like `dranops sessions`).
+ * sessions while they are not ended (like `dranops sessions`), or once ended
+ * if the app saw them running (`remembered`): they can still be adopted.
  */
-export function listedRows(rows: readonly SessionRow[]): SessionRow[] {
+export function listedRows(
+  rows: readonly SessionRow[],
+  remembered: ReadonlySet<string> = new Set(),
+): SessionRow[] {
   return rows.filter((r) =>
-    r.instance ? r.instance.state !== 'archived' : r.status.status !== 'ended',
+    r.instance
+      ? r.instance.state !== 'archived'
+      : r.status.status !== 'ended' || remembered.has(r.facts.sessionId),
   );
+}
+
+/** How long an ended session started outside Dranops stays listed after it was last seen running. */
+export const OUTSIDE_KEPT_MS = 24 * 3600 * 1000;
+
+/**
+ * The sessions started outside Dranops the app saw running, with when it last
+ * did: kept a day, forgotten once an instance owns them. Kept in memory only:
+ * the agent CLI forgets an ended session's process, so this is the only way to
+ * still list it.
+ */
+export function rememberOutside(
+  memory: ReadonlyMap<string, string>,
+  facts: readonly SessionFacts[],
+  instances: readonly Instance[],
+  now: string,
+): Map<string, string> {
+  const owned = new Set(instances.flatMap((i) => i.sessionIds));
+  const next = new Map<string, string>();
+  for (const [id, at] of memory) {
+    if (!owned.has(id) && Date.parse(now) - Date.parse(at) <= OUTSIDE_KEPT_MS) next.set(id, at);
+  }
+  for (const f of facts) {
+    if (f.alive === true && !owned.has(f.sessionId)) next.set(f.sessionId, now);
+  }
+  return next;
 }
 
 export function quotaViews(files: readonly StatusFile[], now: string): QuotaView[] {
@@ -271,6 +334,7 @@ export function failedOverview(
     quotas: [],
     cards: [],
     notes: [],
+    written: [],
     error,
   };
 }
@@ -311,6 +375,34 @@ export function cardViews(cards: readonly Card[], instances: readonly InstanceVi
         reason: c.reason,
         proposal: c.proposal,
       };
+    });
+}
+
+/**
+ * The notes that lead somewhere, newest first: on an instance that is listed,
+ * or on a ticket that is known.
+ */
+export function noteViews(
+  notes: readonly Note[],
+  instances: readonly InstanceView[],
+  tickets: readonly { readonly id: string }[],
+): NoteView[] {
+  return [...notes]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .flatMap((n) => {
+      const on = instances.find((i) => i.instanceId !== undefined && i.instanceId === n.instanceId);
+      const ticket = tickets.find((tk) => tk.id === n.ticket);
+      if (!on && !ticket) return [];
+      return [
+        {
+          id: n.id,
+          at: n.createdAt,
+          author: n.author,
+          text: n.text,
+          ...(on ? { instanceKey: on.key } : {}),
+          ...(ticket ? { ticketId: ticket.id } : {}),
+        },
+      ];
     });
 }
 
@@ -382,4 +474,64 @@ export function withFeatures(
     };
     return { ...view, role: record.role, feature };
   });
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * What the kept cost ledgers add: an instance's cost over all its sessions, a
+ * ticket's and a feature's, and the cost of today, yesterday and the last seven
+ * days. Without ledgers, the views keep the figures they had.
+ */
+export function withCosts(
+  views: { readonly instances: readonly InstanceView[]; readonly tickets: readonly TicketView[] },
+  ledgers: readonly CostLedger[],
+  records: readonly FeatureRecord[],
+  dayOf: (iso: string) => string,
+  now: string,
+): { instances: InstanceView[]; tickets: TicketView[]; costs?: CostDaysView } {
+  if (ledgers.length === 0) return { instances: [...views.instances], tickets: [...views.tickets] };
+  const byInstance = costByInstance(ledgers);
+  const { tickets, features } = ticketCosts(records, byInstance);
+  const featureCost = new Map(features.map((f) => [f.master, f.costUsd]));
+  const instances = views.instances.map((v) => {
+    const own = v.instanceId !== undefined ? byInstance.get(v.instanceId) : undefined;
+    const feature = v.instanceId !== undefined ? featureCost.get(v.instanceId) : undefined;
+    return {
+      ...v,
+      ...(own !== undefined ? { costUsd: own } : {}),
+      ...(v.feature && feature !== undefined
+        ? { feature: { ...v.feature, costUsd: feature } }
+        : {}),
+    };
+  });
+  const ticketViews = views.tickets.map((t) => {
+    const cost = tickets.find((c) => c.ticket.source === t.source && c.ticket.id === t.id)?.costUsd;
+    return cost !== undefined ? { ...t, costUsd: cost } : t;
+  });
+  const days = costByDay(ledgers, dayOf);
+  const on = (daysAgo: number) =>
+    days.get(dayOf(new Date(Date.parse(now) - daysAgo * DAY_MS).toISOString())) ?? 0;
+  return {
+    instances,
+    tickets: ticketViews,
+    costs: {
+      today: on(0),
+      yesterday: on(1),
+      week: [0, 1, 2, 3, 4, 5, 6].reduce((s, d) => s + on(d), 0),
+    },
+  };
+}
+
+/** Whether the scheduled quota probe should run now (see `probeDue`). */
+export function quotaProbeDue(
+  overview: Pick<Overview, 'now' | 'quotas' | 'quotaProbeMinutes'>,
+  lastAttempt: string | undefined,
+): boolean {
+  const readings = overview.quotas.map((q) => ({
+    session: q.window,
+    ts: q.at,
+    fiveHour: { used: q.used ?? 0 },
+  }));
+  return probeDue(readings, overview.quotaProbeMinutes, overview.now, lastAttempt);
 }

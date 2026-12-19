@@ -1,6 +1,7 @@
-// The two ticket sources: Dranops' own store, and a project's GitHub issues
-// through `gh`. Both only read what is stored, except `sync` and `setState` of
-// GitHub, which the user asks for.
+// The ticket sources: Dranops' own store, a project's GitHub issues through
+// `gh`, and its Linear team or Asana project through the agent CLI's own
+// connector. All only read what is stored, except `sync` and GitHub's
+// `setState`, which the user asks for.
 
 import {
   CLOSED_ISSUE_LIMIT,
@@ -11,22 +12,32 @@ import {
   GH_PULL_FIELDS,
   mergePulls,
   mergeSynced,
+  mergeTracker,
   ok,
   OPEN_ISSUE_LIMIT,
   parseGhIssues,
   parseGhPulls,
+  parseTrackerReply,
   PULL_LIMIT,
   pullsSpec,
   replaceTicket,
   ticketsSpec,
   ticketSyncsSpec,
+  TRACKER_ISSUE_LIMIT,
+  TRACKER_NAMES,
+  trackerPrompt,
+  trackerTickets,
+  trackerTools,
   type Project,
   type Result,
   type Ticket,
   type TicketSource,
   type TicketState,
   type TicketSync,
+  type TrackerLink,
+  type TrackerService,
 } from '@dranops/core';
+import { trackerReadArguments } from '@dranops/agent-claude';
 
 import type { Context } from './context.js';
 
@@ -86,23 +97,29 @@ const issueArgs = (repo: string, state: 'open' | 'closed', limit: number): strin
   GH_ISSUE_FIELDS,
 ];
 
-/** Records how a sync of the project went: when it worked, or why it did not. */
+/**
+ * Records how a sync of the project went: when it worked, or why it did not.
+ * GitHub's record has no source; a Linear or Asana one names its service.
+ */
 async function recordSync(
   ctx: Context,
   projectId: string,
   outcome: { readonly login?: string } | { readonly failure: string },
+  source?: TrackerService,
 ): Promise<void> {
   const now = ctx.now();
+  const same = (s: TicketSync) => s.projectId === projectId && s.source === source;
+  const tag = source !== undefined ? { source } : {};
   await ctx.store.update(ticketSyncsSpec, (fresh) => {
-    const old = fresh.find((s) => s.projectId === projectId);
+    const old = fresh.find(same);
     let next: TicketSync;
     if ('failure' in outcome) {
-      next = { ...old, projectId, failure: { at: now, reason: outcome.failure } };
+      next = { ...old, projectId, ...tag, failure: { at: now, reason: outcome.failure } };
     } else {
       const login = outcome.login ?? old?.login;
-      next = { projectId, syncedAt: now, ...(login !== undefined ? { login } : {}) };
+      next = { projectId, syncedAt: now, ...(login !== undefined ? { login } : {}), ...tag };
     }
-    return [...fresh.filter((s) => s.projectId !== projectId), next];
+    return [...fresh.filter((s) => !same(s)), next];
   });
 }
 
@@ -211,9 +228,78 @@ export function githubSource(ctx: Context, project: Project): TicketSource {
   };
 }
 
-/** The source a ticket id belongs to: the GitHub link whose key it has, else Dranops. */
+/** "the Linear team SHOP", "the Asana project "Web shop"". */
+export function trackerName(link: TrackerLink): string {
+  return link.service === 'linear'
+    ? `the ${TRACKER_NAMES.linear} team ${link.scope}`
+    : `the ${TRACKER_NAMES.asana} project "${link.scope}"`;
+}
+
+/**
+ * A project's Linear team or Asana project, as last read; `sync` asks the
+ * agent CLI to read it again with its own connector, in the folder kept for
+ * these reads. Opening and closing a ticket is left to the service.
+ */
+export function trackerSource(ctx: Context, project: Project): TicketSource {
+  const link = project.tracker;
+  const service: TrackerService = link?.service ?? 'linear';
+  const prefix = link ? `${link.key}-` : undefined;
+  const mine = (t: Ticket) =>
+    t.ref.source === service && prefix !== undefined && t.ref.id.startsWith(prefix);
+  return {
+    kind: service,
+    async list() {
+      const all = await stored(ctx);
+      return all.ok ? ok(all.value.filter(mine)) : all;
+    },
+    async get(id) {
+      const all = await stored(ctx);
+      if (!all.ok) return all;
+      const found = findTicket(all.value, id);
+      return ok(found && mine(found) ? found : undefined);
+    },
+    async sync() {
+      if (!link) return fail(`${project.key} is not linked to Linear or Asana.`);
+      const failed = async (reason: string) => {
+        await recordSync(ctx, project.id, { failure: reason }, service);
+        return fail(reason);
+      };
+      const args = trackerReadArguments(trackerTools(service), trackerPrompt(link, ctx.now()));
+      const printed = await ctx.readTracker(args);
+      if (!printed.ok) return failed(printed.error);
+      const items = parseTrackerReply(printed.value);
+      if (!items.ok) return failed(items.error);
+      // Asana numbers are given under the lock, against what is stored then.
+      let count = 0;
+      let refusal: string | undefined;
+      const saved = await ctx.store.update(ticketsSpec, (fresh) => {
+        const again = trackerTickets(items.value, link, project.id, fresh);
+        if (!again.ok) {
+          refusal = again.error;
+          return fresh;
+        }
+        count = again.value.length;
+        return mergeTracker(fresh, link, again.value, ctx.now());
+      });
+      if (!saved.ok) return saved;
+      if (refusal !== undefined) return failed(refusal);
+      await recordSync(ctx, project.id, {}, service);
+      const warnings =
+        count >= TRACKER_ISSUE_LIMIT
+          ? [
+              `Only the first ${String(TRACKER_ISSUE_LIMIT)} tickets of ${trackerName(link)} were read.`,
+            ]
+          : [];
+      return ok({ tickets: count, pullRequests: 0, warnings });
+    },
+  };
+}
+
+/** The source a ticket id belongs to: the link whose key it has, else Dranops. */
 export function sourceOf(ctx: Context, projects: readonly Project[], id: string): TicketSource {
   const upper = id.toUpperCase();
   const linked = projects.find((p) => p.github && upper.startsWith(`${p.github.key}-`));
-  return linked ? githubSource(ctx, linked) : localSource(ctx);
+  if (linked) return githubSource(ctx, linked);
+  const tracked = projects.find((p) => p.tracker && upper.startsWith(`${p.tracker.key}-`));
+  return tracked ? trackerSource(ctx, tracked) : localSource(ctx);
 }

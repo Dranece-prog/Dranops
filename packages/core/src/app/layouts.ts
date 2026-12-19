@@ -1,10 +1,19 @@
-// How an instance's terminals are arranged: its session, its shells as tabs,
-// the shell pinned beside the session, and for each shell the folder it was in
-// and the end of its output. A user decision, stored and restored after a
+// How an instance's terminals are arranged: its session and its shells as
+// tabs, terminals placed beside the tabs in a tree (its own shells, other
+// instances' sessions), and for each shell the folder it was in and the end of
+// its output. A user decision, stored and restored after a
 // restart; pure functions over the stored record.
 
 import type { Environment } from '../domain/environment.js';
 import type { Instance } from '../domain/instance.js';
+import {
+  dropPane,
+  type DropEdge,
+  type LayoutNode,
+  paneIds,
+  removePane,
+  resizeSplit,
+} from './layout-tree.js';
 
 export interface ShellTab {
   readonly id: string;
@@ -26,13 +35,29 @@ export interface TerminalLayout {
   readonly instanceId: string;
   readonly shells: readonly ShellTab[];
   readonly active: TabId;
-  /** A shell shown beside the session rather than as a tab. */
-  readonly pinned?: string;
+  /**
+   * Terminals shown beside the tabs: a tree whose panes are `TABS_PANE`, shell
+   * ids and `instancePane` ids. Absent when the tabs are alone.
+   */
+  readonly tree?: LayoutNode;
   /** The app holds this instance's session: it is resumed after a restart. */
   readonly sessionOpen: boolean;
 }
 
 export const SESSION_TAB = 'session';
+/** The pane of the tree that shows the tabs. */
+export const TABS_PANE = 'tabs';
+const INSTANCE_PANE = 'instance:';
+
+/** The pane that shows another instance's session. */
+export function instancePane(instanceId: string): string {
+  return `${INSTANCE_PANE}${instanceId}`;
+}
+
+/** The instance a pane shows the session of, if it is one. */
+export function paneInstance(pane: string): string | undefined {
+  return pane.startsWith(INSTANCE_PANE) ? pane.slice(INSTANCE_PANE.length) : undefined;
+}
 /** Characters of a shell's output kept to show again. */
 export const TAIL_CHARS = 8000;
 
@@ -57,31 +82,87 @@ export function addShell(layout: TerminalLayout, shell: ShellTab): TerminalLayou
   return { ...layout, shells: [...layout.shells, shell], active: shell.id };
 }
 
+/** The tree of panes, the tabs alone when nothing is placed beside them. */
+export function layoutTree(layout: TerminalLayout): LayoutNode {
+  return layout.tree ?? { kind: 'pane', id: TABS_PANE };
+}
+
+/** The terminals placed beside the tabs, in reading order. */
+export function placedPanes(layout: TerminalLayout): string[] {
+  return paneIds(layout.tree).filter((p) => p !== TABS_PANE);
+}
+
+function withTree(layout: TerminalLayout, tree: LayoutNode | undefined): TerminalLayout {
+  const { instanceId, shells, active, sessionOpen } = layout;
+  const rest = { instanceId, shells, active, sessionOpen };
+  if (tree === undefined || (tree.kind === 'pane' && tree.id === TABS_PANE)) return rest;
+  return { ...rest, tree };
+}
+
+/** The tabs a click can show: the session and the shells not placed in the tree. */
+function tabs(layout: TerminalLayout): ShellTab[] {
+  const placed = new Set(placedPanes(layout));
+  return layout.shells.filter((s) => !placed.has(s.id));
+}
+
 export function closeShell(layout: TerminalLayout, id: string): TerminalLayout {
   const at = layout.shells.findIndex((s) => s.id === id);
   if (at < 0) return layout;
-  const shells = layout.shells.filter((s) => s.id !== id);
-  const { pinned, ...rest } = layout;
+  const tree = layout.tree !== undefined ? removePane(layout.tree, id) : undefined;
+  const next = withTree({ ...layout, shells: layout.shells.filter((s) => s.id !== id) }, tree);
   let active = layout.active;
   if (active === id) {
-    const tabs = shells.filter((s) => s.id !== pinned);
-    active = (tabs[at - 1] ?? tabs[at])?.id ?? SESSION_TAB;
+    const open = tabs(next);
+    const before = layout.shells.slice(0, at).filter((s) => open.includes(s));
+    active = (before.at(-1) ?? open[0])?.id ?? SESSION_TAB;
   }
-  return { ...rest, shells, active, ...(pinned !== undefined && pinned !== id ? { pinned } : {}) };
+  return { ...next, active };
 }
 
-/** Pins a shell beside the session, or unpins with `undefined`. */
-export function pinShell(layout: TerminalLayout, id: string | undefined): TerminalLayout {
-  if (id === undefined) {
-    const { instanceId, shells, active, sessionOpen } = layout;
-    return { instanceId, shells, active, sessionOpen };
-  }
-  if (!layout.shells.some((s) => s.id === id)) return layout;
-  return { ...layout, pinned: id, active: SESSION_TAB };
+/**
+ * Shows a terminal on the `edge` of the pane `target`: one of the instance's
+ * shells, or another instance's session (`instancePane`). One already placed
+ * moves; a shown tab gives way to the session.
+ */
+export function placeTerminal(
+  layout: TerminalLayout,
+  pane: string,
+  target: string,
+  edge: DropEdge,
+): TerminalLayout {
+  const other = paneInstance(pane);
+  const known =
+    other !== undefined
+      ? other !== '' && other !== layout.instanceId
+      : layout.shells.some((s) => s.id === pane);
+  if (!known) return layout;
+  const tree = layoutTree(layout);
+  if (!paneIds(tree).includes(target)) return layout;
+  const next = withTree(layout, dropPane(tree, target, pane, edge));
+  return next.active === pane ? { ...next, active: SESSION_TAB } : next;
+}
+
+/** Puts a placed terminal back: a shell among the tabs, another instance out of view. */
+export function unplaceTerminal(layout: TerminalLayout, pane: string): TerminalLayout {
+  if (pane === TABS_PANE || layout.tree === undefined) return layout;
+  if (!paneIds(layout.tree).includes(pane)) return layout;
+  return withTree(layout, removePane(layout.tree, pane));
+}
+
+/** Moves a handle of the tree; see `resizeSplit`. */
+export function resizeLayout(
+  layout: TerminalLayout,
+  path: readonly number[],
+  index: number,
+  delta: number,
+): TerminalLayout {
+  if (layout.tree === undefined) return layout;
+  const tree = resizeSplit(layout.tree, path, index, delta);
+  return tree === layout.tree ? layout : { ...layout, tree };
 }
 
 export function setActive(layout: TerminalLayout, tab: TabId): TerminalLayout {
-  if (tab === layout.pinned) return { ...layout, active: SESSION_TAB };
+  if (placedPanes(layout).includes(tab)) return { ...layout, active: SESSION_TAB };
   if (tab !== SESSION_TAB && !layout.shells.some((s) => s.id === tab)) return layout;
   return { ...layout, active: tab };
 }
@@ -135,7 +216,15 @@ export function toRestore(
   runningSessions: ReadonlySet<string>,
 ): RestorePlan {
   const byId = new Map(instances.map((i) => [i.id, i]));
-  const kept = layouts.filter((l) => byId.has(l.instanceId));
+  // A pane of an instance that is gone is taken out.
+  const kept = layouts
+    .filter((l) => byId.has(l.instanceId))
+    .map((l) =>
+      placedPanes(l).reduce((layout, pane) => {
+        const other = paneInstance(pane);
+        return other !== undefined && !byId.has(other) ? unplaceTerminal(layout, pane) : layout;
+      }, l),
+    );
   const resume: string[] = [];
   const shells: { instanceId: string; shell: ShellTab }[] = [];
   for (const layout of kept) {

@@ -3,15 +3,21 @@
 // imports a module that could.
 
 import { EFFORT_LEVELS, MODELS, SHIPPED_TEMPLATES } from '@dranops/agent-claude';
+import { localDay } from '@dranops/node';
 import {
   branchName,
   isJobScope,
   readsOnly,
   decideCard,
+  journalDay,
   HOST,
   parseEnvironment,
   STATUS_ORDER,
   type Card,
+  type CostLedger,
+  type JournalEntry,
+  DEFAULT_APPEARANCE,
+  type Appearance,
   type Language,
   type LaunchSet,
   type Note,
@@ -38,7 +44,7 @@ import type {
 } from '../shared/contract.js';
 import type { Snapshot, Source } from './source.js';
 import { serviceViews, withLaunchSets } from './service-views.js';
-import { cardViews, withFeatures, type FeatureRecord } from './views.js';
+import { cardViews, noteViews, withCosts, withFeatures, type FeatureRecord } from './views.js';
 import { templateViews, withTicketStages, withWorkflows } from './workflow-actions.js';
 
 /** Length of the script; it starts over after that. */
@@ -339,8 +345,20 @@ const INSTANCES: readonly DemoInstance[] = [
       title: 'Exploring the build scripts',
       environment: 'host',
       cwd: 'C:\\work',
+      focusable: true,
     },
     steps: [{ at: 0, status: 'working', detail: '1 background task' }],
+  },
+  {
+    view: {
+      key: 'demo-session-0010',
+      sessionId: 'demo-session-0010',
+      title: 'Trying a stricter linter',
+      environment: 'host',
+      projectKey: 'WEB',
+      cwd: 'C:\\work\\web-shop',
+    },
+    steps: [{ at: 0, status: 'ended' }],
   },
 ];
 
@@ -570,6 +588,19 @@ const DEMO_PROPOSALS: readonly AgentProposalView[] = [
   },
 ];
 
+/** Fabricated: what the demo's sessions cost, as the status line would keep it. */
+function demoLedgers(nowMs: number): CostLedger[] {
+  const mark = (hoursAgo: number, costUsd: number) => ({
+    ts: new Date(nowMs - hoursAgo * 3600_000).toISOString(),
+    costUsd,
+  });
+  return [
+    { session: 'demo-c1', instance: 'demo-0001', marks: [mark(30, 1.8), mark(1, 2.35)] },
+    { session: 'demo-c4', instance: 'demo-0004', marks: [mark(5, 0.6), mark(0.2, 1.15)] },
+    { session: 'demo-c7', instance: 'demo-0007', marks: [mark(50, 0.4), mark(2, 0.55)] },
+  ];
+}
+
 /** What the demo's records say of its instances: the master and its children. */
 const RECORDS: readonly FeatureRecord[] = [
   ...INSTANCES.flatMap(({ view, steps }): FeatureRecord[] =>
@@ -710,10 +741,16 @@ export function demoCommandOutput(line: string): string | undefined {
   ].join('\r\n');
 }
 
-export function demoSource(clock: () => number = Date.now): Source {
+export function demoSource(
+  clock: () => number = Date.now,
+  options: { readonly firstRun?: boolean } = {},
+): Source {
   const agents = demoAgents();
   const started = clock();
   let language: Language = 'en';
+  let appearance: Appearance = DEFAULT_APPEARANCE;
+  // The demo shows the welcome only when asked to: it is a tour, not a first run.
+  let welcomeDismissed = options.firstRun !== true;
   // The demo's GitHub project was read three hours before it started.
   let syncedAt = started - 3 * 3600_000;
   const filters: Record<string, string> = {};
@@ -723,7 +760,35 @@ export function demoSource(clock: () => number = Date.now): Source {
     ...c,
     createdAt: new Date(started - 600_000).toISOString(),
   }));
-  const notes: Note[] = [];
+  // Fabricated: a note an agent left two days ago, out of the journal's days.
+  const notes: Note[] = [
+    {
+      id: 'demo-n1',
+      createdAt: new Date(started - 2 * 86_400_000).toISOString(),
+      text: 'The button overflows below 360 px: its label has to wrap.',
+      author: 'agent',
+      instanceId: 'demo-0001',
+      ticket: 'WEB-1',
+    },
+  ];
+  // Fabricated: a reminder left from the day before, and a meeting today.
+  const dayOf = (ms: number) => localDay(new Date(ms).toISOString());
+  let journalEntries: JournalEntry[] = [
+    {
+      id: 'demo-j1',
+      day: dayOf(started - 86_400_000),
+      kind: 'reminder',
+      text: 'Ask for the new staging credentials',
+      createdAt: new Date(started - 86_400_000).toISOString(),
+    },
+    {
+      id: 'demo-j2',
+      day: dayOf(started),
+      kind: 'meeting',
+      text: 'Checkout redesign review at 14:00',
+      createdAt: new Date(started).toISOString(),
+    },
+  ];
   let workflows: Workflow[] = [demoWorkflow(new Date(started - 900_000).toISOString())];
   let templates: WorkflowTemplate[] = [];
   let services: Service[] = [...DEMO_SERVICES];
@@ -769,11 +834,19 @@ export function demoSource(clock: () => number = Date.now): Source {
           ...(view.lastAnswer !== undefined ? { lastAnswerAt: iso(since) } : {}),
         };
       });
-      const instances = withWorkflows(
+      const costless = withWorkflows(
         withFeatures(listed, RECORDS, workflows, iso(nowMs)),
         workflows,
       );
-      const tickets = withTicketStages(TICKETS, instances);
+      const costed = withCosts(
+        { instances: costless, tickets: withTicketStages(TICKETS, costless) },
+        demoLedgers(nowMs),
+        RECORDS,
+        localDay,
+        iso(nowMs),
+      );
+      const instances = costed.instances;
+      const tickets = costed.tickets;
       instances.sort(
         (a, b) =>
           STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) ||
@@ -782,6 +855,8 @@ export function demoSource(clock: () => number = Date.now): Source {
       return Promise.resolve({
         now: iso(nowMs),
         language,
+        appearance,
+        welcomeDismissed,
         // Fabricated: the demo clones nothing.
         supportTemplate: {
           path: '/home/user/support-kb',
@@ -804,6 +879,7 @@ export function demoSource(clock: () => number = Date.now): Source {
         cards: cardViews(cards, instances),
         templates: templateViews(templates),
         models: [...MODELS],
+        ...(costed.costs ? { costs: costed.costs } : {}),
         quotas: [
           {
             window: 'five-hour',
@@ -821,6 +897,7 @@ export function demoSource(clock: () => number = Date.now): Source {
           },
         ],
         notes: [],
+        written: noteViews(notes, instances, tickets),
         services: serviceViews(services, PROJECTS.map(serviceProject)),
       });
     },
@@ -835,7 +912,25 @@ export function demoSource(clock: () => number = Date.now): Source {
       return Promise.resolve({ ok: true });
     },
 
+    setAppearance(next: Appearance): Promise<Outcome> {
+      appearance = next;
+      return Promise.resolve({ ok: true });
+    },
+
+    dismissWelcome(): Promise<Outcome> {
+      welcomeDismissed = true;
+      return Promise.resolve({ ok: true });
+    },
+
     openTerminal(): Promise<Outcome> {
+      return Promise.resolve({ ok: false, error: { key: 'error.demo' } });
+    },
+
+    adoptSession(): Promise<Outcome> {
+      return Promise.resolve({ ok: false, error: { key: 'error.demo' } });
+    },
+
+    focusSession(): Promise<Outcome> {
       return Promise.resolve({ ok: false, error: { key: 'error.demo' } });
     },
 
@@ -984,6 +1079,35 @@ export function demoSource(clock: () => number = Date.now): Source {
 
     addNote(note) {
       notes.push(note);
+      return Promise.resolve({ ok: true });
+    },
+
+    journal(day, today, needsYou) {
+      return Promise.resolve(
+        journalDay({
+          day,
+          today,
+          dayOf: localDay,
+          instances: RECORDS,
+          workflows,
+          notes,
+          ledgers: demoLedgers(clock()),
+          cards,
+          entries: journalEntries,
+          needsYou,
+        }),
+      );
+    },
+
+    writeJournal(apply) {
+      const result = apply(journalEntries);
+      if (!result.ok) {
+        return Promise.resolve({
+          ok: false,
+          error: { key: 'journal.refused', params: { reason: result.error } },
+        });
+      }
+      journalEntries = result.value;
       return Promise.resolve({ ok: true });
     },
 

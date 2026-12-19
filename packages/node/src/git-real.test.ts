@@ -13,6 +13,9 @@ let remote: string;
 let seed: string;
 let clone: string;
 
+/** Each test starts git many times: a loaded machine takes more than the default five seconds. */
+const SLOW = 30_000;
+
 function git(cwd: string, ...args: string[]): string {
   const result = spawnSync(
     'git',
@@ -61,7 +64,7 @@ afterAll(() => {
   rmSync(base, { recursive: true, force: true });
 });
 
-describe('hostGit on real repositories', () => {
+describe('hostGit on real repositories', { timeout: SLOW }, () => {
   const probe = hostGit();
 
   it('reads a fresh clone: branches on both sides, and a fetch time although never fetched', async () => {
@@ -158,7 +161,7 @@ describe('hostGit on real repositories', () => {
   });
 });
 
-describe('worktrees on real repositories', () => {
+describe('worktrees on real repositories', { timeout: SLOW }, () => {
   const probe = hostGit();
 
   it('creates a worktree in a folder with spaces, sees it, refuses to remove it dirty, then removes it', async () => {
@@ -208,7 +211,7 @@ describe('worktrees on real repositories', () => {
   });
 });
 
-describe('support clones on real repositories', () => {
+describe('support clones on real repositories', { timeout: SLOW }, () => {
   const probe = hostGit();
 
   it('clones a template, sees its changes and its commits pushed nowhere, and removes only a clone root', async () => {
@@ -233,7 +236,7 @@ describe('support clones on real repositories', () => {
   });
 });
 
-describe('merged branches on real repositories', () => {
+describe('merged branches on real repositories', { timeout: SLOW }, () => {
   const probe = hostGit();
 
   it('names a branch merged into the base, not one just made from it nor one with its own work', async () => {

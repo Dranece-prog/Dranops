@@ -11,6 +11,8 @@ import {
   HOST,
   hookState,
   instancesSpec,
+  journalDay,
+  journalSpec,
   markSeen,
   projectsSpec,
   seenSpec,
@@ -32,7 +34,9 @@ import {
   rememberFilter,
   type CollectionSpec,
   type HookState,
+  type Appearance,
   type Language,
+  type Settings,
   type StatusFile,
   type Result,
   type Workflow,
@@ -43,7 +47,9 @@ import {
   hostProcesses,
   hostTable,
   probePort,
+  localDay,
   readAllStatus,
+  readCostLedgers,
   readSessionEvents,
   readSessionStatus,
   runningDistros,
@@ -72,9 +78,12 @@ import {
   cardViews,
   instanceView,
   listedRows,
+  rememberOutside,
+  withCosts,
   withFeatures,
   projectViews,
   quotaViews,
+  noteViews,
   stoppedDistroNotes,
   ticketDetailOf,
   ticketFilterViews,
@@ -99,6 +108,8 @@ export function realSource(options: {
 }): Source {
   const { dataDir } = options;
   const store = new FileStore(dataDir);
+  /** Sessions started outside Dranops seen running, so that they stay listed once ended. */
+  let outside = new Map<string, string>();
   const withWsl = process.platform === 'win32';
   const adapter = new ClaudeAdapter(
     agentHomes(
@@ -121,6 +132,12 @@ export function realSource(options: {
       ? { ok: true }
       : { ok: false, error: { key: 'error.store', params: { reason: result.error } } };
 
+  async function changeSettings(change: (settings: Settings) => Settings): Promise<Outcome> {
+    return stored(
+      await store.update(settingsSpec, (items) => [change(items[0] ?? DEFAULT_SETTINGS)]),
+    );
+  }
+
   return {
     demo: false,
     watched: [path.join(dataDir, 'events'), path.join(dataDir, 'status')],
@@ -128,7 +145,9 @@ export function realSource(options: {
     async collect(): Promise<Snapshot> {
       const now = new Date().toISOString();
       const stored = await load(instancesSpec);
-      const facts = await adapter.snapshot({ include: wantedSessions(stored) });
+      const facts = await adapter.snapshot({
+        include: [...wantedSessions(stored), ...outside.keys()],
+      });
       let instances = stored;
       if (stored.some((i) => followMoves(i, facts, now) !== i)) {
         const updated = await store.update(instancesSpec, (fresh) =>
@@ -150,6 +169,8 @@ export function realSource(options: {
         templates,
         services,
         launchSets,
+        ledgers,
+        notes,
       ] = await Promise.all([
         load(projectsSpec),
         load(ticketsSpec),
@@ -164,6 +185,8 @@ export function realSource(options: {
         load(templatesSpec),
         load(servicesSpec),
         load(launchSetsSpec),
+        readCostLedgers(dataDir),
+        load(notesSpec),
       ]);
       const hooks = new Map<string, HookState>();
       const figures = new Map<string, StatusFile>();
@@ -174,6 +197,7 @@ export function realSource(options: {
         if (status) figures.set(f.sessionId, status);
       }
       const rows = sessionRows(facts, projects, seen, now, rules, instances, hooks, figures);
+      outside = rememberOutside(outside, facts, instances, now);
       // The ports a session's background tasks serve: read only when one runs.
       const serving = facts.flatMap((f) =>
         (hooks.get(f.sessionId)?.background ?? 0) > 0 && f.pids !== undefined && f.alive === true
@@ -183,8 +207,8 @@ export function realSource(options: {
       const ports = await servedPorts(serving, PORT_READERS);
       const shown = withWorkflows(
         withFeatures(
-          listedRows(rows)
-            .map(instanceView)
+          listedRows(rows, new Set(outside.keys()))
+            .map((row) => instanceView(row, { focus: process.platform === 'win32' }))
             .map((v) => {
               const served = ports.get(v.sessionId);
               return served !== undefined ? { ...v, ports: served } : v;
@@ -195,21 +219,35 @@ export function realSource(options: {
         ),
         workflows,
       );
+      const costed = withCosts(
+        { instances: shown, tickets: withTicketStages(ticketViews(tickets, projects), shown) },
+        ledgers,
+        instances,
+        localDay,
+        now,
+      );
       return {
         now,
         language: (settings[0] ?? DEFAULT_SETTINGS).language,
         ...supportTemplateView(settings[0]?.supportTemplate),
         projects: withLaunchSets(projectViews(projects), launchSets),
-        tickets: withTicketStages(ticketViews(tickets, projects), shown),
+        tickets: costed.tickets,
         ticketSyncs: ticketSyncViews(projects, syncs),
         ticketFilters: ticketFilterViews(projects, filters),
         efforts: [...EFFORT_LEVELS],
-        instances: shown,
+        instances: costed.instances,
         quotas: quotaViews(allStatus, now),
+        ...(costed.costs ? { costs: costed.costs } : {}),
+        ...(settings[0]?.quotaProbeMinutes !== undefined
+          ? { quotaProbeMinutes: settings[0].quotaProbeMinutes }
+          : {}),
+        ...(settings[0]?.appearance !== undefined ? { appearance: settings[0].appearance } : {}),
+        ...(settings[0]?.welcomeDismissed === true ? { welcomeDismissed: true } : {}),
         cards: cardViews(cards, shown),
         templates: templateViews(templates),
         models: [...MODELS],
         notes: stoppedDistroNotes(projects, running),
+        written: noteViews(notes, costed.instances, costed.tickets),
         services: serviceViews(services, projects),
       };
     },
@@ -236,13 +274,16 @@ export function realSource(options: {
       await store.update(seenSpec, (seen) => markSeen(seen, sessionIds, now));
     },
 
-    async setLanguage(language: Language): Promise<Outcome> {
-      const result = await store.update(settingsSpec, (items) => [
-        { ...(items[0] ?? DEFAULT_SETTINGS), language },
-      ]);
-      return result.ok
-        ? { ok: true }
-        : { ok: false, error: { key: 'error.store', params: { reason: result.error } } };
+    setLanguage(language: Language): Promise<Outcome> {
+      return changeSettings((settings) => ({ ...settings, language }));
+    },
+
+    setAppearance(appearance: Appearance): Promise<Outcome> {
+      return changeSettings((settings) => ({ ...settings, appearance }));
+    },
+
+    dismissWelcome(): Promise<Outcome> {
+      return changeSettings((settings) => ({ ...settings, welcomeDismissed: true }));
     },
 
     async setTicketFilter(scope, text) {
@@ -350,6 +391,43 @@ export function realSource(options: {
       );
     },
 
+    async journal(day, today, needsYou) {
+      const [instances, workflows, notes, cards, entries, ledgers] = await Promise.all([
+        load(instancesSpec),
+        load(workflowsSpec),
+        load(notesSpec),
+        load(cardsSpec),
+        load(journalSpec),
+        readCostLedgers(dataDir),
+      ]);
+      return journalDay({
+        day,
+        today,
+        dayOf: localDay,
+        instances,
+        workflows,
+        notes,
+        ledgers,
+        cards,
+        entries,
+        needsYou,
+      });
+    },
+
+    async writeJournal(apply) {
+      let refusal: string | undefined;
+      const saved = await store.update(journalSpec, (items) => {
+        const result = apply(items);
+        if (result.ok) return result.value;
+        refusal = result.error;
+        return items;
+      });
+      if (!saved.ok) return stored(saved);
+      return refusal === undefined
+        ? { ok: true }
+        : { ok: false, error: { key: 'journal.refused', params: { reason: refusal } } };
+    },
+
     async updateWorkflow(instanceId, apply) {
       let outcome: Result<Workflow> = { ok: false, error: 'This instance follows no workflow.' };
       const saved = await store.update(workflowsSpec, (items) =>
@@ -383,6 +461,20 @@ export function realSource(options: {
       return detail
         ? { ok: true, detail }
         : { ok: false, error: { key: 'error.command', params: { reason: 'unexpected output' } } };
+    },
+
+    async adoptSession(sessionId, ticketId) {
+      const result = await options.cli([
+        'adopt',
+        sessionId,
+        ...(ticketId !== undefined ? ['--ticket', ticketId] : []),
+      ]);
+      return result.ok ? { ok: true } : result;
+    },
+
+    async focusSession(sessionId) {
+      const result = await options.cli(['focus', sessionId]);
+      return result.ok ? { ok: true } : result;
     },
 
     openTerminal(instance: InstanceView): Promise<Outcome> {

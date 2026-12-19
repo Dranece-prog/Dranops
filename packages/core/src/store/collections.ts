@@ -1,7 +1,12 @@
 import { parseEnvironment } from '../domain/environment.js';
 import type { VerifiedVersion } from '../app/doctor.js';
 import type { Instance } from '../domain/instance.js';
-import { AGENT_SIDES, PROJECT_KEY_PATTERN, type Project } from '../domain/project.js';
+import {
+  AGENT_SIDES,
+  PROJECT_KEY_PATTERN,
+  TRACKER_SERVICES,
+  type Project,
+} from '../domain/project.js';
 import type { PullRequest, TicketSync } from '../domain/pull-request.js';
 import { TICKET_CODE_PATTERN, TICKET_SOURCES, type Ticket } from '../domain/ticket.js';
 import type { TicketFilterSetting } from '../app/ticket-filter.js';
@@ -15,12 +20,17 @@ import {
   validator,
   type Check,
   isBoolean,
+  isTrue,
 } from './check.js';
 import type { SeenMark } from '../app/sessions.js';
-import type { TerminalLayout } from '../app/layouts.js';
+import { TABS_PANE, type TerminalLayout } from '../app/layouts.js';
+import { paneIds, parseLayoutTree } from '../app/layout-tree.js';
+import type { ScreenLayout } from '../app/windows.js';
 import { LANGUAGES, type Settings } from '../domain/settings.js';
+import { COLOUR_PATTERN, SCHEME_COLOURS, THEMES } from '../domain/appearance.js';
 import { CARD_KINDS, CARD_STATES, type Card } from '../domain/card.js';
 import type { Note } from '../domain/note.js';
+import { DAY_PATTERN, JOURNAL_ENTRY_KINDS, type JournalEntry } from '../domain/journal.js';
 import { HEALTH_KINDS, SERVICE_START_MODES, type Service } from '../domain/service.js';
 import type { LaunchSet } from '../domain/launch-set.js';
 import { INSTANCE_ROLES } from '../domain/role.js';
@@ -60,9 +70,9 @@ const isTicketRef: Check = object({
 
 export const projectsSpec: CollectionSpec<Project> = {
   name: 'projects',
-  // 2: the GitHub link.
-  version: 2,
-  migrations: { 1: unchanged },
+  // 2: the GitHub link. 3: the Linear or Asana link.
+  version: 3,
+  migrations: { 1: unchanged, 2: unchanged },
   validate: validator<Project>(
     object(
       {
@@ -74,9 +84,14 @@ export const projectsSpec: CollectionSpec<Project> = {
         baseBranch: isNonEmptyString,
         agentSide: isOneOf([...AGENT_SIDES]),
         github: object({ repo: isNonEmptyString, key: matches(PROJECT_KEY_PATTERN) }),
+        tracker: object({
+          service: isOneOf([...TRACKER_SERVICES]),
+          scope: isNonEmptyString,
+          key: matches(PROJECT_KEY_PATTERN),
+        }),
         createdAt: isNonEmptyString,
       },
-      ['baseBranch', 'agentSide', 'github'],
+      ['baseBranch', 'agentSide', 'github', 'tracker'],
     ),
   ),
 };
@@ -84,8 +99,9 @@ export const projectsSpec: CollectionSpec<Project> = {
 export const ticketsSpec: CollectionSpec<Ticket> = {
   name: 'tickets',
   // 2: GitHub issues, with their labels, assignees, milestone and address.
-  version: 2,
-  migrations: { 1: unchanged },
+  // 3: Linear issues and Asana tasks, with their id in the service.
+  version: 3,
+  migrations: { 1: unchanged, 2: unchanged },
   validate: validator<Ticket>(
     object(
       {
@@ -100,11 +116,15 @@ export const ticketsSpec: CollectionSpec<Ticket> = {
         assignees: arrayOf(isNonEmptyString),
         milestone: isNonEmptyString,
         url: isString,
+        externalId: isNonEmptyString,
       },
-      ['labels', 'assignees', 'milestone', 'url'],
+      ['labels', 'assignees', 'milestone', 'url', 'externalId'],
     ),
   ),
 };
+
+const isColour: Check = (v) =>
+  typeof v === 'string' && COLOUR_PATTERN.test(v) ? undefined : 'expected a colour like #1a2b3c';
 
 const isCount: Check = (v) =>
   typeof v === 'number' && Number.isInteger(v) && v > 0 ? undefined : 'expected a number';
@@ -134,8 +154,9 @@ export const pullsSpec: CollectionSpec<PullRequest> = {
 
 export const ticketSyncsSpec: CollectionSpec<TicketSync> = {
   name: 'ticket-syncs',
-  version: 1,
-  migrations: {},
+  // 2: records of Linear and Asana reads.
+  version: 2,
+  migrations: { 1: unchanged },
   validate: validator<TicketSync>(
     object(
       {
@@ -143,8 +164,9 @@ export const ticketSyncsSpec: CollectionSpec<TicketSync> = {
         syncedAt: isNonEmptyString,
         failure: object({ at: isNonEmptyString, reason: isString }),
         login: isNonEmptyString,
+        source: isOneOf([...TRACKER_SERVICES]),
       },
-      ['syncedAt', 'failure', 'login'],
+      ['syncedAt', 'failure', 'login', 'source'],
     ),
   ),
 };
@@ -168,8 +190,9 @@ export const instancesSpec: CollectionSpec<Instance> = {
   name: 'instances',
   // 2: instances on GitHub tickets. 3: the roles that coordinate, a master's feature.
   // 4: support sessions and their request. 5: the clone a support session works in.
-  version: 5,
-  migrations: { 1: unchanged, 2: unchanged, 3: unchanged, 4: unchanged },
+  // 6: instances adopted from sessions started outside Dranops.
+  version: 6,
+  migrations: { 1: unchanged, 2: unchanged, 3: unchanged, 4: unchanged, 5: unchanged },
   validate: validator<Instance>(
     object(
       {
@@ -211,8 +234,9 @@ export const instancesSpec: CollectionSpec<Instance> = {
           ['ticket'],
         ),
         supportClone: isNonEmptyString,
+        adopted: isTrue,
       },
-      ['ticket', 'folders', 'role', 'feature', 'support', 'supportClone'],
+      ['ticket', 'folders', 'role', 'feature', 'support', 'supportClone', 'adopted'],
     ),
   ),
 };
@@ -226,12 +250,40 @@ export const verifiedSpec: CollectionSpec<VerifiedVersion> = {
   ),
 };
 
+/** A tree of panes that holds the tabs' pane. */
+const isTerminalTree: Check = (v) => {
+  const tree = parseLayoutTree(v);
+  if (tree === undefined) return 'expected a tree of panes';
+  return paneIds(tree).includes(TABS_PANE) ? undefined : `expected a "${TABS_PANE}" pane`;
+};
+
+/** Format 2 had one shell pinned beside the session: it becomes a tree of two panes. */
+function pinnedToTree(items: unknown[]): unknown[] {
+  return items.map((item) => {
+    if (typeof item !== 'object' || item === null || !('pinned' in item)) return item;
+    const { pinned, ...rest } = item as Record<string, unknown>;
+    if (typeof pinned !== 'string' || pinned === '') return rest;
+    return {
+      ...rest,
+      tree: {
+        kind: 'split',
+        axis: 'row',
+        children: [
+          { kind: 'pane', id: TABS_PANE },
+          { kind: 'pane', id: pinned },
+        ],
+        sizes: [0.5, 0.5],
+      },
+    };
+  });
+}
+
 /** How each instance's terminals are arranged in the desktop app. */
 export const layoutsSpec: CollectionSpec<TerminalLayout> = {
   name: 'layouts',
-  // 2: SSH terminals.
-  version: 2,
-  migrations: { 1: unchanged },
+  // 2: SSH terminals. 3: a tree of panes instead of one pinned shell.
+  version: 3,
+  migrations: { 1: unchanged, 2: pinnedToTree },
   validate: validator<TerminalLayout>(
     object(
       {
@@ -250,19 +302,49 @@ export const layoutsSpec: CollectionSpec<TerminalLayout> = {
           ),
         ),
         active: isNonEmptyString,
-        pinned: isNonEmptyString,
+        tree: isTerminalTree,
         sessionOpen: isBoolean,
       },
-      ['pinned'],
+      ['tree'],
+    ),
+  ),
+};
+
+const isFiniteNumber: Check = (v) =>
+  typeof v === 'number' && Number.isFinite(v) ? undefined : 'expected a number';
+
+const isBounds = object({
+  x: isFiniteNumber,
+  y: isFiniteNumber,
+  width: isFiniteNumber,
+  height: isFiniteNumber,
+});
+
+/** The desktop app's windows, per set of screens. */
+export const windowsSpec: CollectionSpec<ScreenLayout> = {
+  name: 'windows',
+  version: 1,
+  migrations: {},
+  validate: validator<ScreenLayout>(
+    object(
+      {
+        screens: isNonEmptyString,
+        main: isBounds,
+        detached: arrayOf(
+          object({ instanceId: isNonEmptyString, pane: isNonEmptyString, bounds: isBounds }),
+        ),
+      },
+      ['main'],
     ),
   ),
 };
 
 export const settingsSpec: CollectionSpec<Settings> = {
   name: 'settings',
-  // 2: the template support sessions are cloned from.
-  version: 2,
-  migrations: { 1: unchanged },
+  // 2: the template support sessions are cloned from. 3: how often to probe the quotas.
+  // 4: the appearance, and the welcome dismissed.
+  version: 4,
+  migrations: { 1: unchanged, 2: unchanged, 3: unchanged },
   validate: validator<Settings>(
     object(
       {
@@ -271,8 +353,28 @@ export const settingsSpec: CollectionSpec<Settings> = {
           { path: isNonEmptyString, environment: isEnvironment, prepare: isNonEmptyString },
           ['prepare'],
         ),
+        quotaProbeMinutes: isCount,
+        appearance: object(
+          {
+            theme: isOneOf([...THEMES]),
+            scheme: object(
+              {
+                name: isNonEmptyString,
+                background: isColour,
+                foreground: isColour,
+                cursor: isColour,
+                selection: isColour,
+                ...Object.fromEntries(SCHEME_COLOURS.map((c) => [c, isColour])),
+              },
+              ['cursor', 'selection'],
+            ),
+            sound: isBoolean,
+          },
+          ['scheme', 'sound'],
+        ),
+        welcomeDismissed: isBoolean,
       },
-      ['supportTemplate'],
+      ['supportTemplate', 'quotaProbeMinutes', 'appearance', 'welcomeDismissed'],
     ),
   ),
 };
@@ -523,5 +625,24 @@ export const launchSetsSpec: CollectionSpec<LaunchSet> = {
       terminals: arrayOf(isLaunchTerminal),
       updatedAt: isNonEmptyString,
     }),
+  ),
+};
+
+export const journalSpec: CollectionSpec<JournalEntry> = {
+  name: 'journal',
+  version: 1,
+  migrations: {},
+  validate: validator<JournalEntry>(
+    object(
+      {
+        id: isNonEmptyString,
+        day: matches(DAY_PATTERN),
+        kind: isOneOf([...JOURNAL_ENTRY_KINDS]),
+        text: isNonEmptyString,
+        createdAt: isNonEmptyString,
+        doneAt: isNonEmptyString,
+      },
+      ['doneAt'],
+    ),
   ),
 };
