@@ -1,5 +1,5 @@
 import type { Environment } from './environment.js';
-import { ticketKey } from './ticket.js';
+import { ticketKey, type Ticket } from './ticket.js';
 
 export interface Project {
   readonly id: string;
@@ -61,6 +61,33 @@ export function takenTicketKeys(
     if (key !== undefined) taken.add(key);
   }
   return taken;
+}
+
+/**
+ * A ticket of GitHub, Linear or Asana that no project reads any more: the link
+ * that gave it was removed or moved to another service. Nothing syncs it now,
+ * so it is shown as such and may be closed in Dranops.
+ */
+export function isDetachedTicket(
+  ticket: Pick<Ticket, 'ref'>,
+  projects: readonly Project[],
+): boolean {
+  const { source, id } = ticket.ref;
+  if (source === 'local') return false;
+  const key = ticketKey(id);
+  return !projects.some((p) =>
+    source === 'github'
+      ? p.github?.key === key
+      : p.tracker?.service === source && p.tracker.key === key,
+  );
+}
+
+/** The open tickets among these that are detached. */
+export function detachedTickets<T extends Pick<Ticket, 'ref' | 'state'>>(
+  tickets: readonly T[],
+  projects: readonly Project[],
+): T[] {
+  return tickets.filter((t) => t.state === 'open' && isDetachedTicket(t, projects));
 }
 
 export const AGENT_SIDES = ['windows', 'wsl'] as const;
