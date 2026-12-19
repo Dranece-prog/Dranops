@@ -174,6 +174,37 @@ describe('instance list', () => {
     );
   });
 
+  it('shows the notes written on the instance, and no heading without one', () => {
+    const idle = view('i1', 'idle');
+    const none = text(
+      renderToStaticMarkup(
+        <InstanceDetail instance={idle} now={NOW} t={en} onOpenTerminal={() => undefined} />,
+      ),
+    );
+    expect(none).not.toContain('Notes');
+    const shown = text(
+      renderToStaticMarkup(
+        <InstanceDetail
+          instance={idle}
+          now={NOW}
+          t={en}
+          onOpenTerminal={() => undefined}
+          notes={[
+            {
+              id: 'n1',
+              at: NOW,
+              author: 'agent',
+              text: 'Done: see the report.',
+              instanceKey: 'i1',
+            },
+          ]}
+        />,
+      ),
+    );
+    expect(shown).toContain('Notes');
+    expect(shown).toContain('Agent: Done: see the report.');
+  });
+
   it('says which step of a workflow waits for the user', () => {
     const gate = view('g', 'needs-you:question', {
       ticketId: 'API-1',

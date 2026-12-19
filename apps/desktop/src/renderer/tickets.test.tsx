@@ -180,6 +180,35 @@ describe('detached tickets', () => {
 });
 
 describe('TicketDetailView', () => {
+  it('shows the notes written on the ticket, with who wrote each', () => {
+    const shown = text(
+      renderToStaticMarkup(
+        <TicketDetailView
+          ticket={ticket('WEB-1', { source: 'local' })}
+          detail={undefined}
+          error={undefined}
+          t={en}
+          canStart={false}
+          onStart={() => undefined}
+          onSelectInstance={() => undefined}
+          notes={[
+            {
+              id: 'n1',
+              at: NOW,
+              author: 'agent',
+              text: 'The cache key lacks the locale.',
+              ticketId: 'WEB-1',
+            },
+            { id: 'n2', at: NOW, author: 'user', text: 'Ask the team first.', ticketId: 'WEB-1' },
+          ]}
+        />,
+      ),
+    );
+    expect(shown).toContain('Notes');
+    expect(shown).toContain('Agent: The cache key lacks the locale.');
+    expect(shown).toContain('You: Ask the team first.');
+  });
+
   it('shows branches, local or on origin only, and pull requests with their state', () => {
     const shown = text(
       renderToStaticMarkup(

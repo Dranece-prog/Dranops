@@ -2,7 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import { translator } from '../shared/i18n.js';
-import { matchScore, PaletteDialog, searchPalette, type PaletteItem } from './palette.js';
+import {
+  matchScore,
+  noteLabel,
+  PaletteDialog,
+  searchPalette,
+  type PaletteItem,
+} from './palette.js';
 
 const t = translator('en');
 const item = (id: string, label: string, kind: PaletteItem['kind'] = 'action'): PaletteItem => ({
@@ -10,6 +16,27 @@ const item = (id: string, label: string, kind: PaletteItem['kind'] = 'action'): 
   kind,
   label,
   run: () => undefined,
+});
+
+describe('noteLabel', () => {
+  const base = { id: 'n1', at: '2026-01-01T08:00:00.000Z', author: 'agent' as const };
+
+  it('names a note by where it is and its first line', () => {
+    expect(
+      noteLabel({
+        ...base,
+        text: '  The cache key lacks the locale.\nSee the test.',
+        ticketId: 'WEB-1',
+      }),
+    ).toBe('WEB-1 The cache key lacks the locale.');
+    expect(noteLabel({ ...base, text: 'Short', instanceKey: 'i1' })).toBe('Short');
+  });
+
+  it('cuts a long first line', () => {
+    const label = noteLabel({ ...base, text: 'x'.repeat(200) });
+    expect(label).toHaveLength(80);
+    expect(label.endsWith('…')).toBe(true);
+  });
 });
 
 describe('matchScore', () => {

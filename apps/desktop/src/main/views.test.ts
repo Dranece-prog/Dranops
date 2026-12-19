@@ -16,6 +16,7 @@ import {
   instanceView,
   listedRows,
   longestWait,
+  noteViews,
   rememberOutside,
   stoppedDistroNotes,
   wantedSessions,
@@ -444,6 +445,70 @@ describe('withFeatures', () => {
     };
     expect(cardViews([card], shown)[0]).toMatchObject({ fromKey: 'm', fromRole: 'master' });
     expect(cardViews([{ ...card, instanceId: 'c1' }], shown)[0]?.fromRole).toBeUndefined();
+  });
+});
+
+describe('noteViews', () => {
+  const listed: InstanceView[] = [
+    { key: 'i1', sessionId: 's1', instanceId: 'i1', environment: 'host', status: 'idle' },
+  ];
+  const known = [{ id: 'WEB-1' }];
+  const note = (id: string, createdAt: string, extra: object) => ({
+    id,
+    createdAt,
+    text: `Note ${id}`,
+    author: 'agent' as const,
+    ...extra,
+  });
+
+  it('gives the notes that lead somewhere, newest first, with where each is', () => {
+    const views = noteViews(
+      [
+        note('n1', '2026-01-01T08:00:00.000Z', { instanceId: 'i1', ticket: 'WEB-1' }),
+        note('n2', '2026-01-01T09:00:00.000Z', { ticket: 'WEB-1', author: 'user' }),
+        note('n3', '2026-01-01T07:00:00.000Z', { instanceId: 'i1' }),
+      ],
+      listed,
+      known,
+    );
+    expect(views).toEqual([
+      {
+        id: 'n2',
+        at: '2026-01-01T09:00:00.000Z',
+        author: 'user',
+        text: 'Note n2',
+        ticketId: 'WEB-1',
+      },
+      {
+        id: 'n1',
+        at: '2026-01-01T08:00:00.000Z',
+        author: 'agent',
+        text: 'Note n1',
+        instanceKey: 'i1',
+        ticketId: 'WEB-1',
+      },
+      {
+        id: 'n3',
+        at: '2026-01-01T07:00:00.000Z',
+        author: 'agent',
+        text: 'Note n3',
+        instanceKey: 'i1',
+      },
+    ]);
+  });
+
+  it('leaves out a note whose instance is not listed and whose ticket is not known', () => {
+    const views = noteViews(
+      [
+        note('n1', NOW, { instanceId: 'gone' }),
+        note('n2', NOW, { ticket: 'OLD-9' }),
+        note('n3', NOW, { instanceId: 'gone', ticket: 'WEB-1' }),
+      ],
+      listed,
+      known,
+    );
+    expect(views.map((n) => n.id)).toEqual(['n3']);
+    expect(views[0]?.instanceKey).toBeUndefined();
   });
 });
 
