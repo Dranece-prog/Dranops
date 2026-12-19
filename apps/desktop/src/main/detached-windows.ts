@@ -43,6 +43,8 @@ export interface DetachedDeps {
   displays?(): WindowBounds[];
   /** Milliseconds now; absent: the system clock. */
   now?(): number;
+  /** Runs something later; absent: a timer. */
+  later?(ms: number, run: () => void): void;
   main(): WindowHandle | undefined;
   read(): Promise<ScreenLayout[]>;
   write(layouts: ScreenLayout[]): void;
@@ -178,7 +180,30 @@ export class DetachedWindows {
         }
       }
     }
-    this.save();
+    // A set of screens seen before keeps what was kept for it: right after the
+    // change, the windows are not yet where they were put.
+    if (layout === undefined) this.save();
+    const putBack = () => {
+      if (signature === this.signature) this.putBack();
+    };
+    if (this.deps.later) this.deps.later(SETTLE_MS, putBack);
+    else setTimeout(putBack, SETTLE_MS);
+  }
+
+  /**
+   * The windows again at the places given them, once the screens settled: a
+   * window put on a screen of another scale lands elsewhere at first, its
+   * place read with the scale of the screen it left.
+   */
+  private putBack(): void {
+    const main = this.deps.main();
+    const handles = new Map<string, WindowHandle>();
+    if (main) handles.set(MAIN, main);
+    for (const [key, o] of this.open) handles.set(key, o.handle);
+    for (const [key, handle] of handles) {
+      const given = this.placed.get(key);
+      if (given !== undefined && !near(handle.bounds(), given)) handle.setBounds(given);
+    }
   }
 
   /** The app quits: the windows still open are kept for the next start. */
