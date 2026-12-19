@@ -110,6 +110,11 @@ describe('TicketPanel', () => {
     expect(shown).toContain('GH-1 Title GH-1 Review');
   });
 
+  it('shows what a ticket cost so far', () => {
+    const shown = panel(overview({ tickets: [ticket('GH-1', { costUsd: 2.5 })] }), 'WEB');
+    expect(shown).toContain('GH-1 Title GH-1 $2.50');
+  });
+
   it('marks a list older than a day, or never synced, and says why the last sync failed', () => {
     const stale = renderToStaticMarkup(
       <TicketPanel
@@ -143,9 +148,34 @@ describe('TicketPanel', () => {
     expect(shown).not.toContain('hidden');
   });
 
-  it('has no sync button for a list without a GitHub project', () => {
-    expect(panel(overview(), 'API')).not.toContain('Sync with GitHub');
-    expect(panel(overview(), 'WEB')).toContain('Sync with GitHub');
+  it('has no sync button for a list without a linked project', () => {
+    expect(panel(overview(), 'API')).not.toMatch(/\bSync\b/);
+    expect(panel(overview(), 'WEB')).toMatch(/\bSync\b/);
+  });
+});
+
+describe('detached tickets', () => {
+  it('marks them in the list, counts the open ones, and says so in the detail', () => {
+    const left = ticket('ENG-4', { source: 'linear', detached: true });
+    const shown = panel(overview({ tickets: [...TICKETS, left] }));
+    expect(shown).toContain('ENG-4 Title ENG-4 detached');
+    expect(shown).toContain(
+      '1 open ticket comes from a source no project reads any more: close it with dranops ticket close ENG-4.',
+    );
+    const detail = text(
+      renderToStaticMarkup(
+        <TicketDetailView
+          ticket={left}
+          detail={undefined}
+          error={undefined}
+          t={en}
+          canStart
+          onStart={() => undefined}
+          onSelectInstance={() => undefined}
+        />,
+      ),
+    );
+    expect(detail).toContain('Linear issue (no longer read: no project links it)');
   });
 });
 
@@ -191,5 +221,45 @@ describe('TicketDetailView', () => {
     expect(shown).toContain('Ubuntu is stopped');
     expect(shown).toContain('Labels bug');
     expect(shown).toContain('Assigned to user-a');
+  });
+});
+
+describe('Linear and Asana in the ticket list', () => {
+  it('shows how the Linear team or the Asana project was last read', () => {
+    const shown = panel(
+      overview({
+        ticketSyncs: [
+          {
+            projectKey: 'WEB',
+            repo: 'SHOP',
+            source: 'linear',
+            syncedAt: '2026-01-01T09:00:00.000Z',
+          },
+          { projectKey: 'WEB', repo: 'Web shop', source: 'asana' },
+        ],
+      }),
+      'WEB',
+    );
+    expect(shown).toContain('WEB (Linear team SHOP) synced 1d ago');
+    expect(shown).toContain('WEB (Asana project &quot;Web shop&quot;) never synced');
+  });
+
+  it('names the source of a Linear issue and of an Asana task', () => {
+    const detail = (source: TicketView['source']) =>
+      text(
+        renderToStaticMarkup(
+          <TicketDetailView
+            ticket={ticket('SHOP-1', { source, url: 'https://tracker.example.com/1' })}
+            detail={undefined}
+            error={undefined}
+            t={en}
+            canStart
+            onStart={() => undefined}
+            onSelectInstance={() => undefined}
+          />,
+        ),
+      );
+    expect(detail('linear')).toContain('Source Linear issue');
+    expect(detail('asana')).toContain('Source Asana task');
   });
 });

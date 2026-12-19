@@ -1,5 +1,6 @@
 import { PROJECT_NAME, formatStatus } from '@dranops/core';
 
+import { adoptCommand, ADOPT_USAGE, focusCommand } from './commands/adopt.js';
 import { agentCommand, AGENT_USAGE } from './commands/agents.js';
 import { configCommand, CONFIG_USAGE } from './commands/config.js';
 import { doctorCommand, DOCTOR_USAGE } from './commands/doctor.js';
@@ -10,6 +11,7 @@ import {
   resumeCommand,
   startCommand,
 } from './commands/instances.js';
+import { journalCommand, JOURNAL_USAGE } from './commands/journal.js';
 import { fetchCommand, projectCommand, PROJECT_USAGE } from './commands/project.js';
 import { masterCommand, orchestratorCommand, ROLE_USAGE } from './commands/roles.js';
 import { supportCommand, SUPPORT_USAGE } from './commands/support.js';
@@ -34,6 +36,7 @@ const HELP = [
   ...TICKET_USAGE.map((l) => `  ${l}`),
   ...SESSIONS_USAGE.map((l) => `  ${l}`),
   ...INSTANCE_USAGE.map((l) => `  ${l}`),
+  ...ADOPT_USAGE.map((l) => `  ${l}`),
   ...ROLE_USAGE.map((l) => `  ${l}`),
   ...SUPPORT_USAGE.map((l) => `  ${l}`),
   ...WORKFLOW_USAGE.map((l) => `  ${l}`),
@@ -42,6 +45,7 @@ const HELP = [
   ...CONFIG_USAGE.map((l) => `  ${l}`),
   ...DOCTOR_USAGE.map((l) => `  ${l}`),
   ...USAGE_USAGE.map((l) => `  ${l}`),
+  ...JOURNAL_USAGE.map((l) => `  ${l}`),
   '',
   'Options:',
   '  -v, --version  Print the version',
@@ -97,6 +101,12 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
       case 'resume':
         await resumeCommand(rest, ctx);
         return 0;
+      case 'adopt':
+        await adoptCommand(rest, ctx);
+        return 0;
+      case 'focus':
+        await focusCommand(rest, ctx);
+        return 0;
       case 'sleep':
       case 'archive':
         await putAsideCommand(command, rest, ctx);
@@ -115,6 +125,9 @@ export async function run(argv: readonly string[], ctx: Context): Promise<number
         return 0;
       case 'usage':
         await usageCommand(rest, ctx);
+        return 0;
+      case 'journal':
+        await journalCommand(rest, ctx);
         return 0;
       case 'doctor':
         await doctorCommand(rest, ctx);

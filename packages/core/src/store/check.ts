@@ -10,6 +10,8 @@ export const isNonEmptyString: Check = (v) =>
   typeof v === 'string' && v.trim() !== '' ? undefined : 'expected a non-empty string';
 
 export const isBoolean: Check = (v) => (typeof v === 'boolean' ? undefined : 'expected a boolean');
+/** A flag written only when set. */
+export const isTrue: Check = (v) => (v === true ? undefined : 'expected true');
 
 export function isOneOf(values: readonly string[]): Check {
   return (v) =>

@@ -1,7 +1,8 @@
 // The terminals of the selected instance: its session, its shells, and the
 // actions that start, stop or put it aside; and the terminal of a launch.
 
-import { useState } from 'react';
+import { paneInstance, TABS_PANE, type DropEdge } from '@dranops/core';
+import { useState, type ReactNode } from 'react';
 
 import type {
   DesktopApi,
@@ -13,11 +14,15 @@ import type {
 import type { Translate } from '../shared/i18n.js';
 import { TerminalPane } from './terminal-pane.js';
 import type { TerminalViews } from './terminal-views.js';
+import { LayoutView, PANE_DRAG_TYPE } from './layout-view.js';
+import { instanceLabel } from '../shared/format.js';
 import { Data } from './views.js';
 import { folderName } from './workspace-state.js';
 
 export interface TerminalActions {
   resume(key: string): void;
+  /** Brings the window of a session running outside the app to the front. */
+  focus(key: string): void;
   stopSession(key: string): void;
   lifecycle(key: string, action: LifecycleAction, force?: boolean): void;
   openShell(key: string): void;
@@ -27,7 +32,17 @@ export interface TerminalActions {
   editLaunchTerminals(projectKey: string): void;
   closeShell(key: string, shellId: string): void;
   show(key: string, tab: string): void;
-  pin(key: string, shellId: string | undefined): void;
+  /** Shows a terminal (a shell's id, or another instance's pane) on an edge of a pane. */
+  place(key: string, pane: string, target: string, edge: DropEdge): void;
+  /** Puts a placed terminal back among the tabs, or out of view. */
+  unplace(key: string, pane: string): void;
+  resize(key: string, path: number[], index: number, delta: number): void;
+  /** Selects another instance. */
+  open(key: string): void;
+  /** Shows a terminal (`session` or a shell's id) in a window of its own. */
+  detach(key: string, pane: string): void;
+  /** Closes that window: the terminal comes back here. */
+  bringBack(key: string, pane: string): void;
   /** Sends text selected in a support session's SSH terminal to the session. */
   /** No server: the selection comes from a local terminal of the session. */
   sendSelection(key: string, server: string | undefined, text: string): void;
@@ -115,9 +130,15 @@ export function TerminalsPanel({
   t,
   act,
   launchSet,
+  others = [],
+  allTerminals = {},
 }: {
   readonly instance: InstanceView;
   readonly terminals: InstanceTerminals | undefined;
+  /** The other instances, for the panes that show their session. */
+  readonly others?: readonly InstanceView[];
+  /** Every instance's terminals, by key. */
+  readonly allTerminals?: Readonly<Record<string, InstanceTerminals>>;
   readonly views: TerminalViews;
   readonly api: DesktopApi;
   readonly t: Translate;
@@ -131,8 +152,47 @@ export function TerminalsPanel({
   const session = terminals?.session;
   const shells = terminals?.shells ?? [];
   const active = terminals?.active ?? 'session';
-  const pinned = shells.find((s) => s.id === terminals?.pinned);
-  const shown = shells.find((s) => s.id === active);
+  const tree = terminals?.tree;
+  const placed = new Set<string>();
+  const collect = (node: NonNullable<typeof tree>): void => {
+    if (node.kind === 'pane') placed.add(node.id);
+    else node.children.forEach(collect);
+  };
+  if (tree) collect(tree);
+  const shown = shells.find((s) => s.id === active && !placed.has(s.id));
+  const away = new Set(terminals?.detached ?? []);
+  /** In place of a terminal shown in a window of its own. */
+  const elsewhere = (pane: string) => (
+    <div className="terminal-column elsewhere">
+      <p className="muted terminal-note">{t('layout.detached')}</p>
+      <p>
+        <button
+          type="button"
+          className="action"
+          onClick={() => {
+            act.bringBack(key, pane);
+          }}
+        >
+          {t('layout.bring-back')}
+        </button>
+      </p>
+    </div>
+  );
+  /** The tool that puts a terminal in a window of its own. */
+  const detachTool = (pane: string) =>
+    away.has(pane) ? null : (
+      <button
+        type="button"
+        className="tab-tool"
+        title={t('layout.detach')}
+        aria-label={t('layout.detach')}
+        onClick={() => {
+          act.detach(key, pane);
+        }}
+      >
+        ⧉
+      </button>
+    );
   /** A support session's terminals, its servers' and its local ones, send what the user selects. */
   const sendsSelection = (ssh: string | undefined) =>
     instance.role === 'support'
@@ -143,7 +203,151 @@ export function TerminalsPanel({
         }
       : {};
   const running = session?.running === true;
-  const busy = running ? t('error.session-running') : undefined;
+  // An adopted session still running in the terminal it was started in: it is
+  // continued here once closed there. (A session the app just stopped keeps
+  // its status until the next pass: only adopted ones are taken as elsewhere.)
+  const outside =
+    instance.adopted === true &&
+    session === undefined &&
+    !['ended', 'sleeping', 'archived'].includes(instance.status);
+  const busy = running ? t('error.session-running') : outside ? t('session.outside') : undefined;
+
+  /** The tabs' pane: the shell shown, or the session. */
+  const tabsPane = (): ReactNode =>
+    shown && away.has(shown.id) ? (
+      elsewhere(shown.id)
+    ) : !shown && session && away.has('session') ? (
+      elsewhere('session')
+    ) : shown ? (
+      <div className="terminal-column">
+        {!shown.running && <p className="muted terminal-note">{t('shell.ended')}</p>}
+        <Previous text={shown.previous} t={t} />
+        <TerminalPane
+          id={shown.terminalId}
+          views={views}
+          api={api}
+          wsl={shellWsl}
+          t={t}
+          {...sendsSelection(shown.ssh)}
+        />
+      </div>
+    ) : session ? (
+      <div className="terminal-column">
+        {!session.running && <p className="muted terminal-note">{t('session.ended')}</p>}
+        {session.running && !session.ready && (
+          <p className="muted terminal-note">{t('session.waiting')}</p>
+        )}
+        <TerminalPane id={session.terminalId} views={views} api={api} wsl={sessionWsl} t={t} />
+      </div>
+    ) : outside ? (
+      <div className="empty">
+        <p>{t('session.outside')}</p>
+        {instance.focusable === true && (
+          <p>
+            <button
+              type="button"
+              className="action"
+              onClick={() => {
+                act.focus(key);
+              }}
+            >
+              {t('detail.focus')}
+            </button>
+          </p>
+        )}
+      </div>
+    ) : (
+      <p className="empty">{t('session.closed')}</p>
+    );
+
+  /** A placed pane's bar: what it shows, and the button that puts it back. */
+  const bar = (pane: string, label: ReactNode) => (
+    <div
+      className="pane-bar"
+      draggable
+      title={t('layout.drag-hint')}
+      onDragStart={(event) => {
+        event.dataTransfer.setData(PANE_DRAG_TYPE, pane);
+        event.dataTransfer.effectAllowed = 'move';
+      }}
+    >
+      <span className="pane-name">{label}</span>
+      <button
+        type="button"
+        className="tab-tool"
+        title={t('layout.back')}
+        aria-label={t('layout.back')}
+        onClick={() => {
+          act.unplace(key, pane);
+        }}
+      >
+        ×
+      </button>
+    </div>
+  );
+
+  const render = (pane: string): ReactNode => {
+    if (pane === TABS_PANE) return tabsPane();
+    const otherId = paneInstance(pane);
+    if (otherId !== undefined) {
+      const other = others.find((o) => o.instanceId === otherId);
+      if (other === undefined) return null;
+      const otherSession = allTerminals[other.key]?.session;
+      return (
+        <div className="terminal-column">
+          {bar(
+            pane,
+            <button
+              type="button"
+              className="link"
+              title={t('layout.open')}
+              onClick={() => {
+                act.open(other.key);
+              }}
+            >
+              <Data>{instanceLabel(other, t)}</Data>
+            </button>,
+          )}
+          {otherSession ? (
+            <TerminalPane
+              id={otherSession.terminalId}
+              views={views}
+              api={api}
+              wsl={other.environment.startsWith('wsl:')}
+              t={t}
+            />
+          ) : (
+            <p className="muted terminal-note">{t('layout.no-session')}</p>
+          )}
+        </div>
+      );
+    }
+    const shell = shells.find((s) => s.id === pane);
+    if (shell === undefined) return null;
+    if (away.has(pane)) {
+      return (
+        <div className="terminal-column">
+          {bar(pane, <Data>{shell.name ?? folderName(shell.cwd)}</Data>)}
+          {elsewhere(pane)}
+        </div>
+      );
+    }
+    return (
+      <div className="terminal-column">
+        {bar(pane, <Data>{shell.name ?? folderName(shell.cwd)}</Data>)}
+        {!shell.running && <p className="muted terminal-note">{t('shell.ended')}</p>}
+        <Previous text={shell.previous} t={t} />
+        <TerminalPane
+          id={shell.terminalId}
+          views={views}
+          api={api}
+          wsl={shellWsl}
+          t={t}
+          {...sendsSelection(shell.ssh)}
+        />
+      </div>
+    );
+  };
 
   return (
     <section className="terminals" aria-label={t('tab.session')}>
@@ -159,8 +363,18 @@ export function TerminalsPanel({
         >
           {t('tab.session')}
         </button>
+        {session && detachTool('session')}
         {shells.map((shell) => (
-          <span key={shell.id} className={shell.id === active ? 'tab selected' : 'tab'}>
+          <span
+            key={shell.id}
+            className={shell.id === active ? 'tab selected' : 'tab'}
+            draggable
+            title={t('layout.drag-hint')}
+            onDragStart={(event) => {
+              event.dataTransfer.setData(PANE_DRAG_TYPE, shell.id);
+              event.dataTransfer.effectAllowed = 'move';
+            }}
+          >
             <button
               type="button"
               role="tab"
@@ -176,15 +390,17 @@ export function TerminalsPanel({
             <button
               type="button"
               className="tab-tool"
-              title={pinned?.id === shell.id ? t('tab.unpin') : t('tab.pin')}
-              aria-label={pinned?.id === shell.id ? t('tab.unpin') : t('tab.pin')}
-              aria-pressed={pinned?.id === shell.id}
+              title={placed.has(shell.id) ? t('tab.unpin') : t('tab.pin')}
+              aria-label={placed.has(shell.id) ? t('tab.unpin') : t('tab.pin')}
+              aria-pressed={placed.has(shell.id)}
               onClick={() => {
-                act.pin(key, pinned?.id === shell.id ? undefined : shell.id);
+                if (placed.has(shell.id)) act.unplace(key, shell.id);
+                else act.place(key, shell.id, TABS_PANE, 'right');
               }}
             >
               ⇹
             </button>
+            {detachTool(shell.id)}
             <button
               type="button"
               className="tab-tool"
@@ -252,6 +468,8 @@ export function TerminalsPanel({
             <button
               type="button"
               className="action"
+              disabled={outside}
+              title={busy}
               onClick={() => {
                 act.resume(key);
               }}
@@ -263,7 +481,7 @@ export function TerminalsPanel({
             <button
               type="button"
               className="action"
-              disabled={running}
+              disabled={running || outside}
               title={busy}
               onClick={() => {
                 act.lifecycle(key, 'sleep');
@@ -275,7 +493,7 @@ export function TerminalsPanel({
           <button
             type="button"
             className="action"
-            disabled={running}
+            disabled={running || outside}
             title={busy}
             onClick={() => {
               act.lifecycle(key, 'archive');
@@ -286,7 +504,7 @@ export function TerminalsPanel({
           <ConfirmButton
             label={t('action.forget')}
             confirm={t('action.forget-confirm')}
-            disabled={running}
+            disabled={running || outside}
             {...(busy !== undefined ? { title: busy } : {})}
             onConfirm={() => {
               act.lifecycle(key, 'forget');
@@ -294,45 +512,19 @@ export function TerminalsPanel({
           />
         </span>
       </div>
-      {shown ? (
-        <div className="terminal-body">
-          {!shown.running && <p className="muted terminal-note">{t('shell.ended')}</p>}
-          <Previous text={shown.previous} t={t} />
-          <TerminalPane
-            id={shown.terminalId}
-            views={views}
-            api={api}
-            wsl={shellWsl}
-            t={t}
-            {...sendsSelection(shown.ssh)}
-          />
-        </div>
-      ) : session ? (
-        <div className={pinned ? 'terminal-body split' : 'terminal-body'}>
-          <div className="terminal-column">
-            {!session.running && <p className="muted terminal-note">{t('session.ended')}</p>}
-            {session.running && !session.ready && (
-              <p className="muted terminal-note">{t('session.waiting')}</p>
-            )}
-            <TerminalPane id={session.terminalId} views={views} api={api} wsl={sessionWsl} t={t} />
-          </div>
-          {pinned && (
-            <div className="terminal-column">
-              <Previous text={pinned.previous} t={t} />
-              <TerminalPane
-                id={pinned.terminalId}
-                views={views}
-                api={api}
-                wsl={shellWsl}
-                t={t}
-                {...sendsSelection(pinned.ssh)}
-              />
-            </div>
-          )}
-        </div>
-      ) : (
-        <p className="empty">{t('session.closed')}</p>
-      )}
+      <div className="terminal-body">
+        <LayoutView
+          node={tree ?? { kind: 'pane', id: TABS_PANE }}
+          t={t}
+          render={render}
+          onDrop={(target, pane, edge) => {
+            act.place(key, pane, target, edge);
+          }}
+          onResize={(path, index, delta) => {
+            act.resize(key, path, index, delta);
+          }}
+        />
+      </div>
     </section>
   );
 }

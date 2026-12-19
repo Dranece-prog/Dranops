@@ -81,3 +81,47 @@ export function agentArguments(request: LaunchRequest): string[] {
   if (request.prompt !== undefined) args.push('--', request.prompt);
   return args;
 }
+
+/**
+ * A quota probe: one word from the cheapest model, the stream's events
+ * printed (one of them gives the quota windows), no tool server started and
+ * nothing kept in the user's history (docs/validation/v12.md).
+ */
+export const PROBE_ARGUMENTS: readonly string[] = [
+  '-p',
+  '--model',
+  CHEAPEST_MODEL,
+  '--output-format',
+  'stream-json',
+  '--verbose',
+  '--no-session-persistence',
+  '--strict-mcp-config',
+  '--',
+  'Reply with the single word ok.',
+];
+
+/** Turns a ticket read may take: a listing or two, with room for a page more. */
+const TRACKER_READ_TURNS = 12;
+
+/**
+ * A read of Linear or Asana by the agent CLI with its own connector: the
+ * cheapest model, only the given tools, the reply as one JSON result, and
+ * nothing kept in the user's history. Run in the folder kept for these reads,
+ * where the services' servers are registered (docs/validation/v12.md).
+ */
+export function trackerReadArguments(tools: readonly string[], prompt: string): string[] {
+  return [
+    '-p',
+    '--model',
+    CHEAPEST_MODEL,
+    '--output-format',
+    'json',
+    '--max-turns',
+    String(TRACKER_READ_TURNS),
+    '--no-session-persistence',
+    '--allowedTools',
+    tools.join(','),
+    '--',
+    prompt,
+  ];
+}

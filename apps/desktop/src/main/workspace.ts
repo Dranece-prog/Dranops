@@ -12,14 +12,18 @@ import {
   layoutOf,
   isSshDestination,
   parseEnvironment,
-  pinShell,
+  placeTerminal,
+  resizeLayout,
   sessionClosed,
   sessionOpened,
   setActive,
   shellMoved,
   shellTail,
+  TABS_PANE,
   toRestore,
+  unplaceTerminal,
   withLayout,
+  type DropEdge,
   type Instance,
   type TerminalLayout,
 } from '@dranops/core';
@@ -417,7 +421,7 @@ export class Workspace {
       }
       first ??= opened.terminalId.slice('shell-'.length);
     }
-    if (first !== undefined) this.pin(key, first);
+    if (first !== undefined) this.place(key, first, TABS_PANE, 'right');
   }
 
   closeShell(key: string, shellId: string): void {
@@ -434,8 +438,18 @@ export class Workspace {
     this.publish();
   }
 
-  pin(key: string, shellId: string | undefined): void {
-    this.change(key, (l) => pinShell(l, shellId));
+  place(key: string, pane: string, target: string, edge: DropEdge): void {
+    this.change(key, (l) => placeTerminal(l, pane, target, edge));
+    this.publish();
+  }
+
+  unplace(key: string, pane: string): void {
+    this.change(key, (l) => unplaceTerminal(l, pane));
+    this.publish();
+  }
+
+  resize(key: string, path: readonly number[], index: number, delta: number): void {
+    this.change(key, (l) => resizeLayout(l, path, index, delta));
     this.publish();
   }
 
@@ -503,7 +517,7 @@ export class Workspace {
           };
         }),
         active: layout.active,
-        ...(layout.pinned !== undefined ? { pinned: layout.pinned } : {}),
+        ...(layout.tree !== undefined ? { tree: layout.tree } : {}),
       };
     }
     return { instances, launches };

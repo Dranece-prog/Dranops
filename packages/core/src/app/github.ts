@@ -188,26 +188,24 @@ export interface SyncedIssues {
 }
 
 /**
- * The project's GitHub tickets after a sync. What GitHub says wins, except the
- * other projects the user added to a ticket, which only Dranops knows. An open
- * ticket missing from the open issues was closed (or moved) since: it is kept,
- * closed, so its instances keep their ticket.
+ * The tickets after one source was read again. What the source says wins,
+ * except the other projects the user added to a ticket, which only Dranops
+ * knows. An open ticket of the source missing from what was read was closed
+ * (or moved) since: it is kept, closed, so its instances keep their ticket.
+ * Tickets the source does not own stay as they are.
  */
-export function mergeSynced(
+export function mergeRead(
   stored: readonly Ticket[],
-  project: Pick<Project, 'id' | 'github'>,
-  read: SyncedIssues,
+  owns: (ticket: Ticket) => boolean,
+  read: readonly Ticket[],
   now: string,
 ): Ticket[] {
-  const key = project.github?.key;
-  const ours = (t: Ticket) =>
-    t.ref.source === 'github' && key !== undefined && t.ref.id.startsWith(`${key}-`);
   const fresh = new Map<string, Ticket>();
-  for (const t of [...read.closed, ...read.open]) fresh.set(t.ref.id, t);
+  for (const t of read) fresh.set(t.ref.id, t);
   const result: Ticket[] = [];
   const kept = new Set<string>();
   for (const old of stored) {
-    if (!ours(old)) {
+    if (!owns(old)) {
       result.push(old);
       continue;
     }
@@ -224,6 +222,19 @@ export function mergeSynced(
   }
   for (const [id, t] of fresh) if (!kept.has(id)) result.push(t);
   return result;
+}
+
+/** The project's GitHub tickets after a sync (see `mergeRead`). */
+export function mergeSynced(
+  stored: readonly Ticket[],
+  project: Pick<Project, 'id' | 'github'>,
+  read: SyncedIssues,
+  now: string,
+): Ticket[] {
+  const key = project.github?.key;
+  const ours = (t: Ticket) =>
+    t.ref.source === 'github' && key !== undefined && t.ref.id.startsWith(`${key}-`);
+  return mergeRead(stored, ours, [...read.closed, ...read.open], now);
 }
 
 /** A project's pull requests replaced by those just read; other projects' stay. */

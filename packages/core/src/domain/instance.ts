@@ -46,6 +46,8 @@ export interface Instance {
   readonly support?: SupportRequest;
   /** The clone of the support template it works in: made for it, removed with it. */
   readonly supportClone?: string;
+  /** Made from a session started outside Dranops: its first session had none of Dranops' settings. */
+  readonly adopted?: true;
 }
 
 /** What a master groups: a feature's tickets, and the instances working on them. */

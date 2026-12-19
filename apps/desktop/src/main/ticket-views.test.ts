@@ -63,6 +63,21 @@ describe('ticket views', () => {
     ]);
   });
 
+  it('marks a ticket whose source no project reads any more', () => {
+    const left: Ticket = {
+      ref: { source: 'linear', id: 'ENG-4' },
+      title: 'Old team',
+      body: '',
+      state: 'open',
+      projectIds: ['p1'],
+      createdAt: 'a',
+      updatedAt: 'b',
+    };
+    expect(ticketViews([left], [web])[0]?.detached).toBe(true);
+    const linked = { ...web, tracker: { service: 'linear' as const, scope: 'ENG', key: 'ENG' } };
+    expect(ticketViews([left], [linked])[0]?.detached).toBeUndefined();
+  });
+
   it('gives each linked project a sync line, synced or not', () => {
     expect(ticketSyncViews([web, api], [])).toEqual([
       { projectKey: 'WEB', repo: 'example-owner/web' },
@@ -81,6 +96,28 @@ describe('ticket views', () => {
         failure,
         login: 'user-a',
       },
+    ]);
+  });
+
+  it('gives a line for a Linear or Asana link, apart from the GitHub one', () => {
+    const tracked: Project = { ...web, tracker: { service: 'linear', scope: 'SHOP', key: 'SHOP' } };
+    const failure = { at: '2026-01-02T00:00:00Z', reason: 'not signed in' };
+    expect(
+      ticketSyncViews(
+        [tracked],
+        [
+          { projectId: 'p1', syncedAt: '2026-01-01T00:00:00Z', login: 'user-a' },
+          { projectId: 'p1', source: 'linear', failure },
+        ],
+      ),
+    ).toEqual([
+      {
+        projectKey: 'WEB',
+        repo: 'example-owner/web',
+        syncedAt: '2026-01-01T00:00:00Z',
+        login: 'user-a',
+      },
+      { projectKey: 'WEB', repo: 'SHOP', source: 'linear', failure },
     ]);
   });
 

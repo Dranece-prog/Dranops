@@ -47,6 +47,7 @@ import {
   type StartPlan,
   type Ticket,
   type WorktreePlan,
+  HOOKS_NODE_MAJOR,
 } from '@dranops/core';
 
 import {
@@ -64,6 +65,7 @@ import { definedAgentNames, roleAgents, sessionAgent, unseenAgents } from './age
 import { allTemplates, findTemplate, runWorkflow, workflowFor } from './workflow.js';
 import { loadSettings } from './config.js';
 import { removeSupportClone, restoreSupportClone } from './support-clone.js';
+import { runsElsewhere } from './adopt.js';
 
 export const INSTANCE_USAGE = [
   'dranops start [--workflow <template> [--mode <step>=auto|human]... [--step-model <step>=<model>]...] [--project <p>] [--ticket <ID>] [--prompt <text>] [--agent <a>] [--model <m>]',
@@ -142,7 +144,7 @@ export const UNC_WRITE_NOTE =
   'Note: the Windows agent CLI treats files inside a distribution as sensitive and does not change them unless you approve each change; the agent CLI of the distribution has no such limit.';
 
 /** Oldest Node.js the hook scripts run on. */
-export const MIN_HOOK_NODE = 18;
+export const MIN_HOOK_NODE = HOOKS_NODE_MAJOR;
 
 const otherSide = (projectKey: string | undefined): string =>
   projectKey === undefined
@@ -962,6 +964,12 @@ export async function resumeInstance(
 ): Promise<void> {
   const { instance, facts } = await sync(ctx, chosenInstance);
   const running = isRunning(instance, facts);
+  // A session adopted from another terminal is closed there first.
+  if (running && instance.adopted === true) {
+    throw new CommandError(
+      `Its session still runs in another terminal: ${runsElsewhere(short(instance.id))} Close it there, then resume it.`,
+    );
+  }
   // Refused before anything is made again.
   unwrap(transition(instance, 'resume', { running, now: ctx.now() }));
   await restoreWorktrees(ctx, instance);

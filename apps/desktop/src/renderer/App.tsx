@@ -3,11 +3,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { LANGUAGES, type Language } from '@dranops/core';
+import { DEFAULT_APPEARANCE, LANGUAGES, type Language } from '@dranops/core';
 
 import type {
   AgentDraft,
   DesktopApi,
+  JournalView,
   LaunchChoice,
   MaskedView,
   Message,
@@ -20,6 +21,7 @@ import type {
   TicketDetail,
   WorkspaceView,
 } from '../shared/contract.js';
+import { VIEW_WINDOW_KEY } from '../shared/contract.js';
 import { translator } from '../shared/i18n.js';
 import { TerminalViews } from './terminal-views.js';
 import { TicketDetailView, TicketPanel } from './tickets.js';
@@ -28,6 +30,16 @@ import { AgentsDialog, withAgentsView, type AgentsWindow } from './agents.js';
 import { cardChoice, cardDraft, cardServer, cardService, CardsStrip } from './cards.js';
 import { DispatchCard } from './dispatch.js';
 import { FeaturePanel, MasterDialog } from './master.js';
+import { instanceLabel } from '../shared/format.js';
+import { JournalDialog } from './journal.js';
+import { PaletteDialog, type PaletteItem } from './palette.js';
+import {
+  SETTINGS_SECTIONS,
+  SettingsDialog,
+  WelcomeDialog,
+  type SettingsSection,
+  type SetupResult,
+} from './settings.js';
 import { MaskedList, SupportDialog, SupportPanel, SupportRuns, supportSides } from './support.js';
 import { dockState, notDocked, OrchestratorButton, OrchestratorDock } from './dock.js';
 import { TemplateEditor, WorkflowPanel, type WorkflowActions } from './workflow.js';
@@ -60,7 +72,10 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [overview, setOverview] = useState<Overview | undefined>();
   const [project, setProject] = useState<string | undefined>();
   const [selected, setSelected] = useState<string | undefined>();
+  /** A session just adopted: its row comes back under the new instance's key. */
+  const [adopting, setAdopting] = useState<string | undefined>();
   const [notice, setNotice] = useState<Message | undefined>();
+  const [probing, setProbing] = useState(false);
   /** What the filter masked in the selection last sent, shown with its notice. */
   const [selectionMasked, setSelectionMasked] = useState<readonly MaskedView[]>([]);
   /** An archive or forget refused for uncommitted work, waiting for the user's choice. */
@@ -71,6 +86,47 @@ export function App({ api }: { readonly api: DesktopApi }) {
   const [editingTemplates, setEditingTemplates] = useState(false);
   const [newMaster, setNewMaster] = useState(false);
   const [newSupport, setNewSupport] = useState(false);
+  /** Open with the journal of that day, read once it comes; closed when undefined. */
+  const [journal, setJournal] = useState<{ view?: JournalView } | undefined>();
+  const [palette, setPalette] = useState(false);
+  /** The settings' section shown; closed when undefined. */
+  const [settings, setSettings] = useState<SettingsSection | undefined>();
+  const [setup, setSetup] = useState<SetupResult>();
+  /** Set once the user answered the welcome, for this run. */
+  const [welcomeDone, setWelcomeDone] = useState(false);
+  const checkSetup = useCallback(() => {
+    setSetup(undefined);
+    void api.invoke('setup:check').then((result) => {
+      setSetup(result.ok ? { checks: result.checks } : { error: result.error });
+    });
+  }, [api]);
+  const openSettings = useCallback(
+    (section: SettingsSection) => {
+      setSettings(section);
+      checkSetup();
+    },
+    [checkSetup],
+  );
+  // Ctrl+K (Cmd+K on macOS) opens the palette from anywhere, a terminal included;
+  // Ctrl+, (Cmd+,) the settings.
+  useEffect(() => {
+    const open = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey) return;
+      if (event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        event.stopPropagation();
+        setPalette(true);
+      } else if (event.key === ',') {
+        event.preventDefault();
+        event.stopPropagation();
+        openSettings('setup');
+      }
+    };
+    window.addEventListener('keydown', open, true);
+    return () => {
+      window.removeEventListener('keydown', open, true);
+    };
+  }, [openSettings]);
   const [dockOpen, setDockOpen] = useState(true);
   /** The agents window: closed, reading, or showing what was read. */
   const [agents, setAgents] = useState<AgentsWindow | undefined>();
@@ -154,6 +210,20 @@ export function App({ api }: { readonly api: DesktopApi }) {
   >();
   const views = useMemo(() => new TerminalViews(api), [api]);
   const shownWorkspace = useRef<WorkspaceView | undefined>(undefined);
+  const scheme = overview?.appearance?.scheme;
+  useEffect(() => {
+    views.setScheme(scheme);
+  }, [views, scheme]);
+  // The welcome comes until the user asks it not to; it shows the setup check.
+  const welcomeDue = overview !== undefined && overview.welcomeDismissed !== true && !welcomeDone;
+  const welcomeChecked = useRef(false);
+  useEffect(() => {
+    if (!welcomeDue || welcomeChecked.current) return;
+    welcomeChecked.current = true;
+    void api.invoke('setup:check').then((result) => {
+      setSetup(result.ok ? { checks: result.checks } : { error: result.error });
+    });
+  }, [api, welcomeDue]);
 
   useEffect(() => {
     let live = true;
@@ -259,6 +329,11 @@ export function App({ api }: { readonly api: DesktopApi }) {
           report(outcome, undefined);
         });
       },
+      focus: (key) => {
+        void api.invoke('session:focus', key).then((outcome) => {
+          report(outcome, { key: 'detail.focused' });
+        });
+      },
       stopSession: (key) => {
         void api.invoke('instance:stop-session', key);
       },
@@ -290,8 +365,23 @@ export function App({ api }: { readonly api: DesktopApi }) {
       show: (key, tab) => {
         void api.invoke('layout:show', key, tab);
       },
-      pin: (key, shellId) => {
-        void api.invoke('layout:pin', key, shellId);
+      place: (key, pane, target, edge) => {
+        void api.invoke('layout:place', key, pane, target, edge);
+      },
+      unplace: (key, pane) => {
+        void api.invoke('layout:unplace', key, pane);
+      },
+      resize: (key, path, index, delta) => {
+        void api.invoke('layout:resize', key, path, index, delta);
+      },
+      open: (key) => {
+        selectInstance(key);
+      },
+      detach: (key, pane) => {
+        void api.invoke('window:detach', key, pane);
+      },
+      bringBack: (key, pane) => {
+        void api.invoke('window:bring-back', key, pane);
       },
       sendSelection: (key, server, text) => {
         void api
@@ -374,6 +464,15 @@ export function App({ api }: { readonly api: DesktopApi }) {
   };
 
   if (!overview) return <p className="loading">{translator('en')('app.loading')}</p>;
+  // The adopted session's row comes back under its instance's key: selected again.
+  const adoptedRow =
+    adopting === undefined
+      ? undefined
+      : overview.instances.find((i) => i.sessionId === adopting && i.instanceId !== undefined);
+  if (adoptedRow) {
+    setAdopting(undefined);
+    setSelected(adoptedRow.key);
+  }
   const t = translator(overview.language, overview.pseudo);
   const listed = notDocked(overview.instances, workspace.launches);
   const dock = dockState(overview.instances, workspace);
@@ -393,6 +492,95 @@ export function App({ api }: { readonly api: DesktopApi }) {
     const key = project ?? ticket?.projectKeys[0];
     setLaunching({ ticket: id, ...(key !== undefined ? { project: key } : {}) });
   };
+  /** Everything the palette reaches: the header's actions, then instances, projects, tickets. */
+  const paletteItems = (): PaletteItem[] => [
+    {
+      id: 'new-instance',
+      kind: 'action',
+      label: t('launch.new'),
+      run: () => {
+        setLaunching(project !== undefined ? { project } : {});
+      },
+    },
+    {
+      id: 'agents',
+      kind: 'action',
+      label: t('agents.open'),
+      run: () => {
+        setAgents({});
+      },
+    },
+    {
+      id: 'new-master',
+      kind: 'action',
+      label: t('master.new'),
+      run: () => {
+        setNewMaster(true);
+      },
+    },
+    {
+      id: 'new-support',
+      kind: 'action',
+      label: t('support.new'),
+      run: () => {
+        setNewSupport(true);
+      },
+    },
+    {
+      id: 'journal',
+      kind: 'action',
+      label: t('journal.open'),
+      run: () => {
+        openJournal(undefined);
+      },
+    },
+    {
+      id: 'longest-wait',
+      kind: 'action',
+      label: t('shortcut.longest-wait'),
+      run: () => {
+        void api.invoke('instance:longest-wait').then((key) => {
+          if (key === undefined) setNotice({ key: 'shortcut.nothing' });
+        });
+      },
+    },
+    ...SETTINGS_SECTIONS.map((section): PaletteItem => ({
+      id: `settings-${section}`,
+      kind: 'setting',
+      label: `${t('settings.open')} ${t(`settings.section.${section}`)}`,
+      run: () => {
+        openSettings(section);
+      },
+    })),
+    ...overview.instances.map((i): PaletteItem => ({
+      id: i.key,
+      kind: 'instance',
+      label: [instanceLabel(i, t), i.ticketId !== undefined ? i.title : undefined]
+        .filter((part) => part !== undefined)
+        .join(' '),
+      run: () => {
+        selectInstance(i.key);
+      },
+    })),
+    ...overview.projects.map((p): PaletteItem => ({
+      id: p.key,
+      kind: 'project',
+      label: `${p.key} ${p.name}`,
+      run: () => {
+        setProject(p.key);
+      },
+    })),
+    ...overview.tickets.map((tk): PaletteItem => ({
+      id: tk.id,
+      kind: 'ticket',
+      label: `${tk.id} ${tk.title}`,
+      run: () => {
+        setSelected(undefined);
+        setServiceId(undefined);
+        setTicketId(tk.id);
+      },
+    })),
+  ];
   const startOrchestrator = () => {
     setDockOpen(true);
     void api.invoke('instance:launch', { role: 'orchestrator' }).then((outcome) => {
@@ -403,6 +591,22 @@ export function App({ api }: { readonly api: DesktopApi }) {
     setDockOpen(true);
     act.resume(key);
   };
+  const awayViews = new Set(workspace.views ?? []);
+  /** A view in a window of its own comes to the front; otherwise it is shown here. */
+  const detachView = (pane: string) => {
+    void api.invoke('window:detach', VIEW_WINDOW_KEY, pane);
+  };
+  const openJournal = (day: string | undefined) => {
+    if (awayViews.has('journal')) {
+      detachView('journal');
+      return;
+    }
+    setJournal((before) => before ?? {});
+    void api.invoke('journal:get', day).then((view) => {
+      setJournal({ view });
+    });
+  };
+
   const selectInstance = (key: string | undefined) => {
     setTicketId(undefined);
     setServiceId(undefined);
@@ -466,7 +670,18 @@ export function App({ api }: { readonly api: DesktopApi }) {
       <header>
         <h1>{t('app.title')}</h1>
         {overview.demo && <p className="banner">{t('app.demo')}</p>}
-        <Quotas overview={overview} t={t} />
+        <Quotas
+          overview={overview}
+          t={t}
+          probing={probing}
+          onProbe={() => {
+            setProbing(true);
+            void api.invoke('quotas:probe').then((outcome) => {
+              setProbing(false);
+              setNotice(outcome.ok ? { key: 'quota.probed' } : outcome.error);
+            });
+          }}
+        />
         <div className="tools">
           {/* The demo opens the card too: its preview is fabricated, and it starts nothing. */}
           <button
@@ -505,6 +720,35 @@ export function App({ api }: { readonly api: DesktopApi }) {
             }}
           >
             {t('support.new')}
+          </button>
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
+              openJournal(undefined);
+            }}
+          >
+            {t('journal.open')}
+          </button>
+          <button
+            type="button"
+            className="action"
+            title="Ctrl+K"
+            onClick={() => {
+              setPalette(true);
+            }}
+          >
+            {t('palette.open')}
+          </button>
+          <button
+            type="button"
+            className="action"
+            title="Ctrl+,"
+            onClick={() => {
+              openSettings('setup');
+            }}
+          >
+            {t('settings.open')}
           </button>
           <OrchestratorButton
             state={dock}
@@ -758,22 +1002,50 @@ export function App({ api }: { readonly api: DesktopApi }) {
               }}
             />
           )}
-          {shownService ? null : shownTicket ? (
-            <TicketDetailView
-              ticket={shownTicket}
-              detail={ticketDetail?.id === shownTicket.id ? ticketDetail.detail : undefined}
-              error={
-                ticketDetail?.id === shownTicket.id && ticketDetail.error
-                  ? t(ticketDetail.error.key, ticketDetail.error.params)
-                  : undefined
-              }
-              t={t}
-              canStart
-              onStart={startTicket}
-              onSelectInstance={(key) => {
-                selectInstance(key);
-              }}
-            />
+          {shownService ? null : shownTicket && awayViews.has(`ticket:${shownTicket.id}`) ? (
+            <div className="detail elsewhere">
+              <p className="muted">{t('layout.view-detached')}</p>
+              <button
+                type="button"
+                className="action"
+                onClick={() => {
+                  void api.invoke('window:bring-back', VIEW_WINDOW_KEY, `ticket:${shownTicket.id}`);
+                }}
+              >
+                {t('layout.bring-back')}
+              </button>
+            </div>
+          ) : shownTicket ? (
+            <>
+              <div className="view-tools">
+                <button
+                  type="button"
+                  className="tab-tool"
+                  title={t('layout.detach')}
+                  aria-label={t('layout.detach')}
+                  onClick={() => {
+                    detachView(`ticket:${shownTicket.id}`);
+                  }}
+                >
+                  ⧉
+                </button>
+              </div>
+              <TicketDetailView
+                ticket={shownTicket}
+                detail={ticketDetail?.id === shownTicket.id ? ticketDetail.detail : undefined}
+                error={
+                  ticketDetail?.id === shownTicket.id && ticketDetail.error
+                    ? t(ticketDetail.error.key, ticketDetail.error.params)
+                    : undefined
+                }
+                t={t}
+                canStart
+                onStart={startTicket}
+                onSelectInstance={(key) => {
+                  selectInstance(key);
+                }}
+              />
+            </>
           ) : (
             <InstanceDetail
               instance={current}
@@ -784,6 +1056,20 @@ export function App({ api }: { readonly api: DesktopApi }) {
                   report(outcome, { key: 'detail.opened' });
                 });
               }}
+              tickets={overview.tickets}
+              onAdopt={(key, ticket) => {
+                const sessionId = current?.sessionId;
+                void api.invoke('session:adopt', key, ticket).then((outcome) => {
+                  report(outcome, { key: 'detail.adopted-done' });
+                  if (outcome.ok) setAdopting(sessionId);
+                });
+              }}
+              onFocus={(key) => {
+                act.focus(key);
+              }}
+              sessionInApp={
+                current !== undefined && workspace.instances[current.key]?.session !== undefined
+              }
             />
           )}
           {!shownService && !shownTicket && current?.feature !== undefined && (
@@ -842,6 +1128,8 @@ export function App({ api }: { readonly api: DesktopApi }) {
               launchSet={
                 overview.projects.find((p) => p.key === current.projectKey)?.terminals !== undefined
               }
+              others={overview.instances}
+              allTerminals={workspace.instances}
             />
           )}
         </section>
@@ -915,6 +1203,112 @@ export function App({ api }: { readonly api: DesktopApi }) {
           }}
           onCancel={() => {
             setNewMaster(false);
+          }}
+        />
+      )}
+      {settings !== undefined && (
+        <SettingsDialog
+          section={settings}
+          setup={setup}
+          projects={overview.projects}
+          appearance={overview.appearance ?? DEFAULT_APPEARANCE}
+          language={overview.language}
+          quotaProbeMinutes={overview.quotaProbeMinutes}
+          demo={overview.demo}
+          t={t}
+          onSection={setSettings}
+          onClose={() => {
+            setSettings(undefined);
+          }}
+          onCheck={checkSetup}
+          onAppearance={(appearance) => {
+            void api.invoke('settings:appearance', appearance).then((outcome) => {
+              report(outcome, undefined);
+            });
+          }}
+          onImportScheme={() => {
+            void api.invoke('settings:import-scheme').then((outcome) => {
+              report(outcome, undefined);
+            });
+          }}
+          onLanguage={(language) => {
+            void api.invoke('settings:language', language).then((outcome) => {
+              report(outcome, undefined);
+            });
+          }}
+          onQuotaProbe={(minutes) => {
+            void api.invoke('settings:quota-probe', minutes).then((outcome) => {
+              report(outcome, undefined);
+            });
+          }}
+          onAddProject={() => {
+            void api.invoke('project:add').then((outcome) => {
+              report(outcome, outcome.ok ? { key: 'settings.projects.added' } : undefined);
+              if (outcome.ok) checkSetup();
+            });
+          }}
+          onOpenAgents={() => {
+            setSettings(undefined);
+            setAgents({});
+            readAgents();
+          }}
+        />
+      )}
+      {welcomeDue && settings === undefined && (
+        <WelcomeDialog
+          checks={setup?.checks ?? []}
+          t={t}
+          onConfigure={() => {
+            setWelcomeDone(true);
+            openSettings('setup');
+          }}
+          onSkip={() => {
+            setWelcomeDone(true);
+          }}
+          onDismiss={() => {
+            setWelcomeDone(true);
+            void api.invoke('settings:welcome-dismissed').then((outcome) => {
+              report(outcome, undefined);
+            });
+          }}
+        />
+      )}
+      {palette && (
+        <PaletteDialog
+          t={t}
+          items={paletteItems()}
+          onClose={() => {
+            setPalette(false);
+          }}
+        />
+      )}
+      {journal && (
+        <JournalDialog
+          view={journal.view}
+          t={t}
+          onDay={openJournal}
+          onAdd={async (kind, text, day) => {
+            const outcome = await api.invoke('journal:add', kind, text, day);
+            if (outcome.ok) openJournal(day);
+            else setNotice(outcome.error);
+            return outcome;
+          }}
+          onTick={(id) => {
+            void api.invoke('journal:tick', id).then((outcome) => {
+              if (outcome.ok) openJournal(journal.view?.day);
+              else setNotice(outcome.error);
+            });
+          }}
+          onOpen={(key) => {
+            setJournal(undefined);
+            selectInstance(key);
+          }}
+          onClose={() => {
+            setJournal(undefined);
+          }}
+          onDetach={() => {
+            setJournal(undefined);
+            detachView('journal');
           }}
         />
       )}

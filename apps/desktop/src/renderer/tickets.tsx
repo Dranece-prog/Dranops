@@ -13,9 +13,16 @@ import {
 } from '@dranops/core';
 
 import type { Overview, TicketDetail, TicketSyncView, TicketView } from '../shared/contract.js';
-import { formatAge } from '../shared/format.js';
+import { formatAge, formatCost } from '../shared/format.js';
 import type { MessageKey, Translate } from '../shared/i18n.js';
 import { Data } from './views.js';
+
+const SOURCE_KEYS: Readonly<Record<TicketView['source'], MessageKey>> = {
+  local: 'ticket.source-local',
+  github: 'ticket.source-github',
+  linear: 'ticket.source-linear',
+  asana: 'ticket.source-asana',
+};
 
 const filterable = (ticket: TicketView): FilterableTicket & { view: TicketView } => ({
   ref: { source: ticket.source, id: ticket.id },
@@ -62,7 +69,13 @@ function SyncLine({
     <li className={stale ? 'sync stale' : 'sync'}>
       <Data>{sync.projectKey}</Data>{' '}
       <span className="muted">
-        (<Data>{sync.repo}</Data>)
+        (
+        {sync.source === undefined ? (
+          <Data>{sync.repo}</Data>
+        ) : (
+          t(`setup.tracker.${sync.source}`, { scope: sync.repo })
+        )}
+        )
       </span>{' '}
       {sync.syncedAt === undefined
         ? t('tickets.never-synced')
@@ -114,6 +127,7 @@ export function TicketPanel({
     all,
   });
   const draftError = parseTicketFilter(draft).ok ? undefined : parseTicketFilter(draft);
+  const detachedOpen = inScope.filter((x) => x.detached === true && x.state === 'open');
 
   return (
     <div className="ticket-panel">
@@ -191,11 +205,20 @@ export function TicketPanel({
                 <span className="ticket-title">
                   <Data>{ticket.title}</Data>
                 </span>
+                {ticket.detached === true && (
+                  <span className="label detached"> {t('ticket.detached')}</span>
+                )}
                 {ticket.state === 'closed' && (
                   <span className="muted"> ({t('ticket.closed')})</span>
                 )}
                 {ticket.stage !== undefined && (
                   <span className="stage"> {t(`ticket-stage.${ticket.stage}` as MessageKey)}</span>
+                )}
+                {ticket.costUsd !== undefined && (
+                  <span className="cost" title={t('cost.ticket')}>
+                    {' '}
+                    {formatCost(ticket.costUsd, t)}
+                  </span>
                 )}
                 {ticket.labels.map((label) => (
                   <span key={label} className="label">
@@ -217,6 +240,13 @@ export function TicketPanel({
             </li>
           ))}
         </ul>
+      )}
+      {detachedOpen.length > 0 && (
+        <p className="hidden-count detached-count">
+          {detachedOpen.length === 1
+            ? t('tickets.detached-one', { id: detachedOpen[0]?.id ?? '' })
+            : t('tickets.detached-many', { count: detachedOpen.length })}
+        </p>
       )}
       {hidden > 0 && (
         <p className="hidden-count">
@@ -289,7 +319,7 @@ export function TicketDetailView({
         <dd>{t(ticket.state === 'open' ? 'ticket.open' : 'ticket.closed')}</dd>
         <dt>{t('ticket.source')}</dt>
         <dd>
-          {ticket.source === 'github' ? t('ticket.source-github') : t('ticket.source-local')}
+          {t(SOURCE_KEYS[ticket.source])}
           {ticket.url !== undefined && (
             <>
               {' '}
@@ -298,6 +328,7 @@ export function TicketDetailView({
               </span>
             </>
           )}
+          {ticket.detached === true && <> {t('ticket.detached-note')}</>}
         </dd>
         <dt>{t('detail.project')}</dt>
         <dd>

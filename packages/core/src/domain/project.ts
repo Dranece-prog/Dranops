@@ -1,5 +1,5 @@
 import type { Environment } from './environment.js';
-import { ticketKey } from './ticket.js';
+import { ticketKey, type Ticket } from './ticket.js';
 
 export interface Project {
   readonly id: string;
@@ -18,6 +18,8 @@ export interface Project {
   readonly agentSide?: AgentSide;
   /** Set when the project's tickets also come from its GitHub issues. */
   readonly github?: GithubLink;
+  /** Set when the project's tickets also come from a Linear team or an Asana project. */
+  readonly tracker?: TrackerLink;
   readonly createdAt: string;
 }
 
@@ -26,6 +28,20 @@ export interface GithubLink {
   /** `<owner>/<name>`. */
   readonly repo: string;
   /** Issue 12 is the ticket `<key>-12`; never a project key nor another link's. */
+  readonly key: string;
+}
+
+export const TRACKER_SERVICES = ['linear', 'asana'] as const;
+
+/** A ticket service the agent CLI reads with its own connector. */
+export type TrackerService = (typeof TRACKER_SERVICES)[number];
+
+/** A project's Linear team or Asana project, and the key of its tickets' ids. */
+export interface TrackerLink {
+  readonly service: TrackerService;
+  /** The Linear team key, or the Asana project's name or id. */
+  readonly scope: string;
+  /** Linear: the team key its issues carry. Asana: chosen when linked, tasks numbered by Dranops. */
   readonly key: string;
 }
 
@@ -38,12 +54,40 @@ export function takenTicketKeys(
   for (const p of projects) {
     taken.add(p.key);
     if (p.github) taken.add(p.github.key);
+    if (p.tracker) taken.add(p.tracker.key);
   }
   for (const id of ticketIds) {
     const key = ticketKey(id);
     if (key !== undefined) taken.add(key);
   }
   return taken;
+}
+
+/**
+ * A ticket of GitHub, Linear or Asana that no project reads any more: the link
+ * that gave it was removed or moved to another service. Nothing syncs it now,
+ * so it is shown as such and may be closed in Dranops.
+ */
+export function isDetachedTicket(
+  ticket: Pick<Ticket, 'ref'>,
+  projects: readonly Project[],
+): boolean {
+  const { source, id } = ticket.ref;
+  if (source === 'local') return false;
+  const key = ticketKey(id);
+  return !projects.some((p) =>
+    source === 'github'
+      ? p.github?.key === key
+      : p.tracker?.service === source && p.tracker.key === key,
+  );
+}
+
+/** The open tickets among these that are detached. */
+export function detachedTickets<T extends Pick<Ticket, 'ref' | 'state'>>(
+  tickets: readonly T[],
+  projects: readonly Project[],
+): T[] {
+  return tickets.filter((t) => t.state === 'open' && isDetachedTicket(t, projects));
 }
 
 export const AGENT_SIDES = ['windows', 'wsl'] as const;

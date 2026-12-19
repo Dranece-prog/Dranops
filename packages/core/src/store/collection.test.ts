@@ -12,6 +12,7 @@ import {
   projectsSpec,
   settingsSpec,
   ticketsSpec,
+  ticketSyncsSpec,
 } from './collections.js';
 
 const project: Project = {
@@ -60,7 +61,7 @@ describe('collection codec', () => {
     const result = decodeCollection(projectsSpec, JSON.stringify({ version: 99, items: [] }));
     expect(result).toEqual({
       ok: false,
-      error: 'projects: written by a newer Dranops (format 99, this build reads up to 2)',
+      error: 'projects: written by a newer Dranops (format 99, this build reads up to 3)',
     });
   });
 
@@ -149,6 +150,38 @@ describe('format 2 of projects, tickets and instances', () => {
     expect(decodeCollection(projectsSpec, encodeCollection(projectsSpec, [linked]))).toEqual({
       ok: true,
       value: [linked],
+    });
+  });
+
+  it('keeps a Linear or Asana ticket with its id in the service, and a tracked project', () => {
+    const task: Ticket = {
+      ...local,
+      ref: { source: 'asana', id: 'WEB-3' },
+      url: 'https://asana.example.com/task/1100000000000003',
+      externalId: '1100000000000003',
+    };
+    expect(decodeCollection(ticketsSpec, encodeCollection(ticketsSpec, [task]))).toEqual({
+      ok: true,
+      value: [task],
+    });
+    const tracked: Project = {
+      ...project,
+      tracker: { service: 'asana', scope: 'Web shop', key: 'WEB' },
+    };
+    expect(decodeCollection(projectsSpec, encodeCollection(projectsSpec, [tracked]))).toEqual({
+      ok: true,
+      value: [tracked],
+    });
+    const unknown = { ...project, tracker: { service: 'other', scope: 'x', key: 'WEB' } };
+    const written = JSON.stringify({ version: 3, items: [unknown] });
+    expect(decodeCollection(projectsSpec, written).ok).toBe(false);
+  });
+
+  it('keeps which service a sync record is about', () => {
+    const sync = { projectId: 'p1', syncedAt: 'a', source: 'linear' as const };
+    expect(decodeCollection(ticketSyncsSpec, encodeCollection(ticketSyncsSpec, [sync]))).toEqual({
+      ok: true,
+      value: [sync],
     });
   });
 
@@ -246,6 +279,16 @@ describe('instances collection', () => {
     expect(decodeCollection(older, text)).toMatchObject({ ok: false });
   });
 
+  it('reads an instance adopted from a session started outside Dranops', () => {
+    const adopted = { ...stored, adopted: true };
+    const text = JSON.stringify({ version: 6, items: [adopted] });
+    expect(decodeCollection(instancesSpec, text)).toEqual({ ok: true, value: [adopted] });
+    const older = { ...instancesSpec, version: 5 };
+    expect(decodeCollection(older, text)).toMatchObject({ ok: false });
+    const wrong = JSON.stringify({ version: 6, items: [{ ...stored, adopted: 'yes' }] });
+    expect(decodeCollection(instancesSpec, wrong)).toMatchObject({ ok: false });
+  });
+
   it('is refused by a build that reads instances without support', () => {
     const older = { ...instancesSpec, version: 3 };
     expect(
@@ -327,6 +370,28 @@ describe('cards collection', () => {
   });
 });
 
+const SCHEME = {
+  name: 'Harbour',
+  background: '#101418',
+  foreground: '#d8dee9',
+  black: '#1c2127',
+  red: '#d06a6a',
+  green: '#8fbf7f',
+  yellow: '#e0c080',
+  blue: '#7aa2d6',
+  purple: '#b48ead',
+  cyan: '#7fc1c9',
+  white: '#d8dee9',
+  brightBlack: '#4c566a',
+  brightRed: '#e08585',
+  brightGreen: '#a3d18f',
+  brightYellow: '#ebcb8b',
+  brightBlue: '#8fb3e0',
+  brightPurple: '#c49ec0',
+  brightCyan: '#8fd0d8',
+  brightWhite: '#eceff4',
+};
+
 describe('settings collection', () => {
   it('reads the template that support sessions are cloned from, and the settings before it', () => {
     const settings = {
@@ -346,6 +411,28 @@ describe('settings collection', () => {
     const noPath = { ...settings, supportTemplate: { environment: { kind: 'host' } } };
     expect(
       decodeCollection(settingsSpec, JSON.stringify({ version: 2, items: [noPath] })),
+    ).toMatchObject({ ok: false });
+  });
+
+  it('reads the appearance and the welcome left behind', () => {
+    const settings = {
+      language: 'en',
+      appearance: { theme: 'dark', sound: false, scheme: SCHEME },
+      welcomeDismissed: true,
+    };
+    expect(
+      decodeCollection(settingsSpec, JSON.stringify({ version: 4, items: [settings] })),
+    ).toEqual({ ok: true, value: [settings] });
+    const wrong = { language: 'en', appearance: { theme: 'pink' } };
+    expect(
+      decodeCollection(settingsSpec, JSON.stringify({ version: 4, items: [wrong] })),
+    ).toMatchObject({ ok: false });
+    const badColour = {
+      language: 'en',
+      appearance: { theme: 'light', scheme: { ...SCHEME, red: 'red' } },
+    };
+    expect(
+      decodeCollection(settingsSpec, JSON.stringify({ version: 4, items: [badColour] })),
     ).toMatchObject({ ok: false });
   });
 });

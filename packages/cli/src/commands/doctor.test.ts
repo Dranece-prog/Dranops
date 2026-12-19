@@ -1,4 +1,9 @@
+import os from 'node:os';
+import path from 'node:path';
+
 import { describe, expect, it } from 'vitest';
+
+import type { SetupCheck } from '@dranops/core';
 
 import { run } from '../index.js';
 import { testContext, type TestContext, type TestSetup } from '../testing.js';
@@ -16,6 +21,9 @@ async function refused(ctx: TestContext, ...argv: string[]): Promise<string> {
   return ctx.errors.join('\n');
 }
 
+/** The tools' lines: what comes before the GitHub section. */
+const tools = (lines: readonly string[]): string[] => lines.slice(0, lines.indexOf('GitHub'));
+
 const HOST_AGENT = { path: '/bin/claude', version: '2.1.345' };
 const base: TestSetup = {
   folders: ['/work', '/work/api'],
@@ -32,12 +40,21 @@ describe('doctor on this machine', () => {
       '  git        ok       2.49.0',
       '  Node.js    ok       22.4.0',
       '  hooks      verify   never verified with this agent CLI: run `dranops doctor --verify`',
+      'GitHub',
+      '  gh         warn     GitHub CLI not found: only needed for tickets from GitHub (https://cli.github.com)',
+      'roles',
+      "  orchestrator  ok       Dranops' own definition",
+      "  master     ok       Dranops' own definition",
+      "  project-manager  ok       Dranops' own definition",
+      "  support    ok       Dranops' own definition",
+      'tickets',
+      '  local      ok       local tickets only',
     ]);
   });
 
   it('says what is missing and how to fix it', async () => {
     const ctx = testContext({ folders: [], nodeVersion: '16.20.0' });
-    expect(await ok(ctx, 'doctor')).toEqual([
+    expect((await ok(ctx, 'doctor')).slice(0, 5)).toEqual([
       'host',
       '  agent CLI  missing  not found on the PATH (install it, or set DRANOPS_AGENT_PATH)',
       '  git        missing  not found on the PATH',
@@ -76,7 +93,7 @@ describe('doctor in WSL distributions', () => {
 
   it('checks every running distribution that holds a project', async () => {
     const ctx = await withWslProject();
-    expect(await ok(ctx, 'doctor')).toEqual([
+    expect(tools(await ok(ctx, 'doctor'))).toEqual([
       'host',
       '  agent CLI  ok       2.1.345 (/bin/claude)',
       '  git        ok       2.49.0',
@@ -96,7 +113,7 @@ describe('doctor in WSL distributions', () => {
       gitVersions: {},
       wslAgents: { Ubuntu: { node: '/usr/bin/node', nodeMajor: 12 } },
     });
-    expect((await ok(ctx, 'doctor')).slice(5)).toEqual([
+    expect(tools(await ok(ctx, 'doctor')).slice(5)).toEqual([
       'wsl:Ubuntu',
       '  agent CLI  missing  not found in Ubuntu (looked on the PATH of an interactive bash and where its installers put it)',
       '  git        missing  not found in Ubuntu',
@@ -108,7 +125,7 @@ describe('doctor in WSL distributions', () => {
   it('does not start a stopped distribution', async () => {
     const ctx = await withWslProject();
     ctx.setDistros([]);
-    expect((await ok(ctx, 'doctor')).slice(5)).toEqual([
+    expect(tools(await ok(ctx, 'doctor')).slice(5)).toEqual([
       'wsl:Ubuntu',
       '  not running: not checked (start it, then run doctor again)',
     ]);
@@ -116,7 +133,7 @@ describe('doctor in WSL distributions', () => {
 
   it('leaves out distributions that hold no project', async () => {
     const ctx = testContext({ ...wsl });
-    expect(await ok(ctx, 'doctor')).toHaveLength(5);
+    expect(tools(await ok(ctx, 'doctor'))).toHaveLength(5);
   });
 });
 
@@ -244,6 +261,107 @@ describe('after an agent CLI update', () => {
     await ok(ctx, 'doctor', '--verify');
     expect((await ok(ctx, 'start', '--project', 'API')).some((l) => l.startsWith('Note:'))).toBe(
       false,
+    );
+  });
+});
+
+describe('doctor beyond the tools', () => {
+  const REPO = 'example-owner/web-shop';
+  const linked: TestSetup = {
+    ...base,
+    folders: [...(base.folders ?? []), '/work/web-shop'],
+    repos: { 'host /work/web-shop': '/work/web-shop', 'host /work/api': '/work/api' },
+    remotes: { 'host /work/web-shop': `git@github.com:${REPO}.git` },
+  };
+
+  async function withProjects(extra: TestSetup = {}): Promise<TestContext> {
+    const ctx = testContext({ ...linked, ...extra });
+    await ok(ctx, 'project', 'add', '/work/web-shop', '--key', 'WEB');
+    await ok(ctx, 'project', 'set', 'WEB', '--github', 'origin');
+    await ok(ctx, 'project', 'add', '/work/api', '--key', 'API');
+    return ctx;
+  }
+
+  const checksOf = async (ctx: TestContext): Promise<SetupCheck[]> => {
+    const [line] = await ok(ctx, 'doctor', '--json');
+    return (JSON.parse(line ?? '{}') as { checks: SetupCheck[] }).checks;
+  };
+
+  it('flags a missing gh when a project reads GitHub, and says how to fix it', async () => {
+    const ctx = await withProjects();
+    const lines = await ok(ctx, 'doctor');
+    expect(lines).toContain(
+      '  gh         missing  GitHub CLI not found: a project reads its tickets from GitHub. Install it from https://cli.github.com, then run `gh auth login`',
+    );
+    expect(lines).toContain(
+      `  WEB        missing  GitHub issues of ${REPO}: needs the GitHub CLI, signed in`,
+    );
+    expect(lines.slice(lines.indexOf('projects'), lines.indexOf('roles'))).toEqual([
+      'projects',
+      '  WEB        ok       /work/web-shop',
+      '  API        ok       /work/api',
+    ]);
+  });
+
+  it('asks gh, without the network, whether it is signed in', async () => {
+    const ctx = await withProjects({
+      gh: {
+        '--version': 'gh version 2.60.0 (2026-11-01)',
+        'config get -h github.com user': 'user',
+      },
+    });
+    const checks = await checksOf(ctx);
+    expect(checks.find((c) => c.subject === 'gh')).toMatchObject({
+      state: 'ok',
+      code: 'gh.ok',
+      params: { version: '2.60.0' },
+    });
+    expect(checks.find((c) => c.area === 'tickets' && c.subject === 'WEB')?.state).toBe('ok');
+    expect(ctx.ghCalls).toEqual(['host: --version', 'host: config get -h github.com user']);
+
+    const out = await withProjects({ gh: { '--version': 'gh version 2.60.0 (2026-11-01)' } });
+    expect((await checksOf(out)).find((c) => c.subject === 'gh')?.code).toBe('gh.signed-out');
+  });
+
+  it('checks the server of a Linear or Asana project in its folder, without a model call', async () => {
+    const list = 'linear: https://mcp.linear.app/mcp (HTTP) - ! Needs authentication';
+    const ctx = await withProjects({ trackerServers: list });
+    await ok(ctx, 'project', 'set', 'API', '--linear', 'SHOP');
+    const lines = await ok(ctx, 'doctor');
+    expect(lines).toContain(
+      `  API        missing  Linear team SHOP: its server is not signed in. Run claude in ${ctx.trackerFolder}, then /mcp`,
+    );
+    expect(ctx.trackerCalls).toEqual([]);
+
+    const broken = await withProjects({ trackerServers: new Error('claude not found') });
+    await ok(broken, 'project', 'set', 'API', '--asana', 'Web shop', '--ticket-key', 'TASK');
+    const check = (await checksOf(broken)).find((c) => c.code.startsWith('tickets.tracker'));
+    expect(check).toMatchObject({ subject: 'API', state: 'warn', code: 'tickets.tracker-unknown' });
+  });
+
+  it('flags a project folder that is gone or no longer a repository', async () => {
+    const ctx = await withProjects({ repos: { 'host /work/web-shop': '/work/web-shop' } });
+    ctx.forgetFolder('/work/web-shop');
+    const checks = await checksOf(ctx);
+    expect(checks.filter((c) => c.area === 'projects').map((c) => c.code)).toEqual([
+      'project.no-folder',
+      'project.not-git',
+    ]);
+  });
+
+  it("warns about a role whose own definition lists tools: Dranops' tools are lost", async () => {
+    const file = path.join(os.homedir(), '.claude', 'agents', 'master.md');
+    const ctx = testContext({
+      ...base,
+      agentFiles: {
+        [file]:
+          '---\nname: master\ndescription: Leads a feature.\ntools: Read, Grep\n---\n\nLead.\n',
+      },
+    });
+    const master = (await checksOf(ctx)).find((c) => c.subject === 'master');
+    expect(master).toMatchObject({ state: 'warn', code: 'role.narrowed', params: { file } });
+    expect(await ok(ctx, 'doctor')).toContain(
+      `  master     warn     your own definition lists its tools (Read, Grep): the session gets only those, and loses Dranops' tools. Remove the tools line from ${file}`,
     );
   });
 });

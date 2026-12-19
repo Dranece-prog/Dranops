@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { appFolder, electronPath, launchDemo, type Running } from './app.js';
 
@@ -68,24 +68,27 @@ test('switches the interface to French', async () => {
   );
 });
 
+/** Text outside data elements that is not marked as translated. */
+function untranslated(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const found: string[] = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const value = node.textContent?.trim() ?? '';
+      // Symbols on buttons that carry a translated label.
+      if (value === '' || /^[\s()·,+×⇹⧉—↑↓▶⋯✓✗!]*$/.test(value)) continue;
+      if (node.parentElement?.closest('[data-data]')) continue;
+      if (!value.includes('⟦')) found.push(value);
+    }
+    return found;
+  });
+}
+
 test('every visible string comes from the translations', async () => {
   running = await launchDemo({ DRANOPS_PSEUDO_TEXT: '1' });
   const { page } = running;
   await page.locator('.instances button.row').first().click();
-  // Text outside data elements must be marked as translated.
-  const bareText = () =>
-    page.evaluate(() => {
-      const found: string[] = [];
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const value = node.textContent?.trim() ?? '';
-        // Symbols on buttons that carry a translated label.
-        if (value === '' || /^[\s()·,+×⇹—↑↓▶⋯]*$/.test(value)) continue;
-        if (node.parentElement?.closest('[data-data]')) continue;
-        if (!value.includes('⟦')) found.push(value);
-      }
-      return found;
-    });
+  const bareText = () => untranslated(page);
   expect(await bareText()).toEqual([]);
   // An instance following a workflow.
   await page.locator('.instances button.row', { hasText: 'API-1' }).click();
@@ -130,12 +133,33 @@ test('every visible string comes from the translations', async () => {
   await supportDialog.locator('.support-template .action').click();
   expect(await bareText()).toEqual([]);
   await supportDialog.locator('.action', { hasText: 'Cancel' }).click();
-  await page.locator('header .action').nth(1).click();
+  await page.locator('header .action', { hasText: 'Journal' }).click();
+  await expect(page.locator('.journal-dialog')).toContainText('Waiting today');
+  expect(await bareText()).toEqual([]);
+  await page.locator('.journal-dialog .action', { hasText: 'Previous day' }).click();
+  await expect(page.locator('.journal-dialog')).not.toContainText('Waiting today');
+  expect(await bareText()).toEqual([]);
+  await page.locator('.journal-dialog .action', { hasText: 'Close' }).click();
+  await page.locator('header .action', { hasText: 'Agents' }).click();
   await expect(page.locator('.dialog.agents .proposals')).toBeVisible();
   expect(await bareText()).toEqual([]);
   await page.locator('.dialog.agents .proposals button').first().click();
   await expect(page.locator('.agent-form')).toBeVisible();
   expect(await bareText()).toEqual([]);
+});
+
+test('the welcome and every settings section come from the translations', async () => {
+  running = await launchDemo({ DRANOPS_PSEUDO_TEXT: '1', DRANOPS_DEMO_FIRST_RUN: '1' });
+  const { page } = running;
+  await expect(page.locator('.dialog.welcome .check-missing').first()).toBeVisible();
+  expect(await untranslated(page)).toEqual([]);
+  await page.locator('.dialog.welcome .action.primary').click();
+  await expect(page.locator('.dialog.settings .check').first()).toBeVisible();
+  for (const tab of await page.locator('.settings-tab').all()) {
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-current', 'page');
+    expect(await untranslated(page)).toEqual([]);
+  }
 });
 
 test("changes an instance's workflow, and saves it as a template for the editor", async () => {
@@ -199,17 +223,175 @@ test('shows the session in a terminal, which answers what is typed', async () =>
   expect(refused).toEqual([]);
 });
 
-test('opens a shell in the instance folder, pins it, and closes it', async () => {
+test('opens a shell in the instance folder, places it beside the tabs, and closes it', async () => {
   running = await launchDemo();
   const { page } = running;
   await page.locator('.instances button.row', { hasText: 'API-1' }).click();
   const panel = page.locator('.terminals');
   await panel.getByRole('button', { name: 'New shell' }).click();
   await expect(panel.getByRole('tab', { name: 'api' })).toHaveAttribute('aria-selected', 'true');
-  await panel.getByRole('button', { name: 'Pin beside the session' }).click();
-  await expect(panel.locator('.terminal-body.split .xterm')).toHaveCount(2);
+  await panel.getByRole('button', { name: 'Show beside the tabs' }).click();
+  await expect(panel.locator('.layout-split.split-row .xterm')).toHaveCount(2);
   await panel.getByRole('button', { name: 'Close this shell' }).click();
   await expect(panel.getByRole('tab')).toHaveCount(1);
+  await expect(panel.locator('.layout-split')).toHaveCount(0);
+});
+
+test('arranges terminals in a tree: drop another instance on an edge, resize, put back', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.locator('.instances button.row', { hasText: 'API-1' }).click();
+  const panel = page.locator('.terminals');
+  await panel.getByRole('button', { name: 'New shell' }).click();
+  await panel.getByRole('button', { name: 'Show beside the tabs' }).click();
+  const shellPane = panel.locator('.layout-pane').nth(1);
+  // WEB-1's session, dragged from the list onto the bottom edge of the shell.
+  const box = await shellPane.boundingBox();
+  if (box === null) throw new Error('no pane');
+  await page
+    .locator('.instances button.row', { hasText: 'WEB-1' })
+    .dragTo(shellPane, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
+  await expect(panel.locator('.layout-split.split-column .xterm')).toHaveCount(2);
+  await expect(panel.locator('.layout-split.split-column .xterm-rows').last()).toContainText(
+    'The layout test passes.',
+  );
+  // The handle between the tabs and the column moves.
+  const cells = panel.locator('.layout-split.split-row > .layout-cell');
+  const before = (await cells.first().boundingBox())?.width ?? 0;
+  const handle = panel.locator('.layout-split.split-row > .layout-handle');
+  const at = await handle.boundingBox();
+  if (at === null) throw new Error('no handle');
+  await page.mouse.move(at.x + 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 82, at.y + at.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await cells.first().boundingBox())?.width ?? 0)
+    .toBeGreaterThan(before + 40);
+  // Put back: the instance's pane goes, the shell stays beside the tabs.
+  await panel
+    .locator('.pane-bar', { hasText: 'WEB-1' })
+    .getByRole('button', { name: 'Put back' })
+    .click();
+  await expect(panel.locator('.layout-split.split-column')).toHaveCount(0);
+  await expect(panel.locator('.layout-split.split-row .xterm')).toHaveCount(2);
+});
+
+test('a terminal goes into a window of its own, and comes back when it is closed', async () => {
+  running = await launchDemo();
+  const { app, page } = running;
+  await page.locator('.instances button.row', { hasText: 'API-1' }).click();
+  const panel = page.locator('.terminals');
+  const opened = app.waitForEvent('window');
+  await panel.getByRole('button', { name: 'Open in a window of its own' }).click();
+  const own = await opened;
+  await expect(own.locator('.xterm-rows')).toContainText('Rate limit the login endpoint.');
+  await expect(own.locator('.pane-bar')).toContainText('API-1');
+  await expect(panel).toContainText('This terminal is in a window of its own.');
+  await expect(panel.locator('.xterm')).toHaveCount(0);
+  // Typing in the window of its own reaches the same session.
+  await own.locator('.xterm').click();
+  await own.keyboard.type('hello');
+  await own.keyboard.press('Enter');
+  await expect(own.locator('.xterm-rows')).toContainText('Demo mode: nothing runs here.');
+  await own.close();
+  await expect(panel).not.toContainText('This terminal is in a window of its own.');
+  await expect(panel.locator('.xterm-rows')).toContainText('Demo mode: nothing runs here.');
+});
+
+test('the welcome says what is missing, and the settings show the setup check', async () => {
+  running = await launchDemo({ DRANOPS_DEMO_FIRST_RUN: '1' }, { systemColours: true });
+  const { page } = running;
+  const welcome = page.getByRole('dialog', { name: 'Welcome to Dranops' });
+  await expect(welcome).toContainText('GitHub CLI');
+  await expect(welcome).toContainText('https://cli.github.com');
+  await welcome.getByRole('button', { name: 'Configure' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settings.locator('.check-missing').first()).toContainText('gh auth login');
+  // Appearance: the theme is kept, and the sections are reached from the palette too.
+  await settings.getByRole('button', { name: 'Appearance' }).click();
+  await settings.getByLabel('Theme').selectOption('dark');
+  await expect(settings.getByLabel('Theme')).toHaveValue('dark');
+  await expect
+    .poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches))
+    .toBe(true);
+  await settings.getByRole('button', { name: 'Close' }).click();
+  await expect(settings).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await page.getByRole('dialog', { name: 'Find' }).getByRole('textbox').fill('settings integ');
+  await page.keyboard.press('Enter');
+  await expect(settings.locator('h3')).toHaveText('Integrations');
+  await expect(settings).toContainText('example-owner/web-shop');
+  await page.keyboard.press('Escape');
+  // Answered, the welcome does not come back in this run.
+  await expect(welcome).toHaveCount(0);
+});
+
+test('the welcome can be told not to show again', async () => {
+  running = await launchDemo({ DRANOPS_DEMO_FIRST_RUN: '1' });
+  const { page } = running;
+  const welcome = page.getByRole('dialog', { name: 'Welcome to Dranops' });
+  await welcome.getByRole('button', { name: "Don't show again" }).click();
+  await expect(welcome).toHaveCount(0);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(welcome).toHaveCount(0);
+});
+
+test('the palette reaches an instance and an action by a few letters', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Find' });
+  await palette.getByRole('textbox').fill('api-1 rate');
+  await page.keyboard.press('Enter');
+  await expect(palette).toHaveCount(0);
+  await expect(page.locator('.detail h2')).toContainText('API-1');
+  // From inside a terminal too.
+  await page.locator('.terminals .xterm').click();
+  await page.keyboard.press('Control+k');
+  await palette.getByRole('textbox').fill('journ');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.journal-dialog')).toContainText('Journal of');
+});
+
+test('the journal and a ticket go into windows of their own', async () => {
+  running = await launchDemo();
+  const { app, page } = running;
+  // The journal: its window shows today's work; the header's button brings it to the front.
+  await page.locator('header .action', { hasText: 'Journal' }).click();
+  let opened = app.waitForEvent('window');
+  await page
+    .locator('.journal-dialog')
+    .getByRole('button', { name: 'Open in a window of its own' })
+    .click();
+  const journal = await opened;
+  await expect(journal.locator('.journal-window')).toContainText('Waiting today');
+  await expect(page.locator('.journal-dialog')).toHaveCount(0);
+  await page.locator('header .action', { hasText: 'Journal' }).click();
+  await expect(page.locator('.journal-dialog')).toHaveCount(0);
+  // An entry added there is kept.
+  await journal.getByPlaceholder('What to remember').fill('Call the vendor');
+  await journal.getByRole('button', { name: 'Add' }).click();
+  await expect(journal.locator('.journal-window')).toContainText('Call the vendor');
+  await journal.close();
+  await page.locator('header .action', { hasText: 'Journal' }).click();
+  await expect(page.locator('.journal-dialog')).toContainText('Call the vendor');
+  await page.keyboard.press('Escape');
+  // A ticket: the main window says where it is, and brings it back.
+  await page.locator('.ticket-row', { hasText: 'SHOP-41' }).click();
+  opened = app.waitForEvent('window');
+  await page
+    .locator('.view-tools')
+    .getByRole('button', { name: 'Open in a window of its own' })
+    .click();
+  const ticket = await opened;
+  await expect(ticket.locator('.ticket-detail')).toContainText('SHOP-41');
+  await expect(page.locator('.detail.elsewhere')).toContainText('in a window of its own');
+  const closed = ticket.waitForEvent('close');
+  await page.getByRole('button', { name: 'Bring it back here' }).click();
+  await closed;
+  await expect(page.locator('.ticket-detail')).toContainText('SHOP-41');
 });
 
 test('stops a session after asking, and resumes it', async () => {
@@ -317,6 +499,29 @@ test('shows messages over the window, without moving the terminals', async () =>
   expect(await page.locator('.terminals').boundingBox()).toEqual(before);
 });
 
+test('sessions started outside Dranops: one to adopt or bring to front, ended ones folded', async () => {
+  running = await launchDemo();
+  const { page } = running;
+  const list = page.locator('section.instances');
+  const folded = list.locator('details.group-outside');
+  await expect(folded.locator('summary')).toHaveText('1 ended session started outside Dranops');
+  await expect(folded.locator('button.row')).toBeHidden();
+  await folded.locator('summary').click();
+  await folded.locator('button.row', { hasText: 'Trying a stricter linter' }).click();
+  const detail = page.locator('.detail-pane');
+  await expect(detail).toContainText('Started outside Dranops');
+  // Its project's open tickets are offered; it has no window left to bring up.
+  await expect(detail.getByRole('combobox')).toContainText('WEB-1');
+  await expect(detail.getByRole('button', { name: 'Bring its window to the front' })).toHaveCount(
+    0,
+  );
+  await list.locator('button.row[data-key="demo-session-0005"]').click();
+  await detail.getByRole('button', { name: 'Bring its window to the front' }).click();
+  await expect(page.locator('.messages')).toContainText('demo');
+  await detail.getByRole('button', { name: 'Adopt', exact: true }).click();
+  await expect(page.locator('.messages')).toContainText('demo');
+});
+
 test('hides sleeping instances until asked', async () => {
   running = await launchDemo();
   const { page } = running;
@@ -358,7 +563,7 @@ test('filters the tickets, counts the hidden ones, and shows a ticket with its l
   await expect(detail).toContainText('#57 SHOP-41: cart total with two discounts (open, draft)');
 
   // Syncing is the only way the list gets younger.
-  await panel.getByRole('button', { name: 'Sync with GitHub' }).click();
+  await panel.getByRole('button', { name: 'Sync', exact: true }).click();
   await expect(panel).toContainText(/synced \d+s ago/);
 });
 
@@ -552,6 +757,10 @@ test('a free session, with no project, is listed and marked', async () => {
 test('a support session has a track of its own, its request, and opens its servers’ terminals', async () => {
   running = await launchDemo();
   const { page } = running;
+  // A runner's short window: the form's buttons must still be reached over the dock.
+  await running.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setSize(1024, 728),
+  );
   const track = page.locator('.track-support');
   await expect(track.locator('h3')).toHaveText('Support (1)');
   await expect(page.locator('.group', { hasText: 'Orders stay pending' })).toHaveCount(0);
@@ -604,6 +813,10 @@ test('a master shows its feature, and opens a child from it', async () => {
 test('the orchestrator is docked, out of the list, and its terminal hides', async () => {
   running = await launchDemo();
   const { page } = running;
+  // A runner's screen, smaller than a development machine's: the header must leave the dock its rows.
+  await running.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setSize(1024, 768),
+  );
   const dock = page.locator('.dock');
   await expect(dock).toContainText('never changes a file');
   await expect(page.locator('.instances')).not.toContainText('Orchestrator');
@@ -617,7 +830,10 @@ test('the orchestrator is docked, out of the list, and its terminal hides', asyn
 test('the docked orchestrator leaves the instance its terminal and its actions, on a small screen', async () => {
   running = await launchDemo();
   const { page } = running;
-  // The dock is there, its session in it; then the window gets small.
+  // The dock is there, its session in it, even in a short window; then the window gets small.
+  await running.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setSize(1280, 680),
+  );
   const dock = page.locator('.dock');
   await expect(dock.locator('.xterm-rows')).toContainText('Three projects; WEB-2 waits');
   await running.app.evaluate(({ BrowserWindow }) =>
@@ -692,7 +908,8 @@ test("opens a project's launch terminals together, each typing its command in tu
   await expect(tabs).toContainText('api');
   await expect(tabs).toContainText('web');
   // The api terminal waits for port 5433, which the demo's tunnel serves, then types.
-  await page.locator('.terminals .tab', { hasText: 'api' }).first().click();
+  // The tab itself, not the middle of its box, where its tools are on a small screen.
+  await page.locator('.terminals').getByRole('tab', { name: 'api' }).click();
   await expect(page.locator('.terminals [data-terminal^="shell-"] .xterm-rows')).toContainText(
     'npm run api',
     {
