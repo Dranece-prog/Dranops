@@ -1191,6 +1191,7 @@ function start(): void {
         return handle(w);
       },
       screens: () => screen.getAllDisplays().map((d) => d.workArea),
+      displays: () => screen.getAllDisplays().map((d) => d.bounds),
       main: () => (main.isDestroyed() ? undefined : handle(main)),
       read: async () => {
         if (demo) return windowLayouts;

@@ -35,6 +35,14 @@ export interface DetachedDeps {
   ): WindowHandle;
   /** The work area of each screen. */
   screens(): WindowBounds[];
+  /**
+   * Each screen's whole area, which names a set of screens: work areas move
+   * with the taskbar, several times while a screen comes back. Absent: the
+   * work areas.
+   */
+  displays?(): WindowBounds[];
+  /** Milliseconds now; absent: the system clock. */
+  now?(): number;
   main(): WindowHandle | undefined;
   read(): Promise<ScreenLayout[]>;
   write(layouts: ScreenLayout[]): void;
@@ -57,6 +65,12 @@ const MAIN = 'main';
  * place given is what is kept, or it would grow at every start.
  */
 const ROUNDING = 2;
+
+/**
+ * How long after a change of screens the system may still move and resize
+ * windows on its own: what it does then is not kept as the user's choice.
+ */
+const SETTLE_MS = 2000;
 
 const near = (a: WindowBounds, b: WindowBounds): boolean =>
   Math.abs(a.x - b.x) <= ROUNDING &&
@@ -83,6 +97,8 @@ export class DetachedWindows {
   /** The places this class gave windows, by window: see `ROUNDING`. */
   private readonly placed = new Map<string, WindowBounds>();
   private leaving = false;
+  /** Until when the screens are settling: see `SETTLE_MS`. */
+  private settling = 0;
 
   constructor(private readonly deps: DetachedDeps) {}
 
@@ -90,7 +106,7 @@ export class DetachedWindows {
   async start(exists: (key: string) => boolean): Promise<void> {
     this.layouts = await this.deps.read();
     const screens = this.deps.screens();
-    this.signature = screenSignature(screens);
+    this.signature = this.currentSignature();
     const layout = layoutForScreens(this.layouts, this.signature);
     if (layout === undefined) return;
     const main = this.deps.main();
@@ -130,15 +146,16 @@ export class DetachedWindows {
 
   /** The main window moved or was resized. */
   moved(): void {
-    this.save();
+    if (this.now() >= this.settling) this.save();
   }
 
   /** Screens were added, removed or changed. */
   screensChanged(): void {
     const screens = this.deps.screens();
-    const signature = screenSignature(screens);
+    const signature = this.currentSignature();
     if (signature === this.signature) return;
     this.signature = signature;
+    this.settling = this.now() + SETTLE_MS;
     const layout = layoutForScreens(this.layouts, signature);
     const main = this.deps.main();
     if (layout) {
@@ -174,8 +191,8 @@ export class DetachedWindows {
     const handle = this.deps.open({ key, pane }, bounds, {
       moved: () => {
         // Moved by the system as screens changed: that is handled first.
-        if (screenSignature(this.deps.screens()) !== this.signature) this.screensChanged();
-        else this.save();
+        if (this.currentSignature() !== this.signature) this.screensChanged();
+        else if (this.now() >= this.settling) this.save();
       },
       closed: () => {
         this.closed(key, pane);
@@ -183,6 +200,14 @@ export class DetachedWindows {
     });
     this.open.set(id(key, pane), { key, pane, handle });
     if (bounds !== undefined) this.placed.set(id(key, pane), bounds);
+  }
+
+  private currentSignature(): string {
+    return screenSignature(this.deps.displays?.() ?? this.deps.screens());
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
   }
 
   private place(key: string, handle: WindowHandle, bounds: WindowBounds): void {
