@@ -193,7 +193,7 @@ describe('DetachedWindows', () => {
     expect(t.main.current.width).toBe(1201);
     // The resize the placing itself caused, then a restart's worth of saves.
     t.windows.moved();
-    t.windows.leave();
+    void t.windows.leave();
     expect(t.last()[0]?.main).toEqual(main);
     // A real move is still kept.
     const t2 = setup(stored, [wide, laptop], 1);
@@ -308,7 +308,7 @@ describe('DetachedWindows', () => {
     const t = setup();
     await t.windows.start(() => true);
     t.windows.detach('i1', 'session');
-    t.windows.leave();
+    void t.windows.leave();
     t.opened[0]?.userClose();
     expect(t.last()[0]?.detached).toHaveLength(1);
   });

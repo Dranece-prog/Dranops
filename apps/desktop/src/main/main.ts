@@ -1110,7 +1110,7 @@ function start(): void {
     event.preventDefault();
     leaving = true;
     // The windows still open are kept for the next start, not brought back.
-    detached?.leave();
+    const places = detached?.leave() ?? Promise.resolve();
     clearInterval(tails);
     scheduler.stop();
     services.stopChecks();
@@ -1119,6 +1119,7 @@ function start(): void {
       .saveTails()
       .then(() => workspace.flush())
       .catch(() => undefined)
+      .then(() => places)
       .finally(() => {
         terminals.shutdown();
         void tools?.close();
@@ -1200,7 +1201,11 @@ function start(): void {
       },
       write: (layouts) => {
         windowLayouts = layouts;
-        if (!demo) void layoutStore.update(windowsSpec, () => layouts).catch(() => undefined);
+        if (demo) return undefined;
+        return layoutStore
+          .update(windowsSpec, () => layouts)
+          .then(() => undefined)
+          .catch(() => undefined);
       },
       changed: () => {
         pushAll('workspace:update', withDetached(workspace.view()));

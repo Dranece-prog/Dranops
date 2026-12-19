@@ -121,6 +121,13 @@ export function journalDay(input: JournalInput): Journal {
   return { day, done, waiting, entries };
 }
 
+/** A day a calendar has: the 31st of February is read as a day of March, and refused. */
+function isDay(day: string): boolean {
+  if (!DAY_PATTERN.test(day)) return false;
+  const time = Date.parse(`${day}T00:00:00.000Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === day;
+}
+
 /** Adds a reminder or a meeting for a day. */
 export function addEntry(
   entries: readonly JournalEntry[],
@@ -128,7 +135,7 @@ export function addEntry(
 ): Result<JournalEntry[]> {
   const text = entry.text.trim();
   if (text === '') return fail('A journal entry needs a text.');
-  if (!DAY_PATTERN.test(entry.day) || Number.isNaN(Date.parse(entry.day))) {
+  if (!isDay(entry.day)) {
     return fail(`Not a day: ${entry.day}. Use YYYY-MM-DD.`);
   }
   return ok([...entries, { ...entry, text }]);

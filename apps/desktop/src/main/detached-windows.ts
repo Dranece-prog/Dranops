@@ -47,7 +47,8 @@ export interface DetachedDeps {
   later?(ms: number, run: () => void): void;
   main(): WindowHandle | undefined;
   read(): Promise<ScreenLayout[]>;
-  write(layouts: ScreenLayout[]): void;
+  /** Keeps the layouts; what it returns ends once they are kept. */
+  write(layouts: ScreenLayout[]): Promise<void> | undefined;
   /** The set of detached terminals changed: the main window shows it. */
   changed(): void;
 }
@@ -99,6 +100,8 @@ export class DetachedWindows {
   /** The places this class gave windows, by window: see `ROUNDING`. */
   private readonly placed = new Map<string, WindowBounds>();
   private leaving = false;
+  /** Ends once every write asked for so far is done. */
+  private writing: Promise<void> = Promise.resolve();
   /** Until when the screens are settling: see `SETTLE_MS`. */
   private settling = 0;
 
@@ -206,10 +209,14 @@ export class DetachedWindows {
     }
   }
 
-  /** The app quits: the windows still open are kept for the next start. */
-  leave(): void {
+  /**
+   * The app quits: the windows still open are kept for the next start. Ends
+   * once their places are written.
+   */
+  async leave(): Promise<void> {
     this.save();
     this.leaving = true;
+    await this.writing;
   }
 
   private openWindow(key: string, pane: string, bounds: WindowBounds | undefined): void {
@@ -278,6 +285,10 @@ export class DetachedWindows {
       });
     }
     this.layouts = rememberLayout(this.layouts, layout);
-    this.deps.write(this.layouts);
+    const written = this.deps.write(this.layouts);
+    if (written !== undefined) {
+      const before = this.writing;
+      this.writing = before.then(() => written);
+    }
   }
 }
