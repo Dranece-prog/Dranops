@@ -15,6 +15,8 @@ export const en = {
   'tickets.empty': 'No tickets here.',
   'ticket.open': 'open',
   'ticket.closed': 'closed',
+  'ticket.detached': 'detached',
+  'ticket.detached-note': '(no longer read: no project links it)',
   'tickets.sync': 'Sync',
   'tickets.syncing': 'Syncing…',
   'tickets.synced-now': 'Tickets read from GitHub.',
@@ -24,6 +26,10 @@ export const en = {
   'tickets.filter': 'Filter, e.g. label:bug -assignee:@me',
   'tickets.filter-invalid': 'This filter cannot be read:',
   'tickets.hidden': '{count} hidden',
+  'tickets.detached-one':
+    '1 open ticket comes from a source no project reads any more: close it with dranops ticket close {id}.',
+  'tickets.detached-many':
+    '{count} open tickets come from a source no project reads any more: close them with dranops ticket close <ID>.',
   'tickets.show-all': 'show all',
   'tickets.showing-all': 'All tickets shown.',
   'tickets.filter-again': 'filter again',
@@ -730,6 +736,8 @@ export const fr: Record<MessageKey, string> = {
   'tickets.empty': 'Aucun ticket ici.',
   'ticket.open': 'ouvert',
   'ticket.closed': 'fermé',
+  'ticket.detached': 'détaché',
+  'ticket.detached-note': '(plus lu : aucun projet ne le relie)',
   'tickets.sync': 'Synchroniser',
   'tickets.syncing': 'Synchronisation…',
   'tickets.synced-now': 'Tickets lus sur GitHub.',
@@ -739,6 +747,10 @@ export const fr: Record<MessageKey, string> = {
   'tickets.filter': 'Filtre, par exemple label:bug -assignee:@me',
   'tickets.filter-invalid': 'Ce filtre est illisible :',
   'tickets.hidden': '{count} masqué(s)',
+  'tickets.detached-one':
+    'Un ticket ouvert vient d’une source qu’aucun projet ne lit plus : fermez-le avec dranops ticket close {id}.',
+  'tickets.detached-many':
+    '{count} tickets ouverts viennent d’une source qu’aucun projet ne lit plus : fermez-les avec dranops ticket close <ID>.',
   'tickets.show-all': 'tout afficher',
   'tickets.showing-all': 'Tous les tickets sont affichés.',
   'tickets.filter-again': 'filtrer à nouveau',

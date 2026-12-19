@@ -127,6 +127,7 @@ export function TicketPanel({
     all,
   });
   const draftError = parseTicketFilter(draft).ok ? undefined : parseTicketFilter(draft);
+  const detachedOpen = inScope.filter((x) => x.detached === true && x.state === 'open');
 
   return (
     <div className="ticket-panel">
@@ -204,6 +205,9 @@ export function TicketPanel({
                 <span className="ticket-title">
                   <Data>{ticket.title}</Data>
                 </span>
+                {ticket.detached === true && (
+                  <span className="label detached"> {t('ticket.detached')}</span>
+                )}
                 {ticket.state === 'closed' && (
                   <span className="muted"> ({t('ticket.closed')})</span>
                 )}
@@ -236,6 +240,13 @@ export function TicketPanel({
             </li>
           ))}
         </ul>
+      )}
+      {detachedOpen.length > 0 && (
+        <p className="hidden-count detached-count">
+          {detachedOpen.length === 1
+            ? t('tickets.detached-one', { id: detachedOpen[0]?.id ?? '' })
+            : t('tickets.detached-many', { count: detachedOpen.length })}
+        </p>
       )}
       {hidden > 0 && (
         <p className="hidden-count">
@@ -317,6 +328,7 @@ export function TicketDetailView({
               </span>
             </>
           )}
+          {ticket.detached === true && <> {t('ticket.detached-note')}</>}
         </dd>
         <dt>{t('detail.project')}</dt>
         <dd>

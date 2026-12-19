@@ -56,6 +56,8 @@ export interface TicketView {
   readonly stage?: string;
   /** What its instances cost, at API prices, in US dollars. */
   readonly costUsd?: number;
+  /** From GitHub, Linear or Asana, but no project reads it there any more. */
+  readonly detached?: true;
 }
 
 /** The GitHub side of a project's tickets: when they were read, and how it went. */

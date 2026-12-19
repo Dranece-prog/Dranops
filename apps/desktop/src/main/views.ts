@@ -1,6 +1,7 @@
 // From the core's records to what the window shows. Pure: tested without Electron.
 
 import {
+  isDetachedTicket,
   costByDay,
   costByInstance,
   formatEnvironment,
@@ -66,6 +67,7 @@ export function ticketViews(
     assignees: t.assignees ?? [],
     ...(t.milestone !== undefined ? { milestone: t.milestone } : {}),
     ...(t.url !== undefined ? { url: t.url } : {}),
+    ...(isDetachedTicket(t, projects) ? { detached: true as const } : {}),
   }));
 }
 
