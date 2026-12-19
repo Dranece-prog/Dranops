@@ -50,14 +50,59 @@ export const DEFAULT_APPEARANCE: Appearance = { theme: 'system' };
 export const COLOUR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 
 /**
- * A colour scheme from a JSON file: an object with a name, a background, a
+ * JSON with what terminals' settings files allow besides: line and block
+ * comments, and a comma before a closing bracket. Strings are left as they are.
+ */
+function plainJson(text: string): string {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i] ?? '';
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i += 1;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end === -1 ? text.length : end + 2;
+    } else if (c === ',') {
+      let j = i + 1;
+      let rest = '';
+      // Skip blanks and comments to see what follows the comma.
+      while (j < text.length) {
+        if (/\s/.test(text[j] ?? '')) j += 1;
+        else if (text[j] === '/' && text[j + 1] === '/') {
+          while (j < text.length && text[j] !== '\n') j += 1;
+        } else if (text[j] === '/' && text[j + 1] === '*') {
+          const end = text.indexOf('*/', j + 2);
+          j = end === -1 ? text.length : end + 2;
+        } else {
+          rest = text[j] ?? '';
+          break;
+        }
+      }
+      if (rest !== '}' && rest !== ']') out += c;
+      i += 1;
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * A colour scheme from a JSON file (comments allowed): an object with a name, a background, a
  * foreground and the sixteen colours, optionally `cursorColor` and
  * `selectionBackground`; or `{ "schemes": [...] }`, of which the first is read.
  */
 export function parseColourScheme(text: string): Result<ColourScheme> {
   let data: unknown;
   try {
-    data = JSON.parse(text);
+    data = JSON.parse(plainJson(text));
   } catch {
     return fail('not a JSON file');
   }
