@@ -205,6 +205,39 @@ describe('ticket sync of Linear and Asana', () => {
     ]);
   });
 
+  it('marks the tickets of a link moved to another service, which may then be closed here', async () => {
+    const ctx = await project({
+      trackers: { linear: printed([issue('SHOP-1'), issue('SHOP-2')]), asana: printed([]) },
+    });
+    await ok(ctx, 'project', 'set', 'web', '--linear', 'SHOP');
+    await ok(ctx, 'ticket', 'sync');
+    expect(await ok(ctx, 'project', 'set', 'web', '--asana', 'Web shop')).toContain(
+      'Its 2 open Linear ticket(s) are no longer read: they stay, marked detached. Close one with: dranops ticket close <ID>',
+    );
+    expect((await ok(ctx, 'ticket', 'list')).slice(0, 4)).toEqual([
+      'ID      STATE           PROJECTS  TITLE',
+      'SHOP-1  open, detached  WEB       Issue SHOP-1',
+      'SHOP-2  open, detached  WEB       Issue SHOP-2',
+      '2 open ticket(s) come from a source no project reads any more: close them with dranops ticket close <ID>.',
+    ]);
+    expect(await ok(ctx, 'ticket', 'show', 'SHOP-1')).toContain(
+      '  source    Linear https://linear.example.com/issue/SHOP-1 (no longer read: no project links it)',
+    );
+    expect(await ok(ctx, 'ticket', 'close', 'SHOP-1')).toEqual([
+      'Closed SHOP-1 in Dranops; Linear no longer feeds it.',
+    ]);
+    expect(await ok(ctx, 'ticket', 'reopen', 'SHOP-1')).toEqual([
+      'Reopened SHOP-1 in Dranops; Linear no longer feeds it.',
+    ]);
+    // Unlinking says the same.
+    await ok(ctx, 'project', 'set', 'web', '--asana', 'none');
+    await ok(ctx, 'project', 'set', 'web', '--linear', 'SHOP');
+    expect(await ok(ctx, 'project', 'set', 'web', '--linear', 'none')).toEqual([
+      'WEB is no longer linked to Linear.',
+      'Its 2 open Linear ticket(s) are no longer read: they stay, marked detached. Close one with: dranops ticket close <ID>',
+    ]);
+  });
+
   it('leaves opening and closing to the service', async () => {
     const ctx = await project({ trackers: { linear: printed([issue('SHOP-1')]) } });
     await ok(ctx, 'project', 'set', 'web', '--linear', 'SHOP');

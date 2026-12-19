@@ -255,16 +255,16 @@ describe('GitHub tickets', () => {
     );
   });
 
-  it('refuses to change an issue of a project no longer linked', async () => {
+  it('closes in Dranops an issue of a project no longer linked', async () => {
     const ctx = await linked({ gh: answers([issue(12)]) });
     await ok(ctx, 'project', 'set', 'web', '--github', REPO, '--ticket-key', 'GH');
     await ok(ctx, 'ticket', 'sync');
     expect(await ok(ctx, 'project', 'set', 'web', '--github', 'none')).toEqual([
       'WEB is no longer linked to GitHub; its 1 GitHub ticket(s) stay as last synced.',
     ]);
-    expect(await refused(ctx, 'ticket', 'close', 'GH-12')).toBe(
-      'GH-12 is a GitHub issue of a project no longer linked to GitHub: change it on GitHub.',
-    );
+    expect(await ok(ctx, 'ticket', 'close', 'GH-12')).toEqual([
+      'Closed GH-12 in Dranops; GitHub no longer feeds it.',
+    ]);
   });
 });
 
