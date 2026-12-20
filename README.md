@@ -1,8 +1,9 @@
 # Dranops
 
 > **Status: early.** A command line (projects, local tickets, agent sessions
-> started and tracked by Dranops, each on its own branch) and a first desktop app
-> for Windows that shows every session with what needs you and notifies you. The
+> started and tracked by Dranops, each on its own branch) and a desktop app for
+> Windows, macOS and Linux that shows every session with what needs you and
+> notifies you. The
 > plan is in [docs/plan](docs/plan/README.md).
 
 ## Problem
@@ -133,16 +134,35 @@ Each finished job adds a line to `~/.dranops/runs.jsonl`.
 ```sh
 npm run demo                              # fabricated data, starts no agent
 npm run start -w @dranops/desktop         # your projects and sessions
-npm run package -w @dranops/desktop       # Windows installer in apps/desktop/release
+npm run package                           # the application, built for this machine
 ```
+
+### Build the application
+
+Dranops is not published as a package: it is built from this repository, on
+the machine that runs it, after `npm ci`. `npm run package` builds for the
+platform it runs on and says where the result is:
+
+- **Windows**: an installer, `apps/desktop/release/Dranops Setup <version>.exe`,
+  that installs for your account. It is not signed, so Windows may warn.
+- **macOS**: `apps/desktop/release/mac-arm64/Dranops.app` (`mac` on an Intel
+  Mac), to move to Applications. It carries the local signature macOS asks
+  for, with no developer account; built on another Mac and downloaded, it
+  would be stopped.
+- **Linux**: `apps/desktop/release/linux-unpacked/dranops`, started from there.
+  On Ubuntu 24.04 and later, Electron's sandbox needs an AppArmor profile,
+  installed once with `sudo`: the command prints the two lines to run.
+
+To update: `git pull`, `npm ci`, `npm run package` again.
 
 The window shows projects, tickets and every agent session, grouped by what
 they need from you, with the detail of the one you select (status, reason,
 branch, cost, context, last answer). It notifies you when a session waits for
 you and the window is not looking at it. Ctrl+Shift+J goes to the session
-waiting the longest. "Open in terminal" (Windows) resumes a session in Windows
-Terminal, or in a console window; it needs Node.js on the PATH. The language
-follows `dranops config language`. The installer is not signed.
+waiting the longest. "Open in terminal" resumes a session in Windows Terminal
+(or a console window), Terminal.app on macOS, or the desktop's terminal on
+Linux; it needs Node.js on the PATH. The language follows
+`dranops config language`.
 
 The launch card chooses a ticket's workflow and the mode and model of each
 step; the instance shows its steps, approves or reworks a gate, and saves its

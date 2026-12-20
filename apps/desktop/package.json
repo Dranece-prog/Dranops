@@ -15,7 +15,7 @@
     "demo": "node scripts/build.mjs && node scripts/start.mjs --demo",
     "start": "node scripts/build.mjs && node scripts/start.mjs",
     "e2e": "node scripts/build.mjs && playwright test",
-    "package": "node scripts/build.mjs && electron-builder --publish never",
+    "package": "node scripts/build.mjs && electron-builder --publish never && node scripts/package-done.mjs",
     "package:check": "node scripts/package-check.mjs"
   },
   "devDependencies": {

@@ -25,6 +25,7 @@
     "format:check": "node scripts/prettier-tracked.mjs --check",
     "check:forbidden": "node scripts/check-forbidden-terms.mjs",
     "demo": "npm run demo -w @dranops/desktop",
+    "package": "npm run package -w @dranops/desktop",
     "e2e": "npm run e2e -w @dranops/desktop"
   },
   "devDependencies": {
