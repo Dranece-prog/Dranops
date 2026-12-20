@@ -115,6 +115,19 @@ jobs:
         run: xvfb-run -a npm run package:check -w @dranops/desktop
       - if: runner.os != 'Linux'
         run: npm run package:check -w @dranops/desktop
+      # The whole demo, end to end, on the application just built.
+      - if: runner.os == 'Linux'
+        env:
+          DRANOPS_E2E_APP: release/linux-unpacked/dranops
+        run: xvfb-run -a npm run e2e:built -w @dranops/desktop
+      - if: runner.os == 'macOS'
+        env:
+          DRANOPS_E2E_APP: release/mac-arm64/Dranops.app/Contents/MacOS/Dranops
+        run: npm run e2e:built -w @dranops/desktop
+      - if: runner.os == 'Windows'
+        env:
+          DRANOPS_E2E_APP: release/win-unpacked/Dranops.exe
+        run: npm run e2e:built -w @dranops/desktop
       # Kept since v4: the Windows installer of each run, for a few days.
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
