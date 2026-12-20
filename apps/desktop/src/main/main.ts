@@ -2,7 +2,7 @@
 // Everything with a side effect happens here; the window only displays.
 
 import { randomUUID } from 'node:crypto';
-import { watch, mkdirSync, type FSWatcher } from 'node:fs';
+import { watch, mkdirSync, writeFileSync, type FSWatcher } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,7 +94,7 @@ import { answerTool, type ToolCaller } from './tool-answers.js';
 import { serveTools, type ToolServer } from './tool-server.js';
 import { passScheduler } from './scheduler.js';
 import type { Source } from './source.js';
-import { captureShell, launchArgs, shellProgram, sshProgram } from './shells.js';
+import { captureShell, launchArgs, shellProgram, sshProgram, ZSH_STARTUP_FILES } from './shells.js';
 import { draftFromView, problemViews, removeService, saveService } from './service-actions.js';
 import { serviceMachine } from './service-host.js';
 import { saveLaunchSet } from './launch-set-actions.js';
@@ -134,6 +134,20 @@ async function loginEnvironment(): Promise<void> {
   if (process.platform === 'win32' || demo) return;
   const login = await loginShellEnvironment(process.env.SHELL ?? os.userInfo().shell ?? undefined);
   Object.assign(process.env, withLoginEnvironment(process.env, login));
+}
+
+/** Writes zsh's startup files in the profile; none when that fails, and bash's way is used. */
+function writeZshStartup(): string | undefined {
+  const folder = path.join(app.getPath('userData'), 'zsh');
+  try {
+    mkdirSync(folder, { recursive: true });
+    for (const [name, text] of Object.entries(ZSH_STARTUP_FILES)) {
+      writeFileSync(path.join(folder, name), text);
+    }
+    return folder;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The utility process that runs the pseudo-terminals. */
@@ -220,6 +234,8 @@ function start(): void {
 
   // Found once the app is ready: Node.js runs the command line, PowerShell 7 the shells.
   const found: { node?: string | undefined; pwsh?: string | undefined } = {};
+  /** zsh's startup files of Dranops' own, so its shells report their folder (outside Windows). */
+  const zdotdir = process.platform === 'win32' ? undefined : writeZshStartup();
   const chosenDataDir = process.env.DRANOPS_DATA_DIR !== undefined ? dataDir : undefined;
   const timers = {
     set: (run: () => void, ms: number) => setTimeout(run, ms),
@@ -278,6 +294,8 @@ function start(): void {
           platform: process.platform,
           ...(found.pwsh !== undefined ? { pwsh: found.pwsh } : {}),
           ...(process.env.SHELL !== undefined ? { shell: process.env.SHELL } : {}),
+          ...(zdotdir !== undefined ? { zdotdir } : {}),
+          ...(process.env.ZDOTDIR !== undefined ? { userZdotdir: process.env.ZDOTDIR } : {}),
           home: os.homedir(),
         }),
       ssh: (environment, server) =>

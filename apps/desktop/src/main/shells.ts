@@ -1,6 +1,6 @@
 // The programs the app runs in its terminals: shells for an instance, and the
 // command line for its session. Each shell is made to report its folder after
-// every command (OSC 9;9 for PowerShell, OSC 7 for bash), so it can be reopened
+// every command (OSC 9;9 for PowerShell, OSC 7 for bash and zsh), so it can be reopened
 // there after a restart.
 
 import type { CaptureShell, Environment } from '@dranops/core';
@@ -25,7 +25,37 @@ export interface ShellHost {
   readonly home?: string;
   /** The variables Windows already passes into a distribution. */
   readonly wslenv?: string;
+  /** Where `ZSH_STARTUP_FILES` were written, for zsh to start from. */
+  readonly zdotdir?: string;
+  /** The user's own `ZDOTDIR`, when set: their startup files are read there. */
+  readonly userZdotdir?: string;
 }
+
+/**
+ * zsh reads no PROMPT_COMMAND: it is started with these files as its own
+ * (ZDOTDIR), which read the user's from their folder, then report the folder
+ * before each prompt. After them, ZDOTDIR is the user's again.
+ */
+export const ZSH_STARTUP_FILES: Readonly<Record<string, string>> = {
+  '.zshenv': [
+    '__dranops_zdotdir="$ZDOTDIR"',
+    'ZDOTDIR="${DRANOPS_USER_ZDOTDIR:-$HOME}"',
+    '[ -f "$ZDOTDIR/.zshenv" ] && . "$ZDOTDIR/.zshenv"',
+    // A ~/.zshenv may move the user's files elsewhere: the next ones are read there.
+    'export DRANOPS_USER_ZDOTDIR="$ZDOTDIR"',
+    'ZDOTDIR="$__dranops_zdotdir"',
+    'unset __dranops_zdotdir',
+    '',
+  ].join('\n'),
+  '.zshrc': [
+    'ZDOTDIR="${DRANOPS_USER_ZDOTDIR:-$HOME}"',
+    'unset DRANOPS_USER_ZDOTDIR',
+    '[ -f "$ZDOTDIR/.zshrc" ] && . "$ZDOTDIR/.zshrc"',
+    `__dranops_cwd() { printf '\\033]7;file://%s%s\\033\\\\' "$HOST" "$PWD"; }`,
+    'precmd_functions+=(__dranops_cwd)',
+    '',
+  ].join('\n'),
+};
 
 /** Wraps the user's PowerShell prompt so it first reports the folder. */
 const POWERSHELL_HOOK = [
@@ -64,7 +94,19 @@ export function shellProgram(environment: Environment, cwd: string, host: ShellH
       cwd,
     };
   }
-  return { file: host.shell ?? '/bin/bash', args: [], cwd, env: { PROMPT_COMMAND: BASH_REPORT } };
+  const file = host.shell ?? '/bin/bash';
+  if (host.zdotdir !== undefined && /(^|\/)zsh$/.test(file)) {
+    return {
+      file,
+      args: [],
+      cwd,
+      env: {
+        ZDOTDIR: host.zdotdir,
+        ...(host.userZdotdir !== undefined ? { DRANOPS_USER_ZDOTDIR: host.userZdotdir } : {}),
+      },
+    };
+  }
+  return { file, args: [], cwd, env: { PROMPT_COMMAND: BASH_REPORT } };
 }
 
 /**
