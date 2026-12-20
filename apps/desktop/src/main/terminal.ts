@@ -1,6 +1,7 @@
 // Opening an agent session in the user's own terminal, through the command line
 // (`dranops resume` / `dranops start`), which adds Dranops' hooks and knows WSL.
-// The command goes into a small batch file, so no quoting crosses two programs.
+// The command goes into a small script (a batch file on Windows, a `.command`
+// file for Terminal.app on macOS), so no quoting crosses two programs.
 
 import { spawn } from 'node:child_process';
 import { promises as fsp } from 'node:fs';
@@ -43,6 +44,24 @@ export function launcherScript(options: {
   return `${lines.join('\r\n')}\r\n`;
 }
 
+/** A word for sh: between single quotes, each one inside written as '\''. */
+const shellWord = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+
+/** The script Terminal.app runs on macOS: a `.command` file, run by sh. */
+export function macLauncherScript(options: {
+  readonly node: string;
+  readonly cli: string;
+  readonly args: readonly string[];
+  readonly dataDir?: string;
+}): string {
+  const lines = ['#!/bin/sh'];
+  if (options.dataDir !== undefined) {
+    lines.push(`export DRANOPS_DATA_DIR=${shellWord(options.dataDir)}`);
+  }
+  lines.push(`exec ${[options.node, options.cli, ...options.args].map(shellWord).join(' ')}`);
+  return `${lines.join('\n')}\n`;
+}
+
 export interface TerminalAccess {
   /** The bundled command line (`dist/cli/bin.mjs`), outside the app archive. */
   readonly cli: string;
@@ -58,9 +77,12 @@ export async function openInTerminal(
   args: readonly string[],
   platform: NodeJS.Platform = process.platform,
 ): Promise<Outcome> {
-  if (platform !== 'win32') return { ok: false, error: { key: 'error.windows-only' } };
+  if (platform !== 'win32' && platform !== 'darwin') {
+    return { ok: false, error: { key: 'error.windows-only' } };
+  }
   const node = await findAgentExecutable('node', []);
   if (node === undefined) return { ok: false, error: { key: 'error.no-node' } };
+  if (platform === 'darwin') return openInTerminalApp(access, name, args, node);
   const windowsTerminal = await findAgentExecutable('wt', []);
   const folder = path.join(access.dataDir, 'terminals');
   const script = path.join(folder, `${name.replace(/[^A-Za-z0-9-]/g, '_')}.cmd`);
@@ -86,6 +108,44 @@ export async function openInTerminal(
       child.once('spawn', () => {
         child.unref();
         resolve();
+      });
+    });
+    return { ok: true };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { ok: false, error: { key: 'error.terminal', params: { reason } } };
+  }
+}
+
+/** macOS: Terminal.app opens a `.command` file in a new window and runs it. */
+async function openInTerminalApp(
+  access: TerminalAccess,
+  name: string,
+  args: readonly string[],
+  node: string,
+): Promise<Outcome> {
+  const folder = path.join(access.dataDir, 'terminals');
+  const script = path.join(folder, `${name.replace(/[^A-Za-z0-9-]/g, '_')}.command`);
+  try {
+    await fsp.mkdir(folder, { recursive: true });
+    await fsp.writeFile(
+      script,
+      macLauncherScript({
+        node,
+        cli: access.cli,
+        args,
+        ...(access.dataDirFromEnv ? { dataDir: access.dataDir } : {}),
+      }),
+      { mode: 0o755 },
+    );
+    // Written before: a file that already existed keeps its old mode otherwise.
+    await fsp.chmod(script, 0o755);
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn('open', ['-a', 'Terminal', script], { stdio: 'ignore' });
+      child.once('error', reject);
+      child.once('exit', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(`open exited with code ${String(code)}`));
       });
     });
     return { ok: true };
