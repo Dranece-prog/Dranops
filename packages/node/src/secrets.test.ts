@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   keychainSecretStore,
+  secretToolStore,
   platformSecretStore,
   windowsSecretStore,
   type PowerShellRun,
@@ -165,13 +166,73 @@ describe.runIf(process.platform === 'darwin' && process.env.DRANOPS_KEYCHAIN_TES
   },
 );
 
-describe('platformSecretStore', () => {
-  it.runIf(process.platform === 'linux')(
-    'says the platform has no credential store yet',
-    async () => {
-      await expect(platformSecretStore().read(['k'])).rejects.toThrow(
-        'Secret variables need the Windows credential store: this platform has none in Dranops yet.',
-      );
-    },
-  );
+describe('secretToolStore', () => {
+  const KEY = 'dranops/service/s1/DB_PASSWORD';
+
+  function tool(
+    answer: (args: readonly string[]) => { code: number | null; out?: string; err?: string },
+  ) {
+    const calls: { program: string; args: readonly string[]; input: string }[] = [];
+    const run: ProgramRun = (program, args, input) => {
+      calls.push({ program, args, input });
+      const a = answer(args);
+      return Promise.resolve({ code: a.code, out: a.out ?? '', err: a.err ?? '' });
+    };
+    return { calls, store: secretToolStore(run) };
+  }
+
+  it('stores a value through the standard input of secret-tool, never on its command line', async () => {
+    const { calls, store } = tool(() => ({ code: 0 }));
+    await store.write([{ key: KEY, value: SECRET }]);
+    expect(calls).toEqual([
+      {
+        program: 'secret-tool',
+        args: ['store', '--label=Dranops', 'service', 'dranops', 'key', KEY],
+        input: b64(SECRET),
+      },
+    ]);
+  });
+
+  it('looks each key up, and leaves out the ones the service does not hold', async () => {
+    const { calls, store } = tool((args) =>
+      args.includes(KEY) ? { code: 0, out: b64(SECRET) } : { code: 1 },
+    );
+    const found = await store.read([KEY, 'dranops/service/s1/OTHER']);
+    expect([...found]).toEqual([[KEY, SECRET]]);
+    expect(calls[0]?.args).toEqual(['lookup', 'service', 'dranops', 'key', KEY]);
+  });
+
+  it('clears each key', async () => {
+    const { calls, store } = tool(() => ({ code: 0 }));
+    await store.remove([KEY]);
+    expect(calls[0]?.args).toEqual(['clear', 'service', 'dranops', 'key', KEY]);
+  });
+
+  it('says what to install when secret-tool is missing, and what it said when it fails', async () => {
+    const missing = tool(() => ({ code: null, err: 'spawn secret-tool ENOENT' }));
+    await expect(missing.store.write([{ key: KEY, value: 'x' }])).rejects.toThrow(
+      'Secret variables on Linux need secret-tool (package libsecret-tools) and a running secret service: spawn secret-tool ENOENT',
+    );
+    const failing = tool(() => ({ code: 1, err: 'Cannot autolaunch D-Bus without X11 $DISPLAY' }));
+    await expect(failing.store.write([{ key: KEY, value: 'x' }])).rejects.toThrow(
+      'Secret variables on Linux need secret-tool (package libsecret-tools) and a running secret service: Cannot autolaunch D-Bus without X11 $DISPLAY',
+    );
+  });
 });
+
+describe.runIf(process.platform === 'linux' && process.env.DRANOPS_SECRET_SERVICE_TEST === '1')(
+  'secretToolStore on this machine',
+  () => {
+    it('stores, looks up with accents, and clears a fabricated secret', async () => {
+      const store = secretToolStore();
+      const key = `dranops/service/test-${randomUUID()}/VALUE`;
+      try {
+        await store.write([{ key, value: SECRET }]);
+        expect((await store.read([key])).get(key)).toBe(SECRET);
+      } finally {
+        await store.remove([key]);
+      }
+      expect((await store.read([key])).has(key)).toBe(false);
+    }, 30_000);
+  },
+);
