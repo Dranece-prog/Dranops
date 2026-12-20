@@ -105,6 +105,7 @@ import { demoTerminals, type Terminals } from './terminals.js';
 import { Workspace, type WorkspaceDeps } from './workspace.js';
 import { DetachedWindows } from './detached-windows.js';
 import { journalView } from './journal-view.js';
+import { menuTemplate } from './menu.js';
 import { failedOverview, longestWait, quotaProbeDue } from './views.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -594,25 +595,14 @@ function start(): void {
   }
 
   function buildMenu(): void {
-    const tr = t();
     Menu.setApplicationMenu(
-      Menu.buildFromTemplate([
-        {
-          label: tr('menu.view'),
-          submenu: [
-            {
-              label: tr('menu.longest-wait'),
-              accelerator: 'CmdOrCtrl+Shift+J',
-              click: () => {
-                jumpToLongestWait();
-              },
-            },
-            { label: tr('menu.reload'), role: 'reload' },
-            { type: 'separator' },
-            { label: tr('menu.quit'), role: 'quit' },
-          ],
-        },
-      ]),
+      Menu.buildFromTemplate(
+        menuTemplate(process.platform, t(), {
+          longestWait: () => {
+            jumpToLongestWait();
+          },
+        }),
+      ),
     );
   }
 

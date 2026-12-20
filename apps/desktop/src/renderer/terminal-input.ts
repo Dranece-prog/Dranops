@@ -33,6 +33,21 @@ export function keyAction(press: KeyPress, hasSelection: boolean, platform: stri
   return 'pass';
 }
 
+/**
+ * The app's own shortcuts, taken before a terminal sees the key: the palette
+ * (Ctrl+K) and the settings (Ctrl+,), with Cmd on macOS, where Ctrl+K stays
+ * the terminal's (it cuts to the end of the line).
+ */
+export function appShortcut(press: KeyPress, platform: string): 'palette' | 'settings' | undefined {
+  if (press.shift || press.alt) return undefined;
+  const held = platform === 'darwin' ? press.meta && !press.ctrl : press.ctrl && !press.meta;
+  if (!held) return undefined;
+  const key = press.key.toLowerCase();
+  if (key === 'k') return 'palette';
+  if (key === ',') return 'settings';
+  return undefined;
+}
+
 /** A line break that the agent takes as a new line in its input, not as "send". */
 export const NEWLINE = '\x1b\r';
 

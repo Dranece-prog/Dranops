@@ -317,7 +317,7 @@ test('the welcome says what is missing, and the settings show the setup check', 
     .toBe(true);
   await settings.getByRole('button', { name: 'Close' }).click();
   await expect(settings).toHaveCount(0);
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('dialog', { name: 'Find' }).getByRole('textbox').fill('settings integ');
   await page.keyboard.press('Enter');
   await expect(settings.locator('h3')).toHaveText('Integrations');
@@ -341,7 +341,7 @@ test('the welcome can be told not to show again', async () => {
 test('the palette reaches an instance and an action by a few letters', async () => {
   running = await launchDemo();
   const { page } = running;
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog', { name: 'Find' });
   await palette.getByRole('textbox').fill('api-1 rate');
   await page.keyboard.press('Enter');
@@ -349,7 +349,7 @@ test('the palette reaches an instance and an action by a few letters', async () 
   await expect(page.locator('.detail h2')).toContainText('API-1');
   // From inside a terminal too.
   await page.locator('.terminals .xterm').click();
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await palette.getByRole('textbox').fill('journ');
   await page.keyboard.press('Enter');
   await expect(page.locator('.journal-dialog')).toContainText('Journal of');
@@ -358,7 +358,7 @@ test('the palette reaches an instance and an action by a few letters', async () 
 test('the palette reaches a note, shown on its ticket', async () => {
   running = await launchDemo();
   const { page } = running;
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog', { name: 'Find' });
   await palette.getByRole('textbox').fill('overflows');
   await expect(palette.getByRole('option').first()).toContainText('Note');
