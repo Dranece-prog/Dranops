@@ -99,7 +99,10 @@ jobs:
       # What a user of Ubuntu 24.04 meets: AppArmor as it is shipped (one-off check).
       - if: runner.os == 'Linux'
         continue-on-error: true
-        run: xvfb-run -a npm run package:check -w @dranops/desktop
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone || true
+          ls -l apps/desktop/release/linux-unpacked/chrome-sandbox
+          xvfb-run -a npm run package:check -w @dranops/desktop
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: runner.os == 'Linux'
