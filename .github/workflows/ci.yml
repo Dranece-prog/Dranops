@@ -40,7 +40,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libsecret-tools gnome-keyring dbus-x11
-          dbus-run-session -- sh -c 'printf "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null && npx vitest run packages/node/src/secrets.test.ts'
+          dbus-run-session -- sh -c 'printf ci-only | gnome-keyring-daemon --unlock --components=secrets >/dev/null && npx vitest run packages/node/src/secrets.test.ts'
 
   e2e:
     name: Desktop e2e / ${{ matrix.os }}
