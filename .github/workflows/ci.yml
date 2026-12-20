@@ -33,6 +33,14 @@ jobs:
           DRANOPS_MAC_GUI_TEST: '1'
       - run: npm run build
       - run: node packages/cli/dist/bin.js --version
+      # A fabricated secret through a real Secret Service, in a session bus of its own.
+      - if: runner.os == 'Linux'
+        env:
+          DRANOPS_SECRET_SERVICE_TEST: '1'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libsecret-tools gnome-keyring dbus-x11
+          dbus-run-session -- sh -c 'printf "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null && npx vitest run packages/node/src/secrets.test.ts'
 
   e2e:
     name: Desktop e2e / ${{ matrix.os }}

@@ -1,5 +1,5 @@
 // The credential store of the platform, for the secret variables of services.
-// On macOS: the keychain (below). On Windows: the Credential Manager, through Windows PowerShell, which
+// On macOS: the keychain; on Linux: the Secret Service (below). On Windows: the Credential Manager, through Windows PowerShell, which
 // declares the three advapi32 calls it needs when it runs; nothing native is
 // built or shipped. Keys and values go on its standard input, never on a
 // command line, where other processes could read them.
@@ -227,16 +227,61 @@ export function keychainSecretStore(run: ProgramRun = runWithInput): SecretStore
   };
 }
 
-const unavailable = (): Promise<never> =>
-  Promise.reject(
-    new Error(
-      'Secret variables need the Windows credential store: this platform has none in Dranops yet.',
-    ),
-  );
+/**
+ * The Secret Service of a Linux desktop (GNOME Keyring, KWallet), through
+ * `secret-tool`. A value goes on its standard input as base64 of its UTF-8
+ * bytes, never on a command line; keys, which are not secret, go on it.
+ */
+export function secretToolStore(run: ProgramRun = runWithInput): SecretStore {
+  const failed = (outcome: ProgramOutcome): Error => {
+    const said =
+      [outcome.err, outcome.out]
+        .flatMap((text) => text.split(/\r?\n/))
+        .find((l) => l.trim() !== '') ?? `exit code ${String(outcome.code)}`;
+    return new Error(
+      `Secret variables on Linux need secret-tool (package libsecret-tools) and a running secret service: ${said.trim()}`,
+    );
+  };
+  const attributes = (key: string) => ['service', SERVICE, 'key', key];
+  return {
+    async read(keys) {
+      const found = new Map<string, string>();
+      for (const key of keys) {
+        const outcome = await run('secret-tool', ['lookup', ...attributes(key)], '');
+        if (outcome.code === null) throw failed(outcome);
+        // Not found: exit code 1 and nothing printed.
+        if (outcome.code !== 0 && outcome.out === '' && outcome.err.trim() === '') continue;
+        if (outcome.code !== 0) throw failed(outcome);
+        found.set(key, Buffer.from(outcome.out.trim(), 'base64').toString('utf8'));
+      }
+      return found;
+    },
+    async write(entries) {
+      for (const e of entries) {
+        const outcome = await run(
+          'secret-tool',
+          ['store', '--label=Dranops', ...attributes(e.key)],
+          b64(e.value),
+        );
+        if (outcome.code !== 0) throw failed(outcome);
+      }
+    },
+    async remove(keys) {
+      for (const key of keys) {
+        const outcome = await run('secret-tool', ['clear', ...attributes(key)], '');
+        if (outcome.code === null) throw failed(outcome);
+      }
+    },
+  };
+}
 
-/** The credential store of this platform; on Linux, one that refuses (v13). */
+const unavailable = (): Promise<never> =>
+  Promise.reject(new Error('Secret variables have no credential store on this platform.'));
+
+/** The credential store of this platform. */
 export function platformSecretStore(): SecretStore {
   if (process.platform === 'win32') return windowsSecretStore();
   if (process.platform === 'darwin') return keychainSecretStore();
+  if (process.platform === 'linux') return secretToolStore();
   return { read: unavailable, write: unavailable, remove: unavailable };
 }
