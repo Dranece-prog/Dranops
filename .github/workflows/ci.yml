@@ -124,6 +124,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  clean-linux:
+    # A machine with Node.js only, as a user starts: what else the build needs.
+    name: Build on a clean Linux
+    runs-on: ubuntu-latest
+    container: node:22-bookworm-slim
+    steps:
+      - uses: actions/checkout@v5
+      - name: Without build tools (one-off check)
+        continue-on-error: true
+        run: npm ci
+      - name: The tools the documentation asks for
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends python3 make g++
+      - run: npm ci
+      - run: npm run package
+
   forbidden-terms:
     name: Forbidden terms
     runs-on: ubuntu-latest
