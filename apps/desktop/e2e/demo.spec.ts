@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { appFolder, electronPath, launchDemo, type Running } from './app.js';
+import { demoCommand, launchDemo, type Running } from './app.js';
 
 let running: Running | undefined;
 
@@ -192,7 +192,7 @@ test("changes an instance's workflow, and saves it as a template for the editor"
 
 test('a second launch exits and leaves the first window in place', async () => {
   running = await launchDemo();
-  const second = spawn(electronPath, [appFolder, '--demo'], {
+  const second = spawn(demoCommand.program, [...demoCommand.args], {
     env: { ...process.env, DRANOPS_USER_DATA: running.profile },
     stdio: 'ignore',
   });
