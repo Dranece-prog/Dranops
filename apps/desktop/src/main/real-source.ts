@@ -111,6 +111,8 @@ export function realSource(options: {
   /** Sessions started outside Dranops seen running, so that they stay listed once ended. */
   let outside = new Map<string, string>();
   const withWsl = process.platform === 'win32';
+  /** Where a session's terminal can be brought to the front. */
+  const canFocus = process.platform === 'win32' || process.platform === 'darwin';
   const adapter = new ClaudeAdapter(
     agentHomes(
       { environment: HOST, dir: path.join(os.homedir(), '.claude'), processes: hostProcesses() },
@@ -208,7 +210,7 @@ export function realSource(options: {
       const shown = withWorkflows(
         withFeatures(
           listedRows(rows, new Set(outside.keys()))
-            .map((row) => instanceView(row, { focus: process.platform === 'win32' }))
+            .map((row) => instanceView(row, { focus: canFocus }))
             .map((v) => {
               const served = ports.get(v.sessionId);
               return served !== undefined ? { ...v, ports: served } : v;

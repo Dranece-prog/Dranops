@@ -90,7 +90,7 @@ export async function adoptCommand(args: readonly string[], ctx: Context): Promi
 
 const FOCUS_FAILURES: Record<Exclude<FocusOutcome, 'front'>, (session: string) => string> = {
   'no-window': (s) => `No window was found for session ${s}.`,
-  refused: (s) => `Windows did not let the window of session ${s} come to the front.`,
+  refused: (s) => `The system did not let the window of session ${s} come to the front.`,
   failed: (s) => `The window of session ${s} could not be looked for.`,
 };
 
@@ -112,7 +112,9 @@ export async function focusCommand(args: readonly string[], ctx: Context): Promi
   const target = focusTarget(session);
   if (!target.ok) throw new CommandError(target.error);
   if (!ctx.focusWindow) {
-    throw new CommandError('Bringing a window to the front works on Windows only, for now.');
+    throw new CommandError(
+      'Bringing a window to the front works on Windows and macOS only, for now.',
+    );
   }
   const outcome = await ctx.focusWindow(target.value);
   if (outcome !== 'front')

@@ -66,3 +66,62 @@ export async function bringWindowToFront(
   );
   return parseFocusOutput(output);
 }
+
+/** The applications a session's TERM_PROGRAM names, by their bundle id. */
+const TERMINAL_APPS: Readonly<Record<string, string>> = {
+  'iTerm.app': 'com.googlecode.iterm2',
+  Apple_Terminal: 'com.apple.Terminal',
+  vscode: 'com.microsoft.VSCode',
+  WezTerm: 'com.github.wez.wezterm',
+  ghostty: 'com.mitchellh.ghostty',
+};
+
+/** The application bundle a process belongs to, from its executable's path. */
+const BUNDLE = /^(\/.+?\.app)\/Contents\//;
+
+/**
+ * Brings the terminal showing a process to the front, on macOS: the first of
+ * its parents that is an application (Terminal.app runs its shells as its own
+ * children), else the application its TERM_PROGRAM names (iTerm2 runs them
+ * from a server process of its own). `open` brings a running application to
+ * the front without asking for any permission; on the window it shows last.
+ */
+export async function bringMacWindowToFront(
+  pid: number,
+  run: Runner = execRunner,
+): Promise<FocusOutcome> {
+  const table = await run('ps', ['-A', '-o', 'pid=,ppid=,comm=']);
+  if (table === undefined) return 'failed';
+  const parents = new Map<number, { parent: number; command: string }>();
+  for (const line of table.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (m) parents.set(Number(m[1]), { parent: Number(m[2]), command: (m[3] ?? '').trim() });
+  }
+  let open: readonly string[] | undefined;
+  for (let p = pid, n = 0; n < 16 && p > 1; n++) {
+    const entry = parents.get(p);
+    if (!entry) break;
+    const bundle = BUNDLE.exec(entry.command)?.[1];
+    if (bundle !== undefined) {
+      open = ['-a', bundle];
+      break;
+    }
+    p = entry.parent;
+  }
+  if (open === undefined) {
+    const command = await run('ps', ['-E', '-ww', '-o', 'command=', '-p', String(pid)]);
+    if (command === undefined) return 'failed';
+    const program = /(?:^|\s)TERM_PROGRAM=(\S+)/.exec(command)?.[1];
+    const id = program === undefined ? undefined : TERMINAL_APPS[program];
+    if (id === undefined) return 'no-window';
+    open = ['-b', id];
+  }
+  return (await run('open', open)) === undefined ? 'failed' : 'front';
+}
+
+/** Brings the window showing a process to the front, where this platform allows it. */
+export function platformWindowFocus(): ((pid: number) => Promise<FocusOutcome>) | undefined {
+  if (process.platform === 'win32') return (pid) => bringWindowToFront(pid);
+  if (process.platform === 'darwin') return (pid) => bringMacWindowToFront(pid);
+  return undefined;
+}
