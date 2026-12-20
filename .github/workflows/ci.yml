@@ -96,6 +96,10 @@ jobs:
         run: |
           codesign --verify --deep --strict --verbose=2 apps/desktop/release/mac-arm64/Dranops.app
           codesign --display --verbose=2 apps/desktop/release/mac-arm64/Dranops.app 2>&1 | grep -E 'Signature|TeamIdentifier'
+      # What a user of Ubuntu 24.04 meets: AppArmor as it is shipped (one-off check).
+      - if: runner.os == 'Linux'
+        continue-on-error: true
+        run: xvfb-run -a npm run package:check -w @dranops/desktop
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: runner.os == 'Linux'
