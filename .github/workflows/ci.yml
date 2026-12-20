@@ -51,9 +51,15 @@ jobs:
       - if: runner.os != 'Linux'
         run: npm run e2e
 
-  package-windows:
-    name: Windows package
-    runs-on: windows-latest
+  package:
+    # The application built from the repository, as a user builds it: it
+    # starts and runs a shell through node-pty. Nothing is published.
+    name: Package / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -62,7 +68,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run package -w @dranops/desktop
-      - uses: actions/upload-artifact@v4
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm run package:check -w @dranops/desktop
+      - if: runner.os != 'Linux'
+        run: npm run package:check -w @dranops/desktop
+      # Kept since v4: the Windows installer of each run, for a few days.
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
         with:
           name: dranops-windows-installer
           path: apps/desktop/release/*.exe
