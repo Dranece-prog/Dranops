@@ -177,7 +177,8 @@ export const en = {
   'error.gone': 'This instance is no longer known.',
   'error.workflow': 'The workflow refused: {reason}',
   'error.terminal': 'Could not open a terminal: {reason}',
-  'error.windows-only': 'Opening a terminal works on Windows only in this version.',
+  'error.windows-only':
+    'No terminal could be opened on this system: on Linux, install one (xterm, GNOME Terminal, Konsole).',
   'error.no-instance': 'Only instances started with Dranops can be opened in a terminal.',
   'error.no-node': 'Node.js was not found on the PATH; it runs the hooks of the session.',
   'error.demo': 'Not available in demo mode.',
@@ -465,7 +466,7 @@ export const en = {
   'service.remove-confirm': 'Remove it and its secrets',
   'service.name': 'Name',
   'service.project': 'Project',
-  'service.global': 'None: on Windows, for every project',
+  'service.global': 'None: on this machine, for every project',
   'service.cwd': 'Folder',
   'service.cwd-default': 'The project’s folder, or your home',
   'service.start-mode': 'Starts',
@@ -904,7 +905,7 @@ export const fr: Record<MessageKey, string> = {
   'error.workflow': 'Le workflow a refusé : {reason}',
   'error.terminal': 'Impossible d’ouvrir un terminal : {reason}',
   'error.windows-only':
-    'L’ouverture d’un terminal ne fonctionne que sous Windows dans cette version.',
+    'Aucun terminal n’a pu être ouvert sur ce système : sous Linux, installez-en un (xterm, GNOME Terminal, Konsole).',
   'error.no-instance':
     'Seules les instances lancées avec Dranops peuvent être ouvertes dans un terminal.',
   'error.no-node': 'Node.js est introuvable dans le PATH ; il exécute les hooks de la session.',
@@ -1201,7 +1202,7 @@ export const fr: Record<MessageKey, string> = {
   'service.remove-confirm': 'Le supprimer avec ses secrets',
   'service.name': 'Nom',
   'service.project': 'Projet',
-  'service.global': 'Aucun : sous Windows, pour tous les projets',
+  'service.global': 'Aucun : sur cette machine, pour tous les projets',
   'service.cwd': 'Dossier',
   'service.cwd-default': 'Le dossier du projet, ou votre dossier personnel',
   'service.start-mode': 'Démarre',

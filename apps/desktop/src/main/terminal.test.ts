@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { launcherScript, openInTerminal, terminalPlan } from './terminal.js';
+import {
+  launcherScript,
+  linuxTerminalPlan,
+  macLauncherScript,
+  openInTerminal,
+  terminalPlan,
+} from './terminal.js';
 
 describe('terminal', () => {
   it('opens a tab of Windows Terminal when installed, else a console window', () => {
@@ -41,10 +47,49 @@ describe('terminal', () => {
     expect(lines.findIndex((line) => line.includes('Zo\u00e9'))).toBeGreaterThan(1);
   });
 
-  it('says in the interface language that terminals open on Windows only', async () => {
+  it('writes a shell script for Terminal.app on macOS, each word quoted for sh', () => {
+    const script = macLauncherScript({
+      node: '/opt/homebrew/bin/node',
+      cli: "/Applications/Dranops.app/Contents/Resources/it's/bin.mjs",
+      args: ['resume', 'abcd1234'],
+      dataDir: '/Users/zo\u00e9/data',
+    });
+    expect(script).toBe(
+      [
+        '#!/bin/sh',
+        "export DRANOPS_DATA_DIR='/Users/zo\u00e9/data'",
+        "exec '/opt/homebrew/bin/node' '/Applications/Dranops.app/Contents/Resources/it'\\''s/bin.mjs' 'resume' 'abcd1234'",
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it("runs the script in the system's chosen terminal on Linux, else the first one installed", () => {
+    const found = (names: string[]) => (name: string) =>
+      names.includes(name) ? `/usr/bin/${name}` : undefined;
+    expect(linuxTerminalPlan('/d/run.sh', found(['x-terminal-emulator', 'xterm']))).toEqual({
+      program: '/usr/bin/x-terminal-emulator',
+      args: ['-e', '/d/run.sh'],
+    });
+    expect(linuxTerminalPlan('/d/run.sh', found(['gnome-terminal', 'xterm']))).toEqual({
+      program: '/usr/bin/gnome-terminal',
+      args: ['--', '/d/run.sh'],
+    });
+    expect(linuxTerminalPlan('/d/run.sh', found(['xfce4-terminal']))).toEqual({
+      program: '/usr/bin/xfce4-terminal',
+      args: ['-x', '/d/run.sh'],
+    });
+    expect(linuxTerminalPlan('/d/run.sh', found(['kitty']))).toEqual({
+      program: '/usr/bin/kitty',
+      args: ['/d/run.sh'],
+    });
+    expect(linuxTerminalPlan('/d/run.sh', found([]))).toBeUndefined();
+  });
+
+  it('says in the interface language that no terminal could be opened elsewhere', async () => {
     const access = { cli: '/app/bin.mjs', dataDir: '/data', dataDirFromEnv: false };
     expect(
-      await openInTerminal(access, 'resume-abcd1234', ['resume', 'abcd1234'], 'linux'),
+      await openInTerminal(access, 'resume-abcd1234', ['resume', 'abcd1234'], 'freebsd'),
     ).toEqual({
       ok: false,
       error: { key: 'error.windows-only' },

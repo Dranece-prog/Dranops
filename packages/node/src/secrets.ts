@@ -1,5 +1,5 @@
 // The credential store of the platform, for the secret variables of services.
-// On Windows: the Credential Manager, through Windows PowerShell, which
+// On macOS: the keychain; on Linux: the Secret Service (below). On Windows: the Credential Manager, through Windows PowerShell, which
 // declares the three advapi32 calls it needs when it runs; nothing native is
 // built or shipped. Keys and values go on its standard input, never on a
 // command line, where other processes could read them.
@@ -8,10 +8,20 @@ import { spawn } from 'node:child_process';
 
 import type { SecretStore } from '@dranops/core';
 
-export type PowerShellRun = (
+export interface ProgramOutcome {
+  readonly code: number | null;
+  readonly out: string;
+  readonly err: string;
+}
+
+export type PowerShellRun = (args: readonly string[], input: string) => Promise<ProgramOutcome>;
+
+/** Runs a program with what it is given on its standard input. */
+export type ProgramRun = (
+  program: string,
   args: readonly string[],
   input: string,
-) => Promise<{ readonly code: number | null; readonly out: string; readonly err: string }>;
+) => Promise<ProgramOutcome>;
 
 /** Marks the answer, whatever else PowerShell prints. */
 const ANSWER = 'DRANOPS:';
@@ -85,10 +95,10 @@ const ARGS = [
   Buffer.from(SCRIPT, 'utf16le').toString('base64'),
 ];
 
-/** Windows PowerShell, with what it is given on its standard input. */
-export const powerShell: PowerShellRun = (args, input) =>
+/** A program, with what it is given on its standard input. */
+export const runWithInput: ProgramRun = (program, args, input) =>
   new Promise((resolve) => {
-    const child = spawn('powershell.exe', [...args], {
+    const child = spawn(program, [...args], {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -104,6 +114,10 @@ export const powerShell: PowerShellRun = (args, input) =>
     });
     child.stdin.end(input);
   });
+
+/** Windows PowerShell, with what it is given on its standard input. */
+export const powerShell: PowerShellRun = (args, input) =>
+  runWithInput('powershell.exe', args, input);
 
 const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 
@@ -150,15 +164,124 @@ export function windowsSecretStore(run: PowerShellRun = powerShell): SecretStore
   };
 }
 
-const unavailable = (): Promise<never> =>
-  Promise.reject(
-    new Error(
-      'Secret variables need the Windows credential store: this platform has none in Dranops yet.',
-    ),
-  );
+const SECURITY = '/usr/bin/security';
+/** The keychain's service name for every secret of Dranops; the key is the account. */
+const SERVICE = 'dranops';
+/** `security` exits with this when the keychain has no such item. */
+const NOT_FOUND = 44;
+/** What a key may hold, written between double quotes on a line `security -i` reads. */
+const QUOTABLE = /^[\w./:-]+$/;
 
-/** The credential store of this platform; outside Windows, one that refuses (v13). */
+/**
+ * The macOS keychain, through the system's `security` tool: nothing native is
+ * built or shipped. A value is written on the tool's standard input, never on
+ * a command line, and as base64 of its UTF-8 bytes, which the tool prints back
+ * as it was given; keys, which are not secret, go on its command line to read.
+ */
+export function keychainSecretStore(run: ProgramRun = runWithInput): SecretStore {
+  const failed = (outcome: ProgramOutcome): Error => {
+    const said =
+      [outcome.err, outcome.out]
+        .flatMap((text) => text.split(/\r?\n/))
+        .find((l) => l.trim() !== '') ?? `exit code ${String(outcome.code)}`;
+    return new Error(`The macOS keychain could not be used: ${said.trim()}`);
+  };
+  return {
+    async read(keys) {
+      const found = new Map<string, string>();
+      for (const key of keys) {
+        const outcome = await run(
+          SECURITY,
+          ['find-generic-password', '-s', SERVICE, '-a', key, '-w'],
+          '',
+        );
+        if (outcome.code === NOT_FOUND) continue;
+        if (outcome.code !== 0) throw failed(outcome);
+        found.set(key, Buffer.from(outcome.out.trim(), 'base64').toString('utf8'));
+      }
+      return found;
+    },
+    async write(entries) {
+      if (entries.length === 0) return;
+      for (const e of entries) {
+        if (!QUOTABLE.test(e.key)) throw new Error(`Not a key the keychain can hold: ${e.key}`);
+      }
+      const lines = entries.map(
+        (e) =>
+          `add-generic-password -U -s "${SERVICE}" -a "${e.key}" -l "Dranops" -w ${b64(e.value)}\n`,
+      );
+      const outcome = await run(SECURITY, ['-i'], lines.join(''));
+      // In this mode the tool goes on after a failed line: what it says is the failure.
+      if (outcome.code !== 0 || outcome.err.trim() !== '') throw failed(outcome);
+    },
+    async remove(keys) {
+      for (const key of keys) {
+        const outcome = await run(
+          SECURITY,
+          ['delete-generic-password', '-s', SERVICE, '-a', key],
+          '',
+        );
+        if (outcome.code !== 0 && outcome.code !== NOT_FOUND) throw failed(outcome);
+      }
+    },
+  };
+}
+
+/**
+ * The Secret Service of a Linux desktop (GNOME Keyring, KWallet), through
+ * `secret-tool`. A value goes on its standard input as base64 of its UTF-8
+ * bytes, never on a command line; keys, which are not secret, go on it.
+ */
+export function secretToolStore(run: ProgramRun = runWithInput): SecretStore {
+  const failed = (outcome: ProgramOutcome): Error => {
+    const said =
+      [outcome.err, outcome.out]
+        .flatMap((text) => text.split(/\r?\n/))
+        .find((l) => l.trim() !== '') ?? `exit code ${String(outcome.code)}`;
+    return new Error(
+      `Secret variables on Linux need secret-tool (package libsecret-tools) and a running secret service: ${said.trim()}`,
+    );
+  };
+  const attributes = (key: string) => ['service', SERVICE, 'key', key];
+  return {
+    async read(keys) {
+      const found = new Map<string, string>();
+      for (const key of keys) {
+        const outcome = await run('secret-tool', ['lookup', ...attributes(key)], '');
+        if (outcome.code === null) throw failed(outcome);
+        // Not found: exit code 1 and nothing printed.
+        if (outcome.code !== 0 && outcome.out === '' && outcome.err.trim() === '') continue;
+        if (outcome.code !== 0) throw failed(outcome);
+        found.set(key, Buffer.from(outcome.out.trim(), 'base64').toString('utf8'));
+      }
+      return found;
+    },
+    async write(entries) {
+      for (const e of entries) {
+        const outcome = await run(
+          'secret-tool',
+          ['store', '--label=Dranops', ...attributes(e.key)],
+          b64(e.value),
+        );
+        if (outcome.code !== 0) throw failed(outcome);
+      }
+    },
+    async remove(keys) {
+      for (const key of keys) {
+        const outcome = await run('secret-tool', ['clear', ...attributes(key)], '');
+        if (outcome.code === null) throw failed(outcome);
+      }
+    },
+  };
+}
+
+const unavailable = (): Promise<never> =>
+  Promise.reject(new Error('Secret variables have no credential store on this platform.'));
+
+/** The credential store of this platform. */
 export function platformSecretStore(): SecretStore {
   if (process.platform === 'win32') return windowsSecretStore();
+  if (process.platform === 'darwin') return keychainSecretStore();
+  if (process.platform === 'linux') return secretToolStore();
   return { read: unavailable, write: unavailable, remove: unavailable };
 }

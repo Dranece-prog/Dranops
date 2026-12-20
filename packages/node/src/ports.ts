@@ -1,5 +1,6 @@
 // Ports: whether one is open, and which processes listen on which, on Windows
-// (netstat and the process list) and in a distribution (ss). WSL forwards the
+// (netstat and the process list), on macOS (lsof), on Linux and in a
+// distribution (ss). WSL forwards the
 // ports of a distribution to Windows' 127.0.0.1, not to ::1, so a probe from
 // Windows reaches either side there (docs/validation/v10.md).
 
@@ -65,6 +66,34 @@ export function parseSs(text: string): { port: number; pid: number; name: string
   });
 }
 
+/** `lsof -nP -iTCP -sTCP:LISTEN -F pcn` (macOS): a `p` line per process, then its `n` addresses. */
+export function parseLsof(text: string): { port: number; pid: number; name: string }[] {
+  const found: { port: number; pid: number; name: string }[] = [];
+  let pid: number | undefined;
+  let name = '';
+  for (const line of text.split(/\r?\n/)) {
+    const value = line.slice(1);
+    if (line.startsWith('p')) {
+      pid = Number(value);
+      name = '';
+    } else if (line.startsWith('c')) {
+      name = value;
+    } else if (line.startsWith('n') && pid !== undefined && Number.isInteger(pid)) {
+      const port = portOf(value);
+      if (port !== undefined) found.push({ port, pid, name });
+    }
+  }
+  return found;
+}
+
+/** `ps` lines of `pid ppid command`. */
+function parsePs(text: string): ProcessEntry[] {
+  return text.split(/\r?\n/).flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), name: (m[3] ?? '').trim() }] : [];
+  });
+}
+
 /** The JSON of `Get-CimInstance Win32_Process | Select ProcessId,ParentProcessId,Name`. */
 export function parseProcessList(text: string): ProcessEntry[] {
   let parsed: unknown;
@@ -125,8 +154,25 @@ export interface SideTable {
   readonly processes: readonly ProcessEntry[];
 }
 
-/** Windows' listening ports and processes. */
-export async function hostTable(run: Runner = execRunner): Promise<SideTable> {
+/** This machine's listening ports and processes: netstat on Windows, lsof on macOS, ss on Linux. */
+export async function hostTable(
+  run: Runner = execRunner,
+  platform: NodeJS.Platform = process.platform,
+): Promise<SideTable> {
+  if (platform !== 'win32') {
+    const listening =
+      platform === 'darwin'
+        ? parseLsof(
+            (await run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pcn'], {
+              // lsof exits with 1 when nothing listens.
+              acceptFailure: true,
+              timeoutMs: 10_000,
+            })) ?? '',
+          )
+        : parseSs((await run('ss', ['-ltnpH'], { timeoutMs: 10_000 })) ?? '');
+    const ps = await run('ps', ['-A', '-o', 'pid=,ppid=,comm='], { timeoutMs: 10_000 });
+    return { listening, processes: parsePs(ps ?? '') };
+  }
   const [netstat, list] = await Promise.all([
     run('netstat', ['-ano', '-p', 'tcp'], { timeoutMs: 10_000 }),
     run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PROCESS_LIST], {
@@ -148,11 +194,7 @@ export async function distroTable(distro: string, run: Runner = execRunner): Pro
     { timeoutMs: 10_000 },
   );
   const [ss = '', ps = ''] = (out ?? '').split(/^---$/m);
-  const processes = ps.split(/\r?\n/).flatMap((line) => {
-    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), name: (m[3] ?? '').trim() }] : [];
-  });
-  return { listening: parseSs(ss), processes };
+  return { listening: parseSs(ss), processes: parsePs(ps) };
 }
 
 /** Every process listening on a port on one side, named. */

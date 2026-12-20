@@ -61,6 +61,10 @@ import {
 } from './services.js';
 import { TerminalPane } from './terminal-pane.js';
 import { LaunchSetEditor } from './launch-set.js';
+import { appShortcut } from './terminal-input.js';
+
+/** macOS takes its shortcuts with Cmd; everything else with Ctrl. */
+const PLATFORM = navigator.userAgent.includes('Mac') ? 'darwin' : 'other';
 
 const DONE = {
   sleep: 'action.done-sleep',
@@ -111,12 +115,21 @@ export function App({ api }: { readonly api: DesktopApi }) {
   // Ctrl+, (Cmd+,) the settings.
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.shiftKey) return;
-      if (event.key.toLowerCase() === 'k') {
+      const shortcut = appShortcut(
+        {
+          key: event.key,
+          ctrl: event.ctrlKey,
+          shift: event.shiftKey,
+          alt: event.altKey,
+          meta: event.metaKey,
+        },
+        PLATFORM,
+      );
+      if (shortcut === 'palette') {
         event.preventDefault();
         event.stopPropagation();
         setPalette(true);
-      } else if (event.key === ',') {
+      } else if (shortcut === 'settings') {
         event.preventDefault();
         event.stopPropagation();
         openSettings('setup');

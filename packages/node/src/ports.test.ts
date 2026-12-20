@@ -9,6 +9,8 @@ import {
   parseSs,
   portsOf,
   probePort,
+  hostTable,
+  parseLsof,
 } from './ports.js';
 
 const NETSTAT = `
@@ -105,5 +107,79 @@ describe('probePort', () => {
       await new Promise((resolve) => server.close(resolve));
     }
     expect(await probePort(port)).toBe('closed');
+  });
+});
+
+describe('parseLsof', () => {
+  it('reads the listening ports of each process, in both address families', () => {
+    const out = [
+      'p501',
+      'cnode',
+      'f23',
+      'n*:3000',
+      'f24',
+      'n[::1]:3000',
+      'p777',
+      'cpostgres',
+      'f5',
+      'n127.0.0.1:5432',
+      '',
+    ].join('\n');
+    expect(parseLsof(out)).toEqual([
+      { port: 3000, pid: 501, name: 'node' },
+      { port: 3000, pid: 501, name: 'node' },
+      { port: 5432, pid: 777, name: 'postgres' },
+    ]);
+  });
+});
+
+describe('hostTable outside Windows', () => {
+  function runner(answers: Record<string, string>) {
+    const calls: string[] = [];
+    const run = (program: string, args: readonly string[]) => {
+      const call = [program, ...args].join(' ');
+      calls.push(call);
+      return Promise.resolve(answers[program]);
+    };
+    return { calls, run };
+  }
+  const PS = '  501     1 node\n  777   501 /usr/local/bin/postgres\n';
+
+  it('reads lsof and ps on macOS', async () => {
+    const { calls, run } = runner({ lsof: 'p501\ncnode\nn*:3000\n', ps: PS });
+    const table = await hostTable(run, 'darwin');
+    expect(calls).toEqual(['lsof -nP -iTCP -sTCP:LISTEN -F pcn', 'ps -A -o pid=,ppid=,comm=']);
+    expect(table).toEqual({
+      listening: [{ port: 3000, pid: 501, name: 'node' }],
+      processes: [
+        { pid: 501, ppid: 1, name: 'node' },
+        { pid: 777, ppid: 501, name: '/usr/local/bin/postgres' },
+      ],
+    });
+  });
+
+  it('reads ss and ps on Linux', async () => {
+    const ss = 'LISTEN 0 511 0.0.0.0:3000 0.0.0.0:* users:(("node",pid=501,fd=20))\n';
+    const { calls, run } = runner({ ss, ps: PS });
+    const table = await hostTable(run, 'linux');
+    expect(calls).toEqual(['ss -ltnpH', 'ps -A -o pid=,ppid=,comm=']);
+    expect(table.listening).toEqual([{ port: 3000, pid: 501, name: 'node' }]);
+    expect(table.processes).toHaveLength(2);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('hostTable on this machine', () => {
+  it('finds this process listening on a port it opened', async () => {
+    const server = net.createServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    try {
+      const table = await hostTable();
+      expect(table.listening).toContainEqual(expect.objectContaining({ port, pid: process.pid }));
+      expect(table.processes.some((p) => p.pid === process.pid)).toBe(true);
+    } finally {
+      server.close();
+    }
   });
 });

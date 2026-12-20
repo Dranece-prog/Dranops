@@ -65,12 +65,9 @@ import type { Snapshot, Source } from './source.js';
 import { serviceViews, withLaunchSets } from './service-views.js';
 import { servedPorts, type PortReaders } from './session-ports.js';
 
-/** Windows, or a running distribution, as the port probe reads it; nothing elsewhere yet. */
+/** This machine, or on Windows a running distribution, as the port probe reads it. */
 const PORT_READERS: PortReaders = {
-  table: (side) => {
-    if (process.platform !== 'win32') return Promise.reject(new Error('Windows only.'));
-    return side === 'host' ? hostTable() : distroTable(side.slice('wsl:'.length));
-  },
+  table: (side) => (side === 'host' ? hostTable() : distroTable(side.slice('wsl:'.length))),
   probe: (port) => probePort(port),
 };
 import { openInTerminal, type TerminalAccess } from './terminal.js';
@@ -111,6 +108,8 @@ export function realSource(options: {
   /** Sessions started outside Dranops seen running, so that they stay listed once ended. */
   let outside = new Map<string, string>();
   const withWsl = process.platform === 'win32';
+  /** Where a session's terminal can be brought to the front. */
+  const canFocus = ['win32', 'darwin', 'linux'].includes(process.platform);
   const adapter = new ClaudeAdapter(
     agentHomes(
       { environment: HOST, dir: path.join(os.homedir(), '.claude'), processes: hostProcesses() },
@@ -208,7 +207,7 @@ export function realSource(options: {
       const shown = withWorkflows(
         withFeatures(
           listedRows(rows, new Set(outside.keys()))
-            .map((row) => instanceView(row, { focus: process.platform === 'win32' }))
+            .map((row) => instanceView(row, { focus: canFocus }))
             .map((v) => {
               const served = ports.get(v.sessionId);
               return served !== undefined ? { ...v, ports: served } : v;

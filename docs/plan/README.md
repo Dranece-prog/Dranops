@@ -131,7 +131,7 @@ These hold in every version. A change to one of them needs an ADR.
 | [v10](v10.md) | Services                         | Startup and one-click services with health checks                                                  |
 | [v11](v11.md) | Support mode                     | Guided diagnosis, side-by-side SSH, one-click commands, secret filter                              |
 | [v12](v12.md) | Insight and comfort              | Cost per ticket, journal, command palette, layout tree, more ticket sources                        |
-| [v13](v13.md) | Cross-platform release           | Signed packages for Windows, macOS and Linux; end-to-end demo                                      |
+| [v13](v13.md) | Cross-platform release           | macOS and Linux finished; built from the repository; end-to-end demo                               |
 
 v1 to v6 are done (tags `v0.1.0` to `v0.6.0`).
 

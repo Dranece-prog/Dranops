@@ -26,8 +26,28 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+        env:
+          # On the macOS runner, a fabricated secret goes through the real keychain,
+          # and a stand-in command opens in Terminal.app.
+          DRANOPS_KEYCHAIN_TEST: '1'
+          DRANOPS_MAC_GUI_TEST: '1'
       - run: npm run build
       - run: node packages/cli/dist/bin.js --version
+      # A fabricated secret through a real Secret Service, in a session bus of its own.
+      - if: runner.os == 'Linux'
+        env:
+          DRANOPS_SECRET_SERVICE_TEST: '1'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libsecret-tools gnome-keyring dbus-x11
+          dbus-run-session -- sh -c 'printf ci-only | gnome-keyring-daemon --unlock --components=secrets >/dev/null && npx vitest run packages/node/src/secrets.test.ts'
+      # A stand-in command opened in a terminal of the system, on a display of its own.
+      - if: runner.os == 'Linux'
+        env:
+          DRANOPS_LINUX_GUI_TEST: '1'
+        run: |
+          sudo apt-get install -y -q --no-install-recommends xterm
+          xvfb-run -a npx vitest run apps/desktop/src/main/terminal-linux.test.ts
 
   e2e:
     name: Desktop e2e / ${{ matrix.os }}
@@ -51,9 +71,15 @@ jobs:
       - if: runner.os != 'Linux'
         run: npm run e2e
 
-  package-windows:
-    name: Windows package
-    runs-on: windows-latest
+  package:
+    # The application built from the repository, as a user builds it: it
+    # starts and runs a shell through node-pty. Nothing is published.
+    name: Package / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -61,13 +87,67 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run package -w @dranops/desktop
-      - uses: actions/upload-artifact@v4
+      # The command a user runs, from the repository's root.
+      - run: npm run package
+        env:
+          # A pull request's build is not signed by default; a user's is, with
+          # the local signature the Mac's processors ask for.
+          CSC_FOR_PULL_REQUEST: 'true'
+      - if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict --verbose=2 apps/desktop/release/mac-arm64/Dranops.app
+          codesign --display --verbose=2 apps/desktop/release/mac-arm64/Dranops.app 2>&1 | grep -E 'Signature|TeamIdentifier'
+      # As a user of Ubuntu 24.04 starts it: AppArmor as shipped, with the
+      # profile the build prints; still running after 15 s is a start.
+      - if: runner.os == 'Linux'
+        run: |
+          node apps/desktop/scripts/linux-apparmor.mjs | sudo tee /etc/apparmor.d/dranops
+          sudo apparmor_parser -r /etc/apparmor.d/dranops
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          export DRANOPS_USER_DATA="$RUNNER_TEMP/profile-direct"
+          set +e
+          timeout 15 xvfb-run -a apps/desktop/release/linux-unpacked/dranops --demo > "$RUNNER_TEMP/direct.log" 2>&1
+          code=$?
+          set -e
+          echo "direct start: exit $code after 15 s (124: still running)"
+          if [ "$code" != 124 ]; then cat "$RUNNER_TEMP/direct.log"; exit 1; fi
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm run package:check -w @dranops/desktop
+      - if: runner.os != 'Linux'
+        run: npm run package:check -w @dranops/desktop
+      # The whole demo, end to end, on the application just built.
+      - if: runner.os == 'Linux'
+        env:
+          DRANOPS_E2E_APP: release/linux-unpacked/dranops
+        run: xvfb-run -a npm run e2e:built -w @dranops/desktop
+      - if: runner.os == 'macOS'
+        env:
+          DRANOPS_E2E_APP: release/mac-arm64/Dranops.app/Contents/MacOS/Dranops
+        run: npm run e2e:built -w @dranops/desktop
+      - if: runner.os == 'Windows'
+        env:
+          DRANOPS_E2E_APP: release/win-unpacked/Dranops.exe
+        run: npm run e2e:built -w @dranops/desktop
+      # Kept since v4: the Windows installer of each run, for a few days.
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
         with:
           name: dranops-windows-installer
           path: apps/desktop/release/*.exe
           if-no-files-found: error
           retention-days: 14
+
+  clean-linux:
+    # A machine with Node.js and only the tools the README asks for.
+    name: Build on a clean Linux
+    runs-on: ubuntu-latest
+    container: node:22-bookworm-slim
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tools the README asks for
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends python3 make g++
+      - run: npm ci
+      - run: npm run package
 
   forbidden-terms:
     name: Forbidden terms

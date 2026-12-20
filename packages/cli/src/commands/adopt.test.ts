@@ -132,10 +132,14 @@ describe('focus', () => {
       [{ focus: 'no-window' }, 'No window was found for session 5f2c9a1e.'],
       [
         { focus: 'refused' },
-        'Windows did not let the window of session 5f2c9a1e come to the front.',
+        'The system did not let the window of session 5f2c9a1e come to the front.',
       ],
       [{ focus: 'failed' }, 'The window of session 5f2c9a1e could not be looked for.'],
-      [{}, 'Bringing a window to the front works on Windows only, for now.'],
+      [{}, 'Bringing a window to the front works on Windows, macOS and Linux only.'],
+      [
+        { focus: 'no-tool' },
+        'Bringing a window to the front on Linux needs wmctrl, in an X11 session.',
+      ],
       [
         { focus: 'front', sessions: [facts(OUTSIDE, { environment: wsl('Ubuntu') })] },
         `Session ${OUTSIDE} runs inside WSL: its window cannot be found from Windows.`,

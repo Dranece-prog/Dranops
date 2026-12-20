@@ -36,10 +36,12 @@ export function servicePlace(
   return { environment: project.environment, cwd: service.cwd ?? project.path };
 }
 
-/** Everything listening on a port, on Windows and in each running distribution. */
+/** Everything listening on a port: on this machine, and on Windows in each running distribution. */
 export async function allListeners(): Promise<Listener[]> {
-  if (process.platform !== 'win32') return [];
-  const [host, distros] = await Promise.all([hostTable(), runningDistros()]);
+  const [host, distros] = await Promise.all([
+    hostTable(),
+    process.platform === 'win32' ? runningDistros() : Promise.resolve([]),
+  ]);
   const inside = await Promise.all(
     distros.map(async (d) => listenersOf(`wsl:${d}`, await distroTable(d))),
   );

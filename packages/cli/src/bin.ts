@@ -20,7 +20,7 @@ import {
   readCostLedgers,
   readSessionStatus,
   appendRunLog,
-  bringWindowToFront,
+  platformWindowFocus,
   hostGhSide,
   hostGitVersion,
   hostScratchFolder,
@@ -52,6 +52,7 @@ const cwd = process.cwd();
 const dataDir = resolveDataDir();
 // WSL exists only on a Windows host.
 const withWsl = process.platform === 'win32';
+const focusWindow = platformWindowFocus();
 const distros = (): Promise<string[]> => (withWsl ? runningDistros() : Promise.resolve([]));
 const hostGh = hostGhSide();
 let stop = false;
@@ -75,9 +76,7 @@ process.exitCode = await run(process.argv.slice(2), {
   trackerFolder: path.join(dataDir, 'ticket-sources'),
   readTracker: (args) => readTracker(dataDir, args),
   trackerServers: () => trackerServers(dataDir),
-  ...(process.platform === 'win32'
-    ? { focusWindow: (pid: number) => bringWindowToFront(pid) }
-    : {}),
+  ...(focusWindow !== undefined ? { focusWindow } : {}),
   newId: () => randomUUID(),
   cwd,
   // Windows and default macOS file systems ignore letter case.

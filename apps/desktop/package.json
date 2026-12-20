@@ -15,7 +15,9 @@
     "demo": "node scripts/build.mjs && node scripts/start.mjs --demo",
     "start": "node scripts/build.mjs && node scripts/start.mjs",
     "e2e": "node scripts/build.mjs && playwright test",
-    "package": "node scripts/build.mjs && electron-builder --win --publish never"
+    "e2e:built": "playwright test",
+    "package": "node scripts/build.mjs && electron-builder --publish never && node scripts/package-done.mjs",
+    "package:check": "node scripts/package-check.mjs"
   },
   "devDependencies": {
     "@dranops/agent-claude": "0.0.0",
@@ -55,6 +57,20 @@
       "target": [
         "nsis"
       ]
+    },
+    "mac": {
+      "target": [
+        "dir"
+      ],
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "executableName": "dranops",
+      "category": "Development"
     },
     "nsis": {
       "oneClick": false,

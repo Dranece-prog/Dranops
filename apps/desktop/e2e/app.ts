@@ -1,4 +1,6 @@
-// Starts the built app in demo mode, with a profile of its own.
+// Starts the app in demo mode, with a profile of its own: the development
+// build through Electron, or, when DRANOPS_E2E_APP names its executable, the
+// application that `npm run package` built.
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -19,10 +21,18 @@ export interface Running {
   close(): Promise<void>;
 }
 
+const builtApp = process.env.DRANOPS_E2E_APP;
+
+/** The program and the arguments that start the demo. */
+export const demoCommand: { readonly program: string; readonly args: readonly string[] } =
+  builtApp !== undefined && builtApp !== ''
+    ? { program: path.resolve(builtApp), args: ['--demo'] }
+    : { program: electronPath, args: [appFolder, '--demo'] };
+
 export function launchArgs(profile: string, env: Record<string, string> = {}) {
   return {
-    executablePath: electronPath,
-    args: [appFolder, '--demo'],
+    executablePath: demoCommand.program,
+    args: [...demoCommand.args],
     env: { ...process.env, DRANOPS_USER_DATA: profile, ...env } as Record<string, string>,
   };
 }

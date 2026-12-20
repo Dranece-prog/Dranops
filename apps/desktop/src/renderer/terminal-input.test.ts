@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { dropText, keyAction, pasteData, type KeyPress } from './terminal-input.js';
+import { dropText, keyAction, pasteData, type KeyPress, appShortcut } from './terminal-input.js';
 
 const press = (key: string, mods: Partial<KeyPress> = {}): KeyPress => ({
   key,
@@ -86,5 +86,30 @@ describe('dropText', () => {
 
   it('gives nothing for nothing', () => {
     expect(dropText([], false)).toBe('');
+  });
+});
+
+describe('appShortcut', () => {
+  const press = (key: string, extra: Partial<KeyPress> = {}): KeyPress => ({
+    key,
+    ctrl: false,
+    shift: false,
+    alt: false,
+    meta: false,
+    ...extra,
+  });
+
+  it('opens the palette and the settings with Ctrl, outside macOS', () => {
+    expect(appShortcut(press('k', { ctrl: true }), 'win32')).toBe('palette');
+    expect(appShortcut(press('K', { ctrl: true }), 'linux')).toBe('palette');
+    expect(appShortcut(press(',', { ctrl: true }), 'win32')).toBe('settings');
+    expect(appShortcut(press('k', { ctrl: true, shift: true }), 'win32')).toBeUndefined();
+    expect(appShortcut(press('k', { meta: true }), 'win32')).toBeUndefined();
+  });
+
+  it('opens them with Cmd on macOS, and leaves Ctrl+K to the terminal there', () => {
+    expect(appShortcut(press('k', { meta: true }), 'darwin')).toBe('palette');
+    expect(appShortcut(press(',', { meta: true }), 'darwin')).toBe('settings');
+    expect(appShortcut(press('k', { ctrl: true }), 'darwin')).toBeUndefined();
   });
 });
