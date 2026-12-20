@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { platformSecretStore, windowsSecretStore, type PowerShellRun } from './secrets.js';
+import {
+  keychainSecretStore,
+  platformSecretStore,
+  windowsSecretStore,
+  type PowerShellRun,
+  type ProgramRun,
+} from './secrets.js';
 
 const SECRET = 'fabricated-sécret-42';
 const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
@@ -79,8 +85,88 @@ describe('windowsSecretStore', () => {
   );
 });
 
+describe('keychainSecretStore', () => {
+  const KEY = 'dranops/service/s1/DB_PASSWORD';
+
+  function keychain(
+    answer: (
+      args: readonly string[],
+      input: string,
+    ) => { code: number; out?: string; err?: string },
+  ) {
+    const calls: { program: string; args: readonly string[]; input: string }[] = [];
+    const run: ProgramRun = (program, args, input) => {
+      calls.push({ program, args, input });
+      const a = answer(args, input);
+      return Promise.resolve({ code: a.code, out: a.out ?? '', err: a.err ?? '' });
+    };
+    return { calls, store: keychainSecretStore(run) };
+  }
+
+  it('writes through the standard input of `security`, never with the value on a command line', async () => {
+    const { calls, store } = keychain(() => ({ code: 0 }));
+    await store.write([{ key: KEY, value: SECRET }]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.program).toBe('/usr/bin/security');
+    expect(calls[0]?.args).toEqual(['-i']);
+    expect(calls[0]?.args.join(' ')).not.toContain(b64(SECRET));
+    expect(calls[0]?.input).toBe(
+      `add-generic-password -U -s "dranops" -a "${KEY}" -l "Dranops" -w ${b64(SECRET)}\n`,
+    );
+  });
+
+  it('reads each key, and leaves out the ones the keychain does not hold', async () => {
+    const { calls, store } = keychain((args) =>
+      args.includes(KEY) ? { code: 0, out: `${b64(SECRET)}\n` } : { code: 44, err: 'not found' },
+    );
+    const found = await store.read([KEY, 'dranops/service/s1/OTHER']);
+    expect([...found]).toEqual([[KEY, SECRET]]);
+    expect(calls[0]?.args).toEqual(['find-generic-password', '-s', 'dranops', '-a', KEY, '-w']);
+  });
+
+  it('removes each key, one already gone included', async () => {
+    const { calls, store } = keychain(() => ({ code: 44 }));
+    await store.remove([KEY]);
+    expect(calls[0]?.args).toEqual(['delete-generic-password', '-s', 'dranops', '-a', KEY]);
+  });
+
+  it('fails with what `security` said, and refuses a key it could not quote', async () => {
+    const { store } = keychain(() => ({
+      code: 0,
+      err: 'security: SecKeychainItemCreateFromContent: User interaction is not allowed.',
+    }));
+    await expect(store.write([{ key: KEY, value: 'x' }])).rejects.toThrow(
+      'The macOS keychain could not be used: security: SecKeychainItemCreateFromContent: User interaction is not allowed.',
+    );
+    const refused = keychain(() => ({ code: 51, err: 'locked' }));
+    await expect(refused.store.read([KEY])).rejects.toThrow(
+      'The macOS keychain could not be used: locked',
+    );
+    await expect(refused.store.write([{ key: 'a "b"', value: 'x' }])).rejects.toThrow(
+      'Not a key the keychain can hold: a "b"',
+    );
+  });
+});
+
+describe.runIf(process.platform === 'darwin' && process.env.DRANOPS_KEYCHAIN_TEST === '1')(
+  'keychainSecretStore on this Mac',
+  () => {
+    it('writes, reads back with accents, and removes a fabricated secret', async () => {
+      const store = keychainSecretStore();
+      const key = `dranops/service/test-${randomUUID()}/VALUE`;
+      try {
+        await store.write([{ key, value: SECRET }]);
+        expect((await store.read([key])).get(key)).toBe(SECRET);
+      } finally {
+        await store.remove([key]);
+      }
+      expect((await store.read([key])).has(key)).toBe(false);
+    });
+  },
+);
+
 describe('platformSecretStore', () => {
-  it.runIf(process.platform !== 'win32')(
+  it.runIf(process.platform === 'linux')(
     'says the platform has no credential store yet',
     async () => {
       await expect(platformSecretStore().read(['k'])).rejects.toThrow(
