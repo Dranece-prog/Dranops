@@ -102,6 +102,9 @@ jobs:
         run: |
           sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone || true
           ls -l apps/desktop/release/linux-unpacked/chrome-sandbox
+          export DRANOPS_USER_DATA="$RUNNER_TEMP/profile-direct"
+          timeout 15 xvfb-run -a apps/desktop/release/linux-unpacked/dranops --demo > "$RUNNER_TEMP/direct.log" 2>&1; echo "direct start exit: $?"
+          grep -i -E 'sandbox|fatal|zygote' "$RUNNER_TEMP/direct.log" | head -5 || true
           xvfb-run -a npm run package:check -w @dranops/desktop
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
