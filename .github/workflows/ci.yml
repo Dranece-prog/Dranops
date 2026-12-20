@@ -68,6 +68,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run package -w @dranops/desktop
+        env:
+          # A pull request's build is not signed by default; a user's is, with
+          # the local signature the Mac's processors ask for.
+          CSC_FOR_PULL_REQUEST: 'true'
+      - if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict --verbose=2 apps/desktop/release/mac-arm64/Dranops.app
+          codesign --display --verbose=2 apps/desktop/release/mac-arm64/Dranops.app 2>&1 | grep -E 'Signature|TeamIdentifier'
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: runner.os == 'Linux'
