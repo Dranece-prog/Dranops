@@ -27,8 +27,10 @@ jobs:
       - run: npm run lint
       - run: npm test
         env:
-          # On the macOS runner, a fabricated secret goes through the real keychain.
+          # On the macOS runner, a fabricated secret goes through the real keychain,
+          # and a stand-in command opens in Terminal.app.
           DRANOPS_KEYCHAIN_TEST: '1'
+          DRANOPS_MAC_GUI_TEST: '1'
       - run: npm run build
       - run: node packages/cli/dist/bin.js --version
 
