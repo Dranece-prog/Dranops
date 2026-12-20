@@ -87,7 +87,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run package -w @dranops/desktop
+      # The command a user runs, from the repository's root.
+      - run: npm run package
         env:
           # A pull request's build is not signed by default; a user's is, with
           # the local signature the Mac's processors ask for.
