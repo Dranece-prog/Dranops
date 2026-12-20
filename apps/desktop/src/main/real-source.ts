@@ -65,12 +65,9 @@ import type { Snapshot, Source } from './source.js';
 import { serviceViews, withLaunchSets } from './service-views.js';
 import { servedPorts, type PortReaders } from './session-ports.js';
 
-/** Windows, or a running distribution, as the port probe reads it; nothing elsewhere yet. */
+/** This machine, or on Windows a running distribution, as the port probe reads it. */
 const PORT_READERS: PortReaders = {
-  table: (side) => {
-    if (process.platform !== 'win32') return Promise.reject(new Error('Windows only.'));
-    return side === 'host' ? hostTable() : distroTable(side.slice('wsl:'.length));
-  },
+  table: (side) => (side === 'host' ? hostTable() : distroTable(side.slice('wsl:'.length))),
   probe: (port) => probePort(port),
 };
 import { openInTerminal, type TerminalAccess } from './terminal.js';

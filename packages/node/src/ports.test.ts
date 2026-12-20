@@ -167,3 +167,19 @@ describe('hostTable outside Windows', () => {
     expect(table.processes).toHaveLength(2);
   });
 });
+
+describe.skipIf(process.platform === 'win32')('hostTable on this machine', () => {
+  it('finds this process listening on a port it opened', async () => {
+    const server = net.createServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    try {
+      const table = await hostTable();
+      expect(table.listening).toContainEqual(expect.objectContaining({ port, pid: process.pid }));
+      expect(table.processes.some((p) => p.pid === process.pid)).toBe(true);
+    } finally {
+      server.close();
+    }
+  });
+});
