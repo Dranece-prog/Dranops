@@ -177,7 +177,7 @@ export const en = {
   'error.gone': 'This instance is no longer known.',
   'error.workflow': 'The workflow refused: {reason}',
   'error.terminal': 'Could not open a terminal: {reason}',
-  'error.windows-only': 'Opening a terminal works on Windows only in this version.',
+  'error.windows-only': 'Opening a terminal works on Windows and macOS only in this version.',
   'error.no-instance': 'Only instances started with Dranops can be opened in a terminal.',
   'error.no-node': 'Node.js was not found on the PATH; it runs the hooks of the session.',
   'error.demo': 'Not available in demo mode.',
@@ -904,7 +904,7 @@ export const fr: Record<MessageKey, string> = {
   'error.workflow': 'Le workflow a refusé : {reason}',
   'error.terminal': 'Impossible d’ouvrir un terminal : {reason}',
   'error.windows-only':
-    'L’ouverture d’un terminal ne fonctionne que sous Windows dans cette version.',
+    'L’ouverture d’un terminal ne fonctionne que sous Windows et macOS dans cette version.',
   'error.no-instance':
     'Seules les instances lancées avec Dranops peuvent être ouvertes dans un terminal.',
   'error.no-node': 'Node.js est introuvable dans le PATH ; il exécute les hooks de la session.',

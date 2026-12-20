@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { launcherScript, openInTerminal, terminalPlan } from './terminal.js';
+import { launcherScript, macLauncherScript, openInTerminal, terminalPlan } from './terminal.js';
 
 describe('terminal', () => {
   it('opens a tab of Windows Terminal when installed, else a console window', () => {
@@ -41,7 +41,24 @@ describe('terminal', () => {
     expect(lines.findIndex((line) => line.includes('Zo\u00e9'))).toBeGreaterThan(1);
   });
 
-  it('says in the interface language that terminals open on Windows only', async () => {
+  it('writes a shell script for Terminal.app on macOS, each word quoted for sh', () => {
+    const script = macLauncherScript({
+      node: '/opt/homebrew/bin/node',
+      cli: "/Applications/Dranops.app/Contents/Resources/it's/bin.mjs",
+      args: ['resume', 'abcd1234'],
+      dataDir: '/Users/zo\u00e9/data',
+    });
+    expect(script).toBe(
+      [
+        '#!/bin/sh',
+        "export DRANOPS_DATA_DIR='/Users/zo\u00e9/data'",
+        "exec '/opt/homebrew/bin/node' '/Applications/Dranops.app/Contents/Resources/it'\\''s/bin.mjs' 'resume' 'abcd1234'",
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('says in the interface language that terminals open on Windows and macOS only', async () => {
     const access = { cli: '/app/bin.mjs', dataDir: '/data', dataDirFromEnv: false };
     expect(
       await openInTerminal(access, 'resume-abcd1234', ['resume', 'abcd1234'], 'linux'),
