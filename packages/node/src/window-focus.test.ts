@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  bringLinuxWindowToFront,
   bringMacWindowToFront,
   bringWindowToFront,
   focusScript,
@@ -100,5 +101,47 @@ describe('bringMacWindowToFront', () => {
     expect(await bringMacWindowToFront(420, unknown.run)).toBe('no-window');
     expect(await bringMacWindowToFront(420, mac({}).run)).toBe('failed');
     expect(await bringMacWindowToFront(330, mac({ 'ps -A': TABLE }).run)).toBe('failed');
+  });
+});
+
+describe('bringLinuxWindowToFront', () => {
+  const PS = [
+    '    1     0 systemd',
+    ' 2000     1 gnome-terminal-server',
+    ' 2010  2000 bash',
+    ' 2020  2010 node',
+  ].join('\n');
+  const WINDOWS = [
+    '0x03a00003  0 1500   host Files',
+    '0x04200007  0 2000   host user@host: ~/work',
+  ].join('\n');
+
+  function linux(answers: Record<string, string | undefined>) {
+    const calls: string[] = [];
+    const run = (program: string, args: readonly string[]) => {
+      const call = [program, ...args].join(' ');
+      calls.push(call);
+      const key = Object.keys(answers).find((k) => call.startsWith(k));
+      return Promise.resolve(key === undefined ? undefined : answers[key]);
+    };
+    return { calls, run };
+  }
+
+  it('activates the window of the first parent that has one', async () => {
+    const { calls, run } = linux({ 'ps -A': PS, 'wmctrl -lp': WINDOWS, 'wmctrl -ia': '' });
+    expect(await bringLinuxWindowToFront(2020, run)).toBe('front');
+    expect(calls).toEqual(['ps -A -o pid=,ppid=,comm=', 'wmctrl -lp', 'wmctrl -ia 0x04200007']);
+  });
+
+  it('finds no window when no parent has one, as with a terminal of Wayland', async () => {
+    const { run } = linux({ 'ps -A': PS, 'wmctrl -lp': '0x03a00003  0 1500   host Files\n' });
+    expect(await bringLinuxWindowToFront(2020, run)).toBe('no-window');
+  });
+
+  it('fails when the window manager cannot be asked, or refuses', async () => {
+    expect(await bringLinuxWindowToFront(2020, linux({ 'ps -A': PS }).run)).toBe('failed');
+    expect(
+      await bringLinuxWindowToFront(2020, linux({ 'ps -A': PS, 'wmctrl -lp': WINDOWS }).run),
+    ).toBe('refused');
   });
 });
