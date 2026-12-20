@@ -41,6 +41,13 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libsecret-tools gnome-keyring dbus-x11
           dbus-run-session -- sh -c 'printf ci-only | gnome-keyring-daemon --unlock --components=secrets >/dev/null && npx vitest run packages/node/src/secrets.test.ts'
+      # A stand-in command opened in a terminal of the system, on a display of its own.
+      - if: runner.os == 'Linux'
+        env:
+          DRANOPS_LINUX_GUI_TEST: '1'
+        run: |
+          sudo apt-get install -y -q --no-install-recommends xterm
+          xvfb-run -a npx vitest run apps/desktop/src/main/terminal-linux.test.ts
 
   e2e:
     name: Desktop e2e / ${{ matrix.os }}
