@@ -71,9 +71,10 @@ export function adoptSession(input: {
 
 /**
  * Bringing a window to the front: done, no window found for the process,
- * refused by the system, or the attempt itself failed.
+ * refused by the system, the attempt itself failed, or the tool it needs is
+ * missing (wmctrl on Linux).
  */
-export type FocusOutcome = 'front' | 'no-window' | 'refused' | 'failed';
+export type FocusOutcome = 'front' | 'no-window' | 'refused' | 'failed' | 'no-tool';
 
 /** The process whose window shows a running session, when Windows can find it. */
 export function focusTarget(session: SessionFacts): Result<number> {

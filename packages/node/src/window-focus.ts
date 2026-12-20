@@ -1,5 +1,6 @@
 import type { FocusOutcome } from '@dranops/core';
 
+import { findAgentExecutable } from './executable.js';
 import { execRunner, type Runner } from './git.js';
 
 const OUTCOMES: readonly FocusOutcome[] = ['front', 'no-window', 'refused', 'failed'];
@@ -119,9 +120,51 @@ export async function bringMacWindowToFront(
   return (await run('open', open)) === undefined ? 'failed' : 'front';
 }
 
+/**
+ * Brings the terminal showing a process to the front, on Linux in an X11
+ * session (or an application of XWayland): the first of its parents that
+ * owns a window, as the window manager lists them, is activated with wmctrl.
+ * A terminal of Wayland itself shows no window there.
+ */
+export async function bringLinuxWindowToFront(
+  pid: number,
+  run: Runner = execRunner,
+): Promise<FocusOutcome> {
+  const table = await run('ps', ['-A', '-o', 'pid=,ppid=,comm=']);
+  if (table === undefined) return 'failed';
+  const windows = await run('wmctrl', ['-lp']);
+  if (windows === undefined) return 'failed';
+  const parents = new Map<number, number>();
+  for (const line of table.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s/.exec(line);
+    if (m) parents.set(Number(m[1]), Number(m[2]));
+  }
+  const owned = new Map<number, string>();
+  for (const line of windows.split('\n')) {
+    const m = /^(0x[0-9a-f]+)\s+-?\d+\s+(\d+)\s/i.exec(line);
+    if (m?.[1] !== undefined && !owned.has(Number(m[2]))) owned.set(Number(m[2]), m[1]);
+  }
+  for (let p = pid, n = 0; n < 16 && p > 1; n++) {
+    const window = owned.get(p);
+    if (window !== undefined) {
+      return (await run('wmctrl', ['-ia', window])) === undefined ? 'refused' : 'front';
+    }
+    const parent = parents.get(p);
+    if (parent === undefined) break;
+    p = parent;
+  }
+  return 'no-window';
+}
+
 /** Brings the window showing a process to the front, where this platform allows it. */
 export function platformWindowFocus(): ((pid: number) => Promise<FocusOutcome>) | undefined {
   if (process.platform === 'win32') return (pid) => bringWindowToFront(pid);
   if (process.platform === 'darwin') return (pid) => bringMacWindowToFront(pid);
+  if (process.platform === 'linux') {
+    return async (pid) =>
+      (await findAgentExecutable('wmctrl', [])) === undefined
+        ? 'no-tool'
+        : bringLinuxWindowToFront(pid);
+  }
   return undefined;
 }

@@ -109,7 +109,7 @@ export function realSource(options: {
   let outside = new Map<string, string>();
   const withWsl = process.platform === 'win32';
   /** Where a session's terminal can be brought to the front. */
-  const canFocus = process.platform === 'win32' || process.platform === 'darwin';
+  const canFocus = ['win32', 'darwin', 'linux'].includes(process.platform);
   const adapter = new ClaudeAdapter(
     agentHomes(
       { environment: HOST, dir: path.join(os.homedir(), '.claude'), processes: hostProcesses() },
