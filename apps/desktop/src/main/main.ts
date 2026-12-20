@@ -34,6 +34,8 @@ import {
   resolveDataDir,
   runningDistros,
   toolEndpoint,
+  loginShellEnvironment,
+  withLoginEnvironment,
 } from '@dranops/node';
 import {
   app,
@@ -118,7 +120,19 @@ if (profile !== undefined && profile !== '') app.setPath('userData', profile);
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  start();
+  void loginEnvironment().then(start);
+}
+
+/**
+ * Outside Windows, an app started from the Dock or a launcher lacks the PATH
+ * and the locale the user's shell sets: they are taken from the login shell
+ * before anything looks for a program or opens a terminal. The demo starts
+ * nothing, and is left as it is.
+ */
+async function loginEnvironment(): Promise<void> {
+  if (process.platform === 'win32' || demo) return;
+  const login = await loginShellEnvironment(process.env.SHELL ?? os.userInfo().shell ?? undefined);
+  Object.assign(process.env, withLoginEnvironment(process.env, login));
 }
 
 /** The utility process that runs the pseudo-terminals. */

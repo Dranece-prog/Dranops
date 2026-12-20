@@ -64,3 +64,11 @@ describe('loginShellEnvironment', () => {
     expect(await loginShellEnvironment(undefined, () => Promise.resolve(''))).toBeUndefined();
   });
 });
+
+describe.skipIf(process.platform === 'win32')('loginShellEnvironment with a real shell', () => {
+  it('reads the PATH of the shell this machine gives', async () => {
+    const shell = process.env.SHELL ?? '/bin/sh';
+    const env = await loginShellEnvironment(shell);
+    expect(env?.PATH).toMatch(/\/bin/);
+  });
+});
