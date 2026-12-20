@@ -1,5 +1,3 @@
-import path from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import { toolEndpoint } from './tool-endpoint.js';
@@ -13,9 +11,7 @@ describe('toolEndpoint', () => {
   });
 
   it('is a socket in the data folder elsewhere', () => {
-    expect(toolEndpoint('/home/user/.dranops', 'linux')).toBe(
-      path.join('/home/user/.dranops', 'tools.sock'),
-    );
+    expect(toolEndpoint('/home/user/.dranops', 'linux')).toBe('/home/user/.dranops/tools.sock');
   });
 
   it('is a socket in a short folder of its own when the data folder is too deep for one', () => {
