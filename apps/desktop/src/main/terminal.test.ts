@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { launcherScript, macLauncherScript, openInTerminal, terminalPlan } from './terminal.js';
+import {
+  launcherScript,
+  linuxTerminalPlan,
+  macLauncherScript,
+  openInTerminal,
+  terminalPlan,
+} from './terminal.js';
 
 describe('terminal', () => {
   it('opens a tab of Windows Terminal when installed, else a console window', () => {
@@ -58,10 +64,32 @@ describe('terminal', () => {
     );
   });
 
-  it('says in the interface language that terminals open on Windows and macOS only', async () => {
+  it("runs the script in the system's chosen terminal on Linux, else the first one installed", () => {
+    const found = (names: string[]) => (name: string) =>
+      names.includes(name) ? `/usr/bin/${name}` : undefined;
+    expect(linuxTerminalPlan('/d/run.sh', found(['x-terminal-emulator', 'xterm']))).toEqual({
+      program: '/usr/bin/x-terminal-emulator',
+      args: ['-e', '/d/run.sh'],
+    });
+    expect(linuxTerminalPlan('/d/run.sh', found(['gnome-terminal', 'xterm']))).toEqual({
+      program: '/usr/bin/gnome-terminal',
+      args: ['--', '/d/run.sh'],
+    });
+    expect(linuxTerminalPlan('/d/run.sh', found(['xfce4-terminal']))).toEqual({
+      program: '/usr/bin/xfce4-terminal',
+      args: ['-x', '/d/run.sh'],
+    });
+    expect(linuxTerminalPlan('/d/run.sh', found(['kitty']))).toEqual({
+      program: '/usr/bin/kitty',
+      args: ['/d/run.sh'],
+    });
+    expect(linuxTerminalPlan('/d/run.sh', found([]))).toBeUndefined();
+  });
+
+  it('says in the interface language that no terminal could be opened elsewhere', async () => {
     const access = { cli: '/app/bin.mjs', dataDir: '/data', dataDirFromEnv: false };
     expect(
-      await openInTerminal(access, 'resume-abcd1234', ['resume', 'abcd1234'], 'linux'),
+      await openInTerminal(access, 'resume-abcd1234', ['resume', 'abcd1234'], 'freebsd'),
     ).toEqual({
       ok: false,
       error: { key: 'error.windows-only' },
