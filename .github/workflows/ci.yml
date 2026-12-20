@@ -125,16 +125,13 @@ jobs:
           retention-days: 14
 
   clean-linux:
-    # A machine with Node.js only, as a user starts: what else the build needs.
+    # A machine with Node.js and only the tools the README asks for.
     name: Build on a clean Linux
     runs-on: ubuntu-latest
     container: node:22-bookworm-slim
     steps:
       - uses: actions/checkout@v5
-      - name: Without build tools (one-off check)
-        continue-on-error: true
-        run: npm ci
-      - name: The tools the documentation asks for
+      - name: The tools the README asks for
         run: apt-get update -q && apt-get install -y -q --no-install-recommends python3 make g++
       - run: npm ci
       - run: npm run package

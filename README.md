@@ -27,6 +27,10 @@ the agent CLI's own business.
 - Node.js 20 or later (CI runs on Node 22). The development tooling (ESLint,
   Vite/Vitest) needs Node 20.19 or later.
 - Windows, macOS or Linux.
+- On Linux, the tools that compile the terminal module during `npm ci`:
+  Python 3, make and a C++ compiler (on Debian and Ubuntu:
+  `sudo apt install python3 make g++`). Windows and macOS need none: the
+  module comes compiled for them.
 
 ## Install
 
