@@ -96,19 +96,20 @@ jobs:
         run: |
           codesign --verify --deep --strict --verbose=2 apps/desktop/release/mac-arm64/Dranops.app
           codesign --display --verbose=2 apps/desktop/release/mac-arm64/Dranops.app 2>&1 | grep -E 'Signature|TeamIdentifier'
-      # What a user of Ubuntu 24.04 meets: AppArmor as it is shipped (one-off check).
+      # As a user of Ubuntu 24.04 starts it: AppArmor as shipped, with the
+      # profile the build prints; still running after 15 s is a start.
       - if: runner.os == 'Linux'
-        continue-on-error: true
         run: |
-          set +e
-          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone
-          ls -l apps/desktop/release/linux-unpacked/chrome-sandbox
+          node apps/desktop/scripts/linux-apparmor.mjs | sudo tee /etc/apparmor.d/dranops
+          sudo apparmor_parser -r /etc/apparmor.d/dranops
+          sysctl kernel.apparmor_restrict_unprivileged_userns
           export DRANOPS_USER_DATA="$RUNNER_TEMP/profile-direct"
-          timeout 15 xvfb-run -a apps/desktop/release/linux-unpacked/dranops --demo > "$RUNNER_TEMP/direct.log" 2>&1; echo "direct start exit: $?"
-          grep -i -E 'sandbox|fatal|zygote' "$RUNNER_TEMP/direct.log" | head -5
-          xvfb-run -a npm run package:check -w @dranops/desktop
-      - if: runner.os == 'Linux'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          set +e
+          timeout 15 xvfb-run -a apps/desktop/release/linux-unpacked/dranops --demo > "$RUNNER_TEMP/direct.log" 2>&1
+          code=$?
+          set -e
+          echo "direct start: exit $code after 15 s (124: still running)"
+          if [ "$code" != 124 ]; then cat "$RUNNER_TEMP/direct.log"; exit 1; fi
       - if: runner.os == 'Linux'
         run: xvfb-run -a npm run package:check -w @dranops/desktop
       - if: runner.os != 'Linux'
