@@ -6,6 +6,9 @@
 > notifies you. The
 > plan is in [docs/plan](docs/plan/README.md).
 
+The [user guide](docs/guide/README.md) covers installing, the first run,
+the concepts, workflows, support mode, services and troubleshooting.
+
 ## Problem
 
 AI coding agents ship as command-line tools that keep their state — sessions,
