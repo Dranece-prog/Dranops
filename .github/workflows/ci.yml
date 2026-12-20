@@ -26,6 +26,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+        env:
+          # On the macOS runner, a fabricated secret goes through the real keychain.
+          DRANOPS_KEYCHAIN_TEST: '1'
       - run: npm run build
       - run: node packages/cli/dist/bin.js --version
 
