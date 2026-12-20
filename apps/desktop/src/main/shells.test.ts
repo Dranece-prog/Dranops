@@ -1,3 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 import { HOST, wsl } from '@dranops/core';
 import { describe, expect, it } from 'vitest';
 
@@ -8,6 +13,7 @@ import {
   serviceProgram,
   shellProgram,
   sshProgram,
+  ZSH_STARTUP_FILES,
 } from './shells.js';
 
 describe('shellProgram', () => {
@@ -25,6 +31,25 @@ describe('shellProgram', () => {
     expect(program).toMatchObject({ file: '/bin/zsh', args: [], cwd: '/work' });
     expect(program.env?.PROMPT_COMMAND).toContain(']7;file://');
     expect(shellProgram(HOST, '/work', { platform: 'darwin' }).file).toBe('/bin/bash');
+  });
+
+  it("gives zsh startup files of Dranops' own that read the user's, and keep the user's folder for them", () => {
+    const program = shellProgram(HOST, '/work', {
+      platform: 'darwin',
+      shell: '/bin/zsh',
+      zdotdir: '/data/zsh',
+      userZdotdir: '/Users/user/.config/zsh',
+    });
+    expect(program).toMatchObject({ file: '/bin/zsh', args: [], cwd: '/work' });
+    expect(program.env).toEqual({
+      ZDOTDIR: '/data/zsh',
+      DRANOPS_USER_ZDOTDIR: '/Users/user/.config/zsh',
+    });
+    // Without a folder for those files, the variable bash reads.
+    expect(shellProgram(HOST, '/work', { platform: 'darwin', shell: '/bin/zsh' }).env).toEqual({
+      PROMPT_COMMAND: expect.stringContaining(']7;file://') as unknown,
+    });
+    expect(Object.keys(ZSH_STARTUP_FILES).sort()).toEqual(['.zshenv', '.zshrc']);
   });
 
   it('opens a WSL shell in its distribution and folder, with bash reporting its folder', () => {
@@ -216,5 +241,28 @@ describe('captureShell', () => {
     expect(captureShell('host', 'win32')).toBe('powershell');
     expect(captureShell('host', 'linux')).toBe('posix');
     expect(captureShell('host', 'darwin')).toBe('posix');
+  });
+});
+
+describe.runIf(existsSync('/bin/zsh'))('the zsh startup files with a real zsh', () => {
+  it("read the user's .zshrc, then report the folder before each prompt", () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'dranops-zsh-'));
+    try {
+      const ours = path.join(base, 'ours');
+      const home = path.join(base, 'home');
+      execFileSync('mkdir', ['-p', ours, home]);
+      for (const [name, text] of Object.entries(ZSH_STARTUP_FILES)) {
+        writeFileSync(path.join(ours, name), text);
+      }
+      writeFileSync(path.join(home, '.zshrc'), 'USER_RC=read\n');
+      const out = execFileSync(
+        '/bin/zsh',
+        ['-i', '-c', 'print -r -- "$USER_RC ${precmd_functions[*]} $ZDOTDIR"'],
+        { env: { PATH: '/usr/bin:/bin', HOME: home, ZDOTDIR: ours }, encoding: 'utf8' },
+      );
+      expect(out.trim()).toBe(`read __dranops_cwd ${home}`);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
